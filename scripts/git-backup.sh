@@ -6,7 +6,7 @@
 # Never runs destructive commands (reset --hard, clean, checkout, rebase) on the
 # data directory. Safe to run repeatedly (e.g. from cron or a systemd timer).
 #
-# Configuration: environment variables and/or CLI flags. See docs/GIT_BACKUP.md.
+# Configuration: environment variables and/or CLI flags. See docs/en/GIT_BACKUP.md.
 
 set -euo pipefail
 

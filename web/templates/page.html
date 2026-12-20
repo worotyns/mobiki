@@ -4,12 +4,12 @@
   <header class="page-header">
     <h1>{{if .Data.Page.Snapshot.Meta.Title}}{{.Data.Page.Snapshot.Meta.Title}}{{else}}{{.Data.Path}}{{end}}</h1>
     <p class="page-meta">
-      <span>Last updated <time datetime="{{isoDate .Data.Page.Snapshot.Meta.UpdatedAt}}">{{formatDate .Data.Page.Snapshot.Meta.UpdatedAt}}</time></span>
-      <span>by <a href="{{authorURL .Data.Page.Snapshot.Meta.UpdatedBy}}">{{.Data.UpdatedByName}}</a></span>
-      <span>Revision {{.Data.Page.Snapshot.Revision}}</span>
+      <span>{{t "page.last_updated"}} <time datetime="{{isoDate .Data.Page.Snapshot.Meta.UpdatedAt}}">{{formatDate .Data.Page.Snapshot.Meta.UpdatedAt}}</time></span>
+      <span>{{t "page.by"}} <a href="{{authorURL .Data.Page.Snapshot.Meta.UpdatedBy}}">{{.Data.UpdatedByName}}</a></span>
+      <span>{{t "page.revision"}} {{.Data.Page.Snapshot.Revision}}</span>
     </p>
     {{if .Data.Page.Snapshot.Meta.Tags}}
-    <ul class="tags" aria-label="Tags">
+    <ul class="tags" aria-label="{{ta "page.tags_aria"}}">
       {{range .Data.Page.Snapshot.Meta.Tags}}<li class="tag">{{.}}</li>{{end}}
     </ul>
     {{end}}
@@ -17,11 +17,11 @@
 
   <div class="edit-bar">
     {{if .Data.CanEdit}}
-    <a class="button button-primary" href="{{pageURL .Data.Path}}/edit">Edit</a>
+    <a class="button button-primary" href="{{pageURL .Data.Path}}/edit">{{t "page.edit"}}</a>
     {{else}}
-    <a class="button button-primary" href="{{.Data.LoginURL}}">Sign in to edit</a>
+    <a class="button button-primary" href="{{.Data.LoginURL}}">{{t "page.signin_to_edit"}}</a>
     {{end}}
-    <a class="button" href="{{pageURL .Data.Path}}/history">History</a>
+    <a class="button" href="{{pageURL .Data.Path}}/history">{{t "page.history"}}</a>
   </div>
 
   <div class="prose">
@@ -30,13 +30,13 @@
 
   {{if or .Data.ChildSections .Data.Children}}
   <section class="in-this-section" aria-labelledby="in-this-section-heading">
-    <h2 id="in-this-section-heading">In this section</h2>
+    <h2 id="in-this-section-heading">{{t "page.in_this_section"}}</h2>
     {{if .Data.ChildSections}}
-    <h3>Subsections</h3>
+    <h3>{{t "page.subsections"}}</h3>
     {{template "section-cards" .Data.ChildSections}}
     {{end}}
     {{if .Data.Children}}
-    <h3>Pages</h3>
+    <h3>{{t "page.pages"}}</h3>
     {{template "child-page-list" .Data.Children}}
     {{end}}
   </section>
@@ -44,7 +44,7 @@
 
   {{if .Data.Page.Backlinks}}
   <section class="card" aria-labelledby="backlinks-heading">
-    <h2 id="backlinks-heading">Linked from</h2>
+    <h2 id="backlinks-heading">{{t "page.linked_from"}}</h2>
     <ul class="list-reset page-list">
       {{range .Data.Page.Backlinks}}
       <li>

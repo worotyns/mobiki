@@ -1,6 +1,6 @@
 {{define "breadcrumbs"}}
 {{if .}}
-<nav class="breadcrumbs" aria-label="Breadcrumb">
+<nav class="breadcrumbs" aria-label="{{ta "partials.breadcrumb_aria"}}">
   <ol>
     {{range .}}
     <li>{{if .Current}}<span aria-current="page">{{.Label}}</span>{{else}}<a href="{{.URL}}">{{.Label}}</a>{{end}}</li>
@@ -16,7 +16,7 @@
   <li class="section-card">
     <h3 class="section-card-title"><a href="{{pageURL .Path}}">{{.Title}}</a></h3>
     {{if .Description}}<p class="section-card-desc">{{.Description}}</p>{{end}}
-    <p class="section-card-meta">{{.PageCount}} {{if eq .PageCount 1}}page{{else}}pages{{end}}{{if not .LastUpdated.IsZero}} · updated <time datetime="{{isoDate .LastUpdated}}">{{formatDate .LastUpdated}}</time>{{end}}</p>
+    <p class="section-card-meta">{{pagesCount .PageCount}}{{if not .LastUpdated.IsZero}} · {{t "common.updated"}} <time datetime="{{isoDate .LastUpdated}}">{{formatDate .LastUpdated}}</time>{{end}}</p>
   </li>
   {{end}}
 </ul>
@@ -28,7 +28,7 @@
   <li>
     <a class="list-title" href="{{pageURL .Path}}">{{if .Title}}{{.Title}}{{else}}{{.Path}}{{end}}</a>
     <div class="list-meta">
-      <code>{{.Path}}</code>{{if not .UpdatedAt.IsZero}} · updated <time datetime="{{isoDate .UpdatedAt}}">{{formatDate .UpdatedAt}}</time>{{end}}{{if .AuthorID}} by <a href="{{authorURL .AuthorID}}">{{.AuthorName}}</a>{{end}}
+      <code>{{.Path}}</code>{{if not .UpdatedAt.IsZero}} · {{t "common.updated"}} <time datetime="{{isoDate .UpdatedAt}}">{{formatDate .UpdatedAt}}</time>{{end}}{{if .AuthorID}} {{t "common.by"}} <a href="{{authorURL .AuthorID}}">{{.AuthorName}}</a>{{end}}
     </div>
     {{if .Excerpt}}<p class="excerpt">{{.Excerpt}}</p>{{end}}
   </li>

@@ -478,3 +478,79 @@ func TestInitDataDirPrivatePermissions(t *testing.T) {
 		t.Errorf(".gitignore mode = %v, want regular 0644", fi.Mode().Perm())
 	}
 }
+
+func TestLangConfigDefaultsValidationAndExamples(t *testing.T) {
+	// Default and omitted/empty language resolve to en.
+	if got := Default().EffectiveLang(); got != "en" {
+		t.Fatalf("Default().EffectiveLang() = %q, want en", got)
+	}
+	if got := (Config{}).EffectiveLang(); got != "en" {
+		t.Fatalf("zero Config EffectiveLang() = %q, want en", got)
+	}
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.json")
+	write := func(raw string) {
+		t.Helper()
+		if err := os.WriteFile(path, []byte(raw), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	write(`{"site_name":"Wiki"}`)
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatalf("Load omitted lang: %v", err)
+	}
+	if cfg.Lang != "en" || cfg.EffectiveLang() != "en" {
+		t.Fatalf("omitted lang = %q", cfg.Lang)
+	}
+
+	write(`{"site_name":"Wiki","lang":""}`)
+	cfg, err = Load(path)
+	if err != nil {
+		t.Fatalf("Load empty lang: %v", err)
+	}
+	if cfg.Lang != "en" {
+		t.Fatalf("empty lang = %q, want en", cfg.Lang)
+	}
+
+	for _, lang := range []string{"en", "pl", "es"} {
+		write(`{"site_name":"Wiki","lang":"` + lang + `"}`)
+		cfg, err = Load(path)
+		if err != nil {
+			t.Errorf("Load lang %q: %v", lang, err)
+			continue
+		}
+		if cfg.Lang != lang || cfg.EffectiveLang() != lang {
+			t.Errorf("lang %q loaded as %q / effective %q", lang, cfg.Lang, cfg.EffectiveLang())
+		}
+	}
+
+	// Case and surrounding whitespace are normalized.
+	write(`{"site_name":"Wiki","lang":"  PL  "}`)
+	cfg, err = Load(path)
+	if err != nil || cfg.Lang != "pl" {
+		t.Fatalf("Load normalized lang = %q, err=%v", cfg.Lang, err)
+	}
+
+	for _, bad := range []string{"de", "fr", "english", "en-US", "pl;xx"} {
+		write(`{"site_name":"Wiki","lang":"` + bad + `"}`)
+		if _, err := Load(path); err == nil {
+			t.Errorf("Load accepted invalid lang %q", bad)
+		} else if !strings.Contains(err.Error(), "lang") {
+			t.Errorf("invalid lang %q error = %q, want mention of lang", bad, err)
+		}
+	}
+
+	// Example configs document the default language.
+	for _, name := range []string{"config.example.json", "config.docker.example.json"} {
+		cfg, err := Load(filepath.Join("..", "..", name))
+		if err != nil {
+			t.Errorf("load %s: %v", name, err)
+			continue
+		}
+		if cfg.Lang != "en" || cfg.EffectiveLang() != "en" {
+			t.Errorf("%s lang = %q, want en", name, cfg.Lang)
+		}
+	}
+}

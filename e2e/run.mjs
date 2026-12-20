@@ -403,6 +403,68 @@ async function stopServer() {
   });
 }
 
+async function stopProcess(proc) {
+  if (!proc || proc.exitCode !== null) return;
+  await new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      proc.kill('SIGKILL');
+      resolve();
+    }, 5000);
+    proc.once('exit', () => {
+      clearTimeout(timer);
+      resolve();
+    });
+    proc.kill('SIGTERM');
+  });
+}
+
+async function withAuxServer({ name, lang, seedLang }, fn) {
+  const dir = path.join(tmpDir, `aux-${name}`);
+  fs.mkdirSync(dir, { recursive: true });
+  const port = await findFreePort();
+  const auxBase = `http://localhost:${port}`;
+  const auxConfigPath = path.join(dir, 'config.json');
+  const auxConfig = {
+    site_name: `Mobiki ${name}`,
+    favicon: '/static/icons/icon-512.png',
+    sections: [],
+    base_url: auxBase,
+    data_dir: path.join(dir, 'data'),
+    listen_addr: `127.0.0.1:${port}`,
+  };
+  if (lang !== undefined) auxConfig.lang = lang;
+  fs.writeFileSync(auxConfigPath, `${JSON.stringify(auxConfig, null, 2)}\n`);
+  if (seedLang !== undefined) {
+    const seedArgs = ['seed', '-config', auxConfigPath];
+    if (seedLang !== 'default') seedArgs.push('-lang', seedLang);
+    const seeded = runCommand(binPath, seedArgs);
+    assert.equal(seeded.status, 0, `aux seed ${seedLang} failed: ${seeded.stderr}${seeded.stdout}`);
+    fn.seedResult = seeded;
+  }
+  let auxLog = '';
+  const proc = spawn(binPath, ['-config', auxConfigPath], { stdio: ['ignore', 'pipe', 'pipe'] });
+  proc.stdout.on('data', (chunk) => { auxLog += chunk.toString(); });
+  proc.stderr.on('data', (chunk) => { auxLog += chunk.toString(); });
+  try {
+    const deadline = Date.now() + 15000;
+    let lastError = '';
+    while (Date.now() < deadline) {
+      try {
+        const response = await fetch(`${auxBase}/healthz`);
+        if (response.ok) break;
+        lastError = `status ${response.status}`;
+      } catch (error) {
+        lastError = error.message;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    if (Date.now() >= deadline) throw new Error(`aux server ${name} did not become healthy: ${lastError}\n${auxLog}`);
+    await fn({ baseUrl: auxBase, configPath: auxConfigPath, log: () => auxLog, seed: fn.seedResult });
+  } finally {
+    await stopProcess(proc);
+  }
+}
+
 async function setupEnvironment() {
   tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mobiki-e2e-'));
   dataDir = path.join(tmpDir, 'data');
@@ -422,6 +484,7 @@ async function setupEnvironment() {
   baseUrl = `http://localhost:${port}`;
   const config = {
     site_name: 'Mobiki E2E',
+    lang: 'pl',
     favicon: '/static/icons/icon-512.png',
     og_image: '',
     seo: { mode: 'auto', title: '', description: '', keywords: [] },
@@ -527,7 +590,7 @@ async function main() {
   await step('auth-register-and-validation', async () => {
     let response = await goto('/login');
     assert.equal(response.status(), 200);
-    assert.equal(await page.locator('h1').textContent(), 'Sign in');
+    assert.equal(await page.locator('h1').textContent(), 'Zaloguj się');
     assert.equal(await page.locator('label[for="register-display-name"]').textContent(), 'Imię i nazwisko');
     assert.equal(await page.locator('#passkey-login-button').getAttribute('data-auth-action'), 'login');
     assert.equal(await page.locator('#passkey-register-button').getAttribute('data-auth-action'), 'register');
@@ -537,7 +600,7 @@ async function main() {
 
     response = await goto('/register');
     assert.equal(response.status(), 200);
-    assert.equal(await page.locator('h1').textContent(), 'Create author');
+    assert.equal(await page.locator('h1').textContent(), 'Utwórz autora');
     assert.match(await page.locator('.auth-panel').getAttribute('data-auth-page'), /register/);
     await assertNoOverflow('/register');
     await shot('02-register');
@@ -547,7 +610,7 @@ async function main() {
     await page.click('#passkey-register-button');
     await page.waitForFunction(() => {
       const el = document.querySelector('#auth-status');
-      return Boolean(el && (el.textContent || '').includes('at least two words'));
+      return Boolean(el && (el.textContent || '').includes('co najmniej dwa wyrazy'));
     });
     assert.equal(new URL(page.url()).pathname, '/register');
     await shot('03-register-validation');
@@ -609,11 +672,11 @@ async function main() {
     assert.equal(await page.locator('h1').textContent(), 'Jan Kowalski');
     assert.ok(await page.locator('.site-header a[href="/logout"]').count() === 0, 'no sign out link in header');
     assert.ok(await page.locator('.site-footer a[href="/logout"]').count() === 0, 'no sign out link in footer');
-    assert.ok(await page.locator('.site-header').innerText().then((t) => !t.includes('Sign out')));
+    assert.ok(await page.locator('.site-header').innerText().then((t) => !t.includes('Wyloguj się')));
 
     // Logout screen and logout.
     await goto('/logout');
-    assert.equal(await page.locator('h1').textContent(), 'Sign out');
+    assert.equal(await page.locator('h1').textContent(), 'Wyloguj się');
     await Promise.all([
       page.waitForURL(`${baseUrl}/`),
       page.click('form[action="/logout"] button[type="submit"]'),
@@ -669,7 +732,7 @@ async function main() {
     await goto('/login?next=/create');
     await page.click('#passkey-login-button');
     await page.waitForURL(`${baseUrl}/create`, { timeout: 20000 });
-    assert.equal(await page.locator('h1').textContent(), 'Create page');
+    assert.equal(await page.locator('h1').textContent(), 'Utwórz stronę');
     await goto('/');
     assert.equal((await page.locator('.avatar').textContent()).trim(), 'JK');
 
@@ -681,7 +744,7 @@ async function main() {
     await page.click('#passkey-add-button');
     await page.waitForFunction(() => {
       const el = document.querySelector('#passkey-add-status');
-      return Boolean(el && (el.textContent || '').includes('Passkey added.'));
+      return Boolean(el && (el.textContent || '').includes('Klucz dostępu dodany.'));
     }, null, { timeout: 15000 });
     assert.equal(await page.locator('#passkey-add-status').getAttribute('data-state'), null);
 
@@ -734,7 +797,7 @@ async function main() {
     // With a session /new redirects to /create.
     await goto('/new');
     assert.equal(new URL(page.url()).pathname, '/create');
-    assert.equal(await page.locator('h1').textContent(), 'Create page');
+    assert.equal(await page.locator('h1').textContent(), 'Utwórz stronę');
     await assertNoOverflow('/create');
     await shot('05-create-form');
 
@@ -746,9 +809,9 @@ async function main() {
     await page.waitForFunction(() => document.querySelectorAll('.mobiki-toolbar-button').length > 0);
     const pm = page.locator('.ProseMirror');
 
-    // Toolbar: 18 buttons, each with an SVG icon and aria-label, plus groups.
+    // Toolbar: 27 buttons, each with an SVG icon and aria-label, plus groups.
     const buttonCount = await page.locator('.mobiki-toolbar-button').count();
-    assert.equal(buttonCount, 18);
+    assert.equal(buttonCount, 27);
     const toolbarInfo = await page.locator('.mobiki-toolbar-button').evaluateAll((buttons) =>
       buttons.map((button) => ({
         command: button.getAttribute('data-command'),
@@ -759,6 +822,8 @@ async function main() {
     const expectedCommands = [
       'undo', 'redo', 'h1', 'h2', 'h3', 'bold', 'italic', 'bullet-list', 'ordered-list',
       'blockquote', 'code-block', 'mermaid', 'divider', 'link', 'wiki-link', 'image', 'video', 'attachment',
+      'table', 'table-add-row', 'table-del-row', 'table-add-col', 'table-del-col', 'table-del',
+      'table-align-left', 'table-align-center', 'table-align-right',
     ];
     assert.deepEqual(toolbarInfo.map((b) => b.command), expectedCommands);
     for (const item of toolbarInfo) {
@@ -766,7 +831,7 @@ async function main() {
       assert.equal(item.hasSvg, true, `toolbar ${item.command} lacks SVG icon`);
     }
     assert.equal(await page.locator('.mobiki-toolbar[role="toolbar"]').count(), 1);
-    assert.equal(await page.locator('.mobiki-toolbar-group[role="group"]').count(), 6);
+    assert.equal(await page.locator('.mobiki-toolbar-group[role="group"]').count(), 7);
 
     // Single-row toolbar with horizontal scrolling and visible arrow controls.
     const toolbarMetrics = await page.evaluate(() => {
@@ -892,7 +957,7 @@ async function main() {
 
     // Image upload.
     await uploadWithFileChooser(() => command('image'), path.join(fixturesDir, 'test.png'));
-    await waitEditorStatusPrefix('Uploaded test.png');
+    await waitEditorStatusPrefix('Przesłano test.png');
     await page.waitForFunction(() => document.querySelectorAll('.ProseMirror img').length === 1);
     assert.match(await pm.locator('img').getAttribute('src'), /^\/assets\/asset-[a-z0-9]+$/);
     await page.keyboard.press('Enter');
@@ -901,7 +966,7 @@ async function main() {
     await command('video');
     await page.waitForSelector('.mobiki-video-dialog');
     assert.equal(await page.locator('.mobiki-video-dialog').getAttribute('role'), 'dialog');
-    assert.equal(await page.locator('#mobiki-video-dialog-title').textContent(), 'Insert video');
+    assert.equal(await page.locator('#mobiki-video-dialog-title').textContent(), 'Wstaw wideo');
     assert.equal(await page.locator('[data-video-action="embed"]').count(), 1);
     assert.equal(await page.locator('[data-video-action="upload"]').count(), 1);
     assert.equal(await page.locator('[data-video-action="cancel"]').count(), 1);
@@ -923,7 +988,7 @@ async function main() {
     await command('video');
     await page.waitForSelector('.mobiki-video-dialog');
     await uploadWithFileChooser(() => page.click('[data-video-action="upload"]'), path.join(fixturesDir, 'video.webm'));
-    await waitEditorStatusPrefix('Uploaded video.webm');
+    await waitEditorStatusPrefix('Przesłano video.webm');
     await page.waitForFunction(() => document.querySelectorAll('.ProseMirror video').length === 1);
     assert.match(await pm.locator('video').getAttribute('src'), /^\/assets\/asset-[a-z0-9]+$/);
     // The WebM fixture is above upload_async_threshold_bytes: the detached
@@ -933,7 +998,7 @@ async function main() {
 
     // Attachment upload (PDF).
     await uploadWithFileChooser(() => command('attachment'), path.join(fixturesDir, 'attachment.pdf'));
-    await waitEditorStatusPrefix('Uploaded attachment.pdf');
+    await waitEditorStatusPrefix('Przesłano attachment.pdf');
     assert.equal(await pm.locator('a').filter({ hasText: 'attachment.pdf' }).count(), 1);
     await page.keyboard.press('Enter');
 
@@ -962,27 +1027,74 @@ async function main() {
     await page.waitForTimeout(150);
     assert.ok(!(await pm.textContent()).includes('Do cofniecia'));
 
+    // Table: insert 3x3, fill cells, add/delete row and column, align column.
+    await command('table');
+    await page.waitForSelector('.ProseMirror table');
+    const editorTable = pm.locator('table');
+    assert.equal(await editorTable.locator('tr').count(), 3);
+    assert.equal(await editorTable.locator('th').count(), 3);
+    const headerCells = editorTable.locator('th');
+    await headerCells.nth(0).click();
+    await type('Kolumna A');
+    await headerCells.nth(1).click();
+    await type('Kolumna B');
+    await headerCells.nth(2).click();
+    await type('Kolumna C');
+    const firstBodyRow = editorTable.locator('tr').nth(1);
+    await firstBodyRow.locator('td').nth(0).click();
+    await type('Wartość 1');
+    await firstBodyRow.locator('td').nth(1).click();
+    await type('2');
+    await firstBodyRow.locator('td').nth(2).click();
+    await type('3');
+    // Add/delete row.
+    await firstBodyRow.locator('td').nth(0).click();
+    await command('table-add-row');
+    assert.equal(await editorTable.locator('tr').count(), 4);
+    await editorTable.locator('tr').nth(2).locator('td').nth(0).click();
+    await command('table-del-row');
+    assert.equal(await editorTable.locator('tr').count(), 3);
+    // Add/delete column.
+    await editorTable.locator('th').nth(0).click();
+    await command('table-add-col');
+    assert.equal(await editorTable.locator('th').count(), 4);
+    await editorTable.locator('th').nth(1).click();
+    await command('table-del-col');
+    assert.equal(await editorTable.locator('th').count(), 3);
+    // Align second column right.
+    await editorTable.locator('th').nth(1).click();
+    await command('table-align-right');
+    const alignedColumn = await page.evaluate(() =>
+      [...document.querySelectorAll('.ProseMirror table tr')].map((row) => {
+        const cell = row.children[1];
+        return cell ? getComputedStyle(cell).textAlign : '';
+      }),
+    );
+    assert.ok(alignedColumn.length >= 2 && alignedColumn.every((align) => align === 'right'), `table column alignment: ${alignedColumn}`);
+    assert.equal(await page.locator('.ProseMirror .tableWrapper').count(), 1);
+
     // Tags + autosave status, then reload restores the draft.
     await page.fill('#page-tags', 'e2e, test');
-    await waitEditorStatusPrefix('Saved', 12000);
+    await waitEditorStatusPrefix('Zapisano', 12000);
     const savedStatus = (await page.locator('#editor-status').textContent()).trim();
-    assert.match(savedStatus, /^Saved/);
+    assert.match(savedStatus, /^Zapisano/);
     await page.evaluate(() => window.scrollTo(0, 0));
     await shot('08-editor-saved');
 
     await page.reload({ waitUntil: 'load' });
     await page.waitForSelector('.ProseMirror');
-    await page.waitForFunction(() => document.querySelectorAll('.mobiki-toolbar-button').length === 18);
+    await page.waitForFunction(() => document.querySelectorAll('.mobiki-toolbar-button').length === 27);
     await page.waitForTimeout(300);
     assert.equal(await page.inputValue('#page-title'), richTitle);
     assert.equal(await page.inputValue('#page-tags'), 'e2e, test');
     const restoredText = await page.locator('.ProseMirror').textContent();
-    for (const snippet of ['Nagłówek E2E', 'Akaput po cytacie', 'Cytat E2E', 'attachment.pdf', 'graph TD']) {
+    for (const snippet of ['Nagłówek E2E', 'Akaput po cytacie', 'Cytat E2E', 'attachment.pdf', 'graph TD', 'Kolumna A', 'Wartość 1']) {
       assert.ok(restoredText.includes(snippet), `draft reload lost: ${snippet}`);
     }
     assert.equal(await page.locator('.ProseMirror img').count(), 1);
     assert.equal(await page.locator('.ProseMirror video').count(), 1);
     assert.equal(await page.locator('.ProseMirror iframe').count(), 2);
+    assert.equal(await page.locator('.ProseMirror table').count(), 1);
     await page.evaluate(() => window.scrollTo(0, 0));
     await shot('09-editor-draft-restored');
 
@@ -1018,10 +1130,10 @@ async function main() {
       await contextPage.waitForURL(`${baseUrl}/`, { timeout: 20000 });
       const lockedResponse = await contextPage.goto(`${baseUrl}/${richPath}/edit`, { waitUntil: 'load' });
       assert.equal(lockedResponse.status(), 423);
-      assert.equal(await contextPage.locator('h1').textContent(), 'Page is being edited');
+      assert.equal(await contextPage.locator('h1').textContent(), 'Strona jest w trakcie edycji');
       const lockedText = await contextPage.locator('main').innerText();
       assert.ok(lockedText.includes('Jan Kowalski'));
-      assert.ok(lockedText.includes('Try again after the edit lock expires.'));
+      assert.ok(lockedText.includes('Spróbuj ponownie po wygaśnięciu blokady edycji.'));
       await contextPage.screenshot({ path: path.join(shotsDir, '09b-edit-locked.png'), animations: 'disabled' });
       assert.deepEqual(lockErrors.filter((text) => !/status of 423/.test(text)), []);
     } finally {
@@ -1076,6 +1188,17 @@ async function main() {
     assert.ok(stepRequests.some((url) => url.includes('/static/js/mermaid.bundle.js')), 'Mermaid bundle was not lazy-loaded');
     assert.match(await page.locator('.page-meta').innerText(), /Jan Kowalski/);
 
+    // Rendered table: wrapper, header/body cells, alignment class and escaped content.
+    const renderedTable = prose.locator('.table-wrap table');
+    assert.equal(await renderedTable.count(), 1);
+    assert.deepEqual(await renderedTable.locator('thead th').allTextContents(), ['Kolumna A', 'Kolumna B', 'Kolumna C']);
+    assert.deepEqual(await renderedTable.locator('tbody tr').nth(0).locator('td').allTextContents(), ['Wartość 1', '2', '3']);
+    assert.equal(await renderedTable.locator('thead th').nth(1).getAttribute('class'), 'align-right');
+    assert.equal(await renderedTable.locator('tbody tr').nth(0).locator('td').nth(1).getAttribute('class'), 'align-right');
+    const tableBlock = page.locator('.table-wrap');
+    await tableBlock.scrollIntoViewIfNeeded();
+    await shot('11b-table-rendered', { locator: '.table-wrap' });
+
     // Asset headers.
     const assetChecks = await page.evaluate(async () => {
       const imgSrc = document.querySelector('.wiki-image img').getAttribute('src');
@@ -1123,11 +1246,15 @@ async function main() {
     assert.match(md, /^:::video$/m);
     assert.match(md, /```mermaid/);
     assert.match(md, /!\[test\.png\]\(\/assets\/asset-[a-z0-9]+\)/);
+    assert.match(md, /^\| Kolumna A \| Kolumna B \| Kolumna C \|$/m);
+    assert.match(md, /^\| --- \| ---: \| --- \|$/m);
+    assert.match(md, /^\| Wartość 1 \| 2 \| 3 \|$/m);
     const meta = JSON.parse(fs.readFileSync(path.join(pageDir, 'revisions', '000001', 'page.json'), 'utf8'));
     assert.equal(meta.page_id, current.page_id);
     assert.equal(meta.path, richPath);
     assert.equal(meta.updated_by, mainAuthorId);
     assert.ok(Array.isArray(meta.blocks) && meta.blocks.length > 8);
+    assert.ok(meta.blocks.some((block) => block.type === 'table'), 'page.json must record the table block');
     const blockIds = meta.blocks.map((block) => block.id);
     assert.equal(new Set(blockIds).size, blockIds.length, 'block IDs must be unique');
     for (const block of meta.blocks) {
@@ -1145,7 +1272,7 @@ async function main() {
     // Edit and publish revision 2 with different content (added + removed lines).
     await goto(`/${richPath}/edit`);
     await page.waitForSelector('.ProseMirror');
-    await page.waitForFunction(() => document.querySelectorAll('.mobiki-toolbar-button').length === 18);
+    await page.waitForFunction(() => document.querySelectorAll('.mobiki-toolbar-button').length === 27);
     const pm = page.locator('.ProseMirror');
     await pm.click();
     await page.keyboard.press(`${MOD}+A`);
@@ -1154,7 +1281,7 @@ async function main() {
     await page.keyboard.insertText('Nowy akapit w drugiej wersji.');
     await page.waitForFunction(() => !document.querySelector('.ProseMirror').textContent.includes('Nagłówek E2E'));
     assert.ok((await pm.textContent()).includes('Wersja druga E2E'));
-    await waitEditorStatusPrefix('Saved', 12000);
+    await waitEditorStatusPrefix('Zapisano', 12000);
     await Promise.all([
       page.waitForURL(`${baseUrl}/${richPath}`, { timeout: 20000 }),
       page.click('#publish-button'),
@@ -1162,7 +1289,7 @@ async function main() {
     const proseV2 = await page.locator('.prose').innerText();
     assert.ok(proseV2.includes('Wersja druga E2E'));
     assert.ok(!proseV2.includes('Nagłówek E2E'));
-    assert.equal(await page.locator('.page-meta').innerText().then((t) => t.includes('Revision 2')), true);
+    assert.equal(await page.locator('.page-meta').innerText().then((t) => t.includes('Wersja 2')), true);
 
     const pageDir = path.join(dataDir, 'pages', richPath);
     assert.equal(JSON.parse(fs.readFileSync(path.join(pageDir, 'current.json'), 'utf8')).current_revision, 2);
@@ -1175,7 +1302,7 @@ async function main() {
     assert.equal(await rows.count(), 2);
     const rowsText = await rows.allInnerTexts();
     assert.ok(rowsText.some((text) => text.includes('#1')));
-    assert.ok(rowsText.some((text) => text.includes('#2') && text.includes('current')));
+    assert.ok(rowsText.some((text) => text.includes('#2') && text.includes('bieżąca')));
     assert.equal(await page.locator(`a[href="/${richPath}/revisions/1"]`).count(), 1);
     assert.ok(await page.locator(`a[href="/${richPath}/diff/1/2"]`).count() >= 1);
     assert.equal(await page.locator(`form[action="/${richPath}/restore/1"]`).count(), 1);
@@ -1185,7 +1312,7 @@ async function main() {
     // Revision view.
     response = await goto(`/${richPath}/revisions/1`);
     assert.equal(response.status(), 200);
-    assert.match(await page.locator('.banner-info').innerText(), /Revision 1 of 2/);
+    assert.match(await page.locator('.banner-info').innerText(), /Wersja 1 z 2/);
     assert.ok((await page.locator('.prose').innerText()).includes('Nagłówek E2E'));
     await assertNoOverflow(`/${richPath}/revisions/1`);
     await shot('13-revision');
@@ -1210,14 +1337,14 @@ async function main() {
     assert.equal(await page.locator('.prose .wiki-image img').count(), 1);
     await waitMermaidRendered();
     assert.equal(await page.locator('.prose .mermaid-output svg').count(), 1);
-    assert.equal(await page.locator('.page-meta').innerText().then((t) => t.includes('Revision 3')), true);
+    assert.equal(await page.locator('.page-meta').innerText().then((t) => t.includes('Wersja 3')), true);
 
     await goto(`/${richPath}/history`);
     assert.equal(await page.locator('table.data-table tbody tr').count(), 3);
     const historyText = await page.locator('table.data-table tbody').innerText();
     assert.ok(historyText.includes('#1'));
     assert.ok(historyText.includes('#2'));
-    assert.ok(historyText.includes('#3') && historyText.includes('current'));
+    assert.ok(historyText.includes('#3') && historyText.includes('bieżąca'));
     assert.equal(JSON.parse(fs.readFileSync(path.join(pageDir, 'current.json'), 'utf8')).current_revision, 3);
     const rev3md = fs.readFileSync(path.join(pageDir, 'revisions', '000003', 'page.md'), 'utf8');
     assert.ok(!rev3md.includes('<!-- block:'));
@@ -1238,7 +1365,7 @@ async function main() {
     await page.waitForSelector('.ProseMirror');
     await page.locator('.ProseMirror').click();
     await page.keyboard.insertText('Knajpa testowa w E2E.');
-    await waitEditorStatusPrefix('Saved', 12000);
+    await waitEditorStatusPrefix('Zapisano', 12000);
     await Promise.all([
       page.waitForURL(`${baseUrl}/lokale/knajpy/browar`, { timeout: 20000 }),
       page.click('#publish-button'),
@@ -1255,7 +1382,7 @@ async function main() {
     assert.equal(await page.locator('h1').textContent(), 'Jan Kowalski');
     assert.ok(await page.locator('#account-heading').count() === 1);
     assert.equal(await page.locator('#passkey-add-button').count(), 1);
-    assert.equal(await page.locator('a[href="/logout"]').filter({ hasText: 'Sign out' }).count(), 1);
+    assert.equal(await page.locator('a[href="/logout"]').filter({ hasText: 'Wyloguj się' }).count(), 1);
     assert.equal(await page.locator('#display-name-heading').count(), 1);
     assert.equal(await page.locator('label[for="display-name-new"]').textContent(), 'Imię i nazwisko');
     assert.equal(await page.locator('#mcp-heading').count(), 1);
@@ -1275,7 +1402,7 @@ async function main() {
     ]);
     const visibleName = 'Kowal Testowy (Jan Kowalski)';
     assert.equal(await page.locator('h1').textContent(), visibleName);
-    assert.equal((await page.locator('.banner-success').innerText()).includes('Display name changed'), true);
+    assert.equal((await page.locator('.banner-success').innerText()).includes('Zmieniono imię i nazwisko'), true);
     assert.equal((await page.locator('.avatar').textContent()).trim(), 'KT');
 
     // New name + previous name visible on page/revision/history author links.
@@ -1334,7 +1461,7 @@ async function main() {
     assert.equal(parsedConfig.mcpServers.mobiki.type, 'http');
     assert.equal(parsedConfig.mcpServers.mobiki.url, `${baseUrl}/mcp`);
     assert.equal(parsedConfig.mcpServers.mobiki.headers.Authorization, `Bearer ${token1}`);
-    assert.equal((await page.locator('#mcp-result-scopes').textContent()).trim(), 'Scopes: search, edit');
+    assert.equal((await page.locator('#mcp-result-scopes').textContent()).trim(), 'Zakresy: search, edit');
     assert.match(await page.locator('[data-mcp-token-list]').innerText(), /E2E Agent/);
     assert.match(await page.locator('[data-mcp-token-list]').innerText(), /search/);
     assert.match(await page.locator('[data-mcp-token-list]').innerText(), /edit/);
@@ -1537,7 +1664,7 @@ async function main() {
     }, token1, { timeout: 10000 });
     token2 = (await page.locator('#mcp-token-value').textContent()).trim();
     assert.notEqual(token2, token1);
-    assert.equal((await page.locator('#mcp-result-scopes').textContent()).trim(), 'Scopes: search');
+    assert.equal((await page.locator('#mcp-result-scopes').textContent()).trim(), 'Zakresy: search');
 
     const list2 = await mcpRpc(token2, 'tools/list');
     assert.deepEqual(list2.body.result.tools.map((t) => t.name).sort(), ['get_page', 'index', 'search_page']);
@@ -1558,7 +1685,7 @@ async function main() {
     const row2 = tokenRows.filter({ hasText: 'Tylko search' });
     await clickAndMaybeConfirm(() => row2.locator('[data-mcp-revoke-button]').click());
     await page.waitForFunction(() => document.querySelectorAll('[data-mcp-token-id]').length === 1);
-    assert.equal(await page.locator('[data-mcp-status]').textContent(), 'MCP token revoked.');
+    assert.equal(await page.locator('[data-mcp-status]').textContent(), 'Token MCP został odwołany.');
     const revoked2 = await fetch(`${baseUrl}/mcp`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${token2}`, 'Content-Type': 'application/json' },
@@ -1606,14 +1733,14 @@ async function main() {
     assert.equal(await page.locator('.avatar').getAttribute('href'), `/author/${mainAuthorId}`);
     const headerText = await page.locator('.site-header').innerText();
     assert.ok(!headerText.includes('Kowal Testowy'), 'header must not show display name');
-    assert.ok(!headerText.includes('Sign out'), 'header must not show sign out');
+    assert.ok(!headerText.includes('Wyloguj się'), 'header must not show sign out');
     assert.equal(await page.locator('.site-header a[href="/logout"]').count(), 0);
     assert.equal(await page.locator('.site-footer a[href="/logout"]').count(), 0);
 
     // Home main has sections + recent, no search/create forms.
     assert.equal(await page.locator('main form').count(), 0, 'home main must not contain forms');
     assert.equal(await page.locator('main input').count(), 0, 'home main must not contain inputs');
-    assert.equal(await page.locator('#sections-heading').textContent(), 'Sections');
+    assert.equal(await page.locator('#sections-heading').textContent(), 'Sekcje');
     const cardTitles = await page.locator('.home-sections .section-card-title').allInnerTexts();
     assert.deepEqual(cardTitles.slice(0, 3), ['Wiadomości', 'Lokale', 'Spotted']);
     assert.match(await page.locator('.home-sections').innerText(), /Aktualności i komunikaty/);
@@ -1622,13 +1749,13 @@ async function main() {
 
     // Footer links and attribution.
     const footerText = await page.locator('.site-footer').innerText();
-    for (const label of ['Index', 'Recent', 'Random', 'Create page', 'On this day', 'Contributions', 'Back to top']) {
+    for (const label of ['Indeks', 'Ostatnie zmiany', 'Losowa strona', 'Utwórz stronę', 'Tego dnia', 'Wkład', 'Na górę']) {
       assert.ok(footerText.includes(label), `footer missing ${label}`);
     }
     for (const href of ['/index', '/recent', '/random', '/create', '/on-this-day', '/contributions', '#top']) {
       assert.ok(await page.locator(`.site-footer a[href="${href}"]`).count() === 1, `footer link ${href}`);
     }
-    assert.match(footerText, /Powered by\s+Mobiki/);
+    assert.match(footerText, /Obsługiwane przez\s+Mobiki/);
     assert.equal(footerText.includes('©'), false, 'footer should not contain copyright text');
     const attribution = page.locator('.site-footer a.external-link');
     assert.equal(await attribution.getAttribute('href'), 'https://github.com/worotyns/mobiki');
@@ -1682,7 +1809,7 @@ async function main() {
     // /index
     let response = await goto('/index');
     assert.equal(response.status(), 200);
-    assert.equal(await page.locator('.page-header h1').textContent(), 'Index');
+    assert.equal(await page.locator('.page-header h1').textContent(), 'Indeks');
     const indexTitles = await page.locator('.index-section-title').allInnerTexts();
     assert.deepEqual(indexTitles.slice(0, 3).map((t) => t.replace(/\s+\d+.*$/, '')), ['Wiadomości', 'Lokale', 'Spotted']);
     const indexText = await page.locator('main').innerText();
@@ -1696,7 +1823,7 @@ async function main() {
     // /recent
     response = await goto('/recent');
     assert.equal(response.status(), 200);
-    assert.equal(await page.locator('.page-header h1').textContent(), 'Recent changes');
+    assert.equal(await page.locator('.page-header h1').textContent(), 'Ostatnie zmiany');
     const recentText = await page.locator('main').innerText();
     assert.ok(recentText.includes('Strona MCP E2E') || recentText.includes('Port w E2E'));
     assert.ok(recentText.includes('Kowal Testowy (Jan Kowalski)'));
@@ -1714,7 +1841,7 @@ async function main() {
     // /search?q=
     response = await goto('/search?q=MCP');
     assert.equal(response.status(), 200);
-    assert.equal(await page.locator('.page-header h1').textContent(), 'Search');
+    assert.equal(await page.locator('.page-header h1').textContent(), 'Szukaj');
     assert.match(await page.locator('#search-results-heading').innerText(), /MCP/i);
     const searchText = await page.locator('main').innerText();
     assert.ok(searchText.includes('Strona MCP E2E'));
@@ -1723,13 +1850,13 @@ async function main() {
 
     response = await goto('/search?q=nieistniejacexyz');
     assert.equal(response.status(), 200);
-    assert.ok((await page.locator('main').innerText()).includes('No pages matched your search.'));
+    assert.ok((await page.locator('main').innerText()).includes('Żadna strona nie pasuje do wyszukiwania.'));
 
     // /on-this-day empty state.
     response = await goto('/on-this-day');
     assert.equal(response.status(), 200);
-    assert.equal(await page.locator('.page-header h1').textContent(), 'On this day');
-    assert.ok((await page.locator('.empty-state').innerText()).includes('No pages were edited on this day in previous years.'));
+    assert.equal(await page.locator('.page-header h1').textContent(), 'Tego dnia');
+    assert.ok((await page.locator('.empty-state').innerText()).includes('Tego dnia w poprzednich latach nie edytowano żadnych stron.'));
     await assertNoOverflow('/on-this-day');
     await shot('25-on-this-day-empty');
 
@@ -1780,11 +1907,11 @@ async function main() {
     // /contributions
     response = await goto('/contributions');
     assert.equal(response.status(), 200);
-    assert.equal(await page.locator('.page-header h1').textContent(), 'Contributions');
+    assert.equal(await page.locator('.page-header h1').textContent(), 'Wkład');
     const contributionsText = await page.locator('main').innerText();
-    assert.ok(contributionsText.includes('do not accept external code contributions or pull requests'));
-    assert.ok(contributionsText.includes('How to request a task'));
-    assert.ok(contributionsText.includes('What happens next'));
+    assert.ok(contributionsText.includes('Nie przyjmujemy zewnętrznych wkładów w kod ani żądań pull request.'));
+    assert.ok(contributionsText.includes('Jak zgłosić zadanie'));
+    assert.ok(contributionsText.includes('Co dzieje się dalej'));
     assert.equal(await page.locator('a[href^="https://github.com/worotyns/mobiki/issues"]').count() >= 2, true);
     assert.equal(await page.locator('a[href="https://github.com/worotyns/mobiki/blob/main/LICENSE"]').count(), 1);
     await assertNoOverflow('/contributions');
@@ -1793,8 +1920,8 @@ async function main() {
     // 404 for a missing page with "Create this page".
     response = await goto('/nie-ma-takiej-strony-e2e');
     assert.equal(response.status(), 404);
-    assert.equal(await page.locator('h1').textContent(), 'Page not found');
-    const createLink = page.locator('a').filter({ hasText: 'Create this page' });
+    assert.equal(await page.locator('h1').textContent(), 'Nie znaleziono strony');
+    const createLink = page.locator('a').filter({ hasText: 'Utwórz tę stronę' });
     assert.equal(await createLink.getAttribute('href'), '/nie-ma-takiej-strony-e2e/edit');
     assert.ok((await page.locator('main').innerText()).includes('nie-ma-takiej-strony-e2e'));
     await assertNoOverflow('/nie-ma-takiej-strony-e2e');
@@ -1803,8 +1930,8 @@ async function main() {
     // 400 for an invalid path; traversal attempt is rejected too.
     response = await goto('/Zly_Path');
     assert.equal(response.status(), 400);
-    assert.equal(await page.locator('h1').textContent(), 'Invalid page path');
-    assert.ok((await page.locator('main').innerText()).includes('not a valid page path'));
+    assert.equal(await page.locator('h1').textContent(), 'Nieprawidłowa ścieżka strony');
+    assert.ok((await page.locator('main').innerText()).includes('nie jest prawidłową ścieżką strony'));
     const traversal = await fetch(`${baseUrl}/..%2f..%2fetc%2fpasswd`);
     assert.equal(traversal.status, 400);
     const reserved = await fetch(`${baseUrl}/author/%2e%2e/displays-name`, { redirect: 'manual' });
@@ -1816,8 +1943,8 @@ async function main() {
     fs.writeFileSync(path.join(corruptDir, 'current.json'), '{ invalid json');
     response = await goto('/zepsuta');
     assert.equal(response.status(), 500);
-    assert.equal(await page.locator('h1').textContent(), 'Page data error');
-    assert.ok((await page.locator('main').innerText()).includes("This page's data could not be loaded."));
+    assert.equal(await page.locator('h1').textContent(), 'Błąd danych strony');
+    assert.ok((await page.locator('main').innerText()).includes('Nie udało się wczytać danych tej strony.'));
     await assertNoOverflow('/zepsuta');
     await shot('28b-corrupt-page-500');
     assertNoConsoleErrors([/status of (404|400|500)/]);
@@ -1830,13 +1957,13 @@ async function main() {
     assert.equal(await page.locator('.page-header h1').textContent(), 'Wiadomości');
     assert.ok((await page.locator('.page-header').innerText()).includes('Aktualności i komunikaty'));
     const crumbs = await page.locator('.breadcrumbs li').allInnerTexts();
-    assert.deepEqual(crumbs.map((t) => t.trim()), ['Home', 'Wiadomości']);
+    assert.deepEqual(crumbs.map((t) => t.trim()), ['Strona główna', 'Wiadomości']);
     assert.equal(await page.locator('.breadcrumbs a[href="/"]').count(), 1);
     assert.equal(await page.locator('.breadcrumbs [aria-current="page"]').count(), 1);
     const pagesText = await page.locator('#section-pages-heading + ul').innerText();
     assert.ok(pagesText.includes('Strona testowa E2E'));
     assert.ok(pagesText.includes('Strona MCP E2E'));
-    assert.equal(await page.locator('a').filter({ hasText: 'Create this page' }).getAttribute('href'), '/wiadomosci/edit');
+    assert.equal(await page.locator('a').filter({ hasText: 'Utwórz tę stronę' }).getAttribute('href'), '/wiadomosci/edit');
     await assertNoOverflow('/wiadomosci');
     await shot('29-section-wiadomosci');
 
@@ -1858,7 +1985,7 @@ async function main() {
     assert.equal(response.status(), 200);
     assert.equal(await page.locator('.page-header h1').textContent(), 'Knajpy');
     const nestedCrumbs = (await page.locator('.breadcrumbs li').allInnerTexts()).map((t) => t.trim());
-    assert.deepEqual(nestedCrumbs, ['Home', 'Lokale', 'Knajpy']);
+    assert.deepEqual(nestedCrumbs, ['Strona główna', 'Lokale', 'Knajpy']);
     assert.equal(await page.locator('.breadcrumbs a[href="/"]').count(), 1);
     assert.equal(await page.locator('.breadcrumbs a[href="/lokale"]').count(), 1);
     const nestedText = await page.locator('#section-pages-heading + ul').innerText();
@@ -1871,7 +1998,7 @@ async function main() {
     response = await goto('/lokale/knajpy/browar');
     assert.equal(response.status(), 200);
     const pageCrumbs = (await page.locator('.breadcrumbs li').allInnerTexts()).map((t) => t.trim());
-    assert.deepEqual(pageCrumbs, ['Home', 'Lokale', 'Knajpy', 'Browar E2E']);
+    assert.deepEqual(pageCrumbs, ['Strona główna', 'Lokale', 'Knajpy', 'Browar E2E']);
     assert.equal(await page.locator('.breadcrumbs a[href="/lokale"]').count(), 1);
     assert.equal(await page.locator('.breadcrumbs a[href="/lokale/knajpy"]').count(), 1);
     await assertNoOverflow('/lokale/knajpy/browar');
@@ -2329,6 +2456,86 @@ async function main() {
     assert.ok(!serverLog.includes('mobiki_mcp_'), 'MCP token prefix leaked in server log');
   });
 
+  await step('i18n-languages-seeds-and-fallback', async () => {
+    // Default config without `lang` uses English UI and default seed (EN).
+    await withAuxServer({ name: 'default', seedLang: 'default' }, async (aux) => {
+      assert.match(aux.seed.stdout, /created\s+terms/);
+      assert.match(aux.seed.stdout, /created\s+how-to-use/);
+      const home = await fetch(`${aux.baseUrl}/`);
+      assert.equal(home.status, 200);
+      const html = await home.text();
+      assert.ok(html.includes('<html lang="en">'), 'default lang must render html lang=en');
+      assert.ok(html.includes('Recently changed'), 'default lang must use English UI');
+      assert.ok(!html.includes('Ostatnio zmienione') && !html.includes('Cambios recientes'));
+      const terms = await fetch(`${aux.baseUrl}/terms`);
+      assert.equal(terms.status, 200);
+      const termsHtml = await terms.text();
+      assert.ok(termsHtml.includes('Terms and rules'), 'default seed must create English terms page');
+      const howto = await fetch(`${aux.baseUrl}/how-to-use`);
+      assert.equal(howto.status, 200);
+      const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale: 'en-US' });
+      try {
+        const p = await ctx.newPage();
+        await p.goto(`${aux.baseUrl}/`, { waitUntil: 'load' });
+        await p.waitForTimeout(100);
+        await p.screenshot({ path: path.join(shotsDir, '37-i18n-en-home.png'), animations: 'disabled' });
+      } finally {
+        await ctx.close();
+      }
+    });
+
+    // Explicit Spanish UI + seed:es pages.
+    await withAuxServer({ name: 'es', lang: 'es', seedLang: 'es' }, async (aux) => {
+      assert.match(aux.seed.stdout, /created\s+terminos/);
+      assert.match(aux.seed.stdout, /created\s+como-usar/);
+      const home = await fetch(`${aux.baseUrl}/`);
+      assert.equal(home.status, 200);
+      const html = await home.text();
+      assert.ok(html.includes('<html lang="es">'), 'es lang must render html lang=es');
+      assert.ok(html.includes('Cambios recientes'), 'es UI must be Spanish');
+      assert.ok(!html.includes('Recently changed') && !html.includes('Ostatnio zmienione'));
+      const login = await fetch(`${aux.baseUrl}/login`);
+      assert.equal(login.status, 200);
+      assert.ok((await login.text()).includes('Iniciar sesión'), 'es login label');
+      const terminos = await fetch(`${aux.baseUrl}/terminos`);
+      assert.equal(terminos.status, 200);
+      const terminosHtml = await terminos.text();
+      assert.ok(terminosHtml.includes('Términos y normas'), 'es seed terms title');
+      assert.ok(terminosHtml.includes('Cómo funciona esta wiki'), 'es seed content');
+      const comoUsar = await fetch(`${aux.baseUrl}/como-usar`);
+      assert.equal(comoUsar.status, 200);
+      assert.ok((await comoUsar.text()).includes('Cómo usar la wiki'), 'es seed how-to title');
+      const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale: 'es-ES' });
+      try {
+        const p = await ctx.newPage();
+        await p.goto(`${aux.baseUrl}/`, { waitUntil: 'load' });
+        await p.waitForTimeout(100);
+        assert.equal(await p.locator('html').getAttribute('lang'), 'es');
+        await p.screenshot({ path: path.join(shotsDir, '38-i18n-es-home.png'), animations: 'disabled' });
+        await p.goto(`${aux.baseUrl}/terminos`, { waitUntil: 'load' });
+        await p.waitForTimeout(100);
+        await p.screenshot({ path: path.join(shotsDir, '39-i18n-es-terminos.png'), animations: 'disabled' });
+      } finally {
+        await ctx.close();
+      }
+    });
+
+    // Unknown lang is rejected by config validation, not silently ignored.
+    const badDir = path.join(tmpDir, 'aux-bad-lang');
+    fs.mkdirSync(badDir, { recursive: true });
+    const badConfigPath = path.join(badDir, 'config.json');
+    fs.writeFileSync(badConfigPath, JSON.stringify({
+      site_name: 'Bad lang',
+      lang: 'xx',
+      data_dir: path.join(badDir, 'data'),
+      listen_addr: '127.0.0.1:0',
+      base_url: 'http://localhost:8080',
+    }));
+    const bad = runCommand(binPath, ['seed', '-config', badConfigPath, '-dry-run']);
+    assert.notEqual(bad.status, 0, 'unknown lang must fail validation');
+    assert.match(bad.stderr + bad.stdout, /invalid lang|unsupported/i);
+  });
+
   await browser.close();
   browser = null;
   await stopServer();
@@ -2366,9 +2573,9 @@ async function main() {
 
     // Static presence checks for docs, backup, Fly and release workflow files.
     for (const required of [
-      'docs/BACKUP.md',
-      'docs/GIT_BACKUP.md',
-      'docs/OBJECT_STORAGE.md',
+      'docs/en/BACKUP.md',
+      'docs/en/GIT_BACKUP.md',
+      'docs/en/OBJECT_STORAGE.md',
       'examples/fly.io/README.md',
       'examples/fly.io/fly.toml',
       '.github/workflows/release.yml',

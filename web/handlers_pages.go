@@ -1,6 +1,7 @@
 package web
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"html/template"
@@ -341,11 +342,11 @@ func (s *Server) breadcrumbLabel(prefix string) string {
 func (s *Server) buildBreadcrumbs(path, currentLabel string) []breadcrumbItem {
 	path = strings.Trim(path, "/")
 	if path == "" {
-		return []breadcrumbItem{{Label: "Home", Current: true}}
+		return []breadcrumbItem{{Label: s.translate("partials.breadcrumbs_home"), Current: true}}
 	}
 	segments := strings.Split(path, "/")
 	items := make([]breadcrumbItem, 0, len(segments)+1)
-	items = append(items, breadcrumbItem{Label: "Home", URL: "/"})
+	items = append(items, breadcrumbItem{Label: s.translate("partials.breadcrumbs_home"), URL: "/"})
 	for i := range segments {
 		prefix := strings.Join(segments[:i+1], "/")
 		isLast := i == len(segments)-1
@@ -508,7 +509,7 @@ func (s *Server) renderNotFound(w http.ResponseWriter, r *http.Request, path str
 	editURL := "/" + path + "/edit"
 	loginURL := "/login?next=" + url.QueryEscape(editURL)
 	data := pageData{
-		Title: "Page not found",
+		Title: s.translate("notfound.heading"),
 		Path:  path,
 		Data: notFoundView{
 			Path:     path,
@@ -516,13 +517,13 @@ func (s *Server) renderNotFound(w http.ResponseWriter, r *http.Request, path str
 			LoginURL: loginURL,
 		},
 	}
-	data = s.withSystemSEO(data, "The requested page does not exist on "+s.cfg.SiteName+".", true)
+	data = s.withSystemSEO(data, s.translate("meta.notfound_desc", s.cfg.SiteName), true)
 	s.render(w, r, http.StatusNotFound, "notfound.html", data)
 }
 
 func (s *Server) renderLocked(w http.ResponseWriter, r *http.Request, path string, lock wiki.LockInfo) {
 	data := pageData{
-		Title: "Page is locked",
+		Title: s.translate("meta.locked_title"),
 		Path:  path,
 		Data: lockedView{
 			Path:          path,
@@ -533,7 +534,7 @@ func (s *Server) renderLocked(w http.ResponseWriter, r *http.Request, path strin
 			HistoryURL:    "/" + path + "/history",
 		},
 	}
-	data = s.withSystemSEO(data, "This page is currently being edited on "+s.cfg.SiteName+".", true)
+	data = s.withSystemSEO(data, s.translate("meta.locked_desc", s.cfg.SiteName), true)
 	s.render(w, r, http.StatusLocked, "locked.html", data)
 }
 
@@ -553,15 +554,15 @@ func (s *Server) handleHome(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
 	sections, total := s.globalIndexSections()
 	data := pageData{
-		Title: "Index",
+		Title: s.translate("index.heading"),
 		Path:  "index",
 		Data: globalIndexView{
 			Sections:    sections,
 			TotalPages:  total,
-			Breadcrumbs: s.buildBreadcrumbs("index", "Index"),
+			Breadcrumbs: s.buildBreadcrumbs("index", s.translate("index.heading")),
 		},
 	}
-	data = s.withSystemSEO(data, "Index of all published pages on "+s.cfg.SiteName+".", false)
+	data = s.withSystemSEO(data, s.translate("meta.index_desc", s.cfg.SiteName), false)
 	s.render(w, r, http.StatusOK, "index.html", data)
 }
 
@@ -586,14 +587,14 @@ func (s *Server) renderSectionIndex(w http.ResponseWriter, r *http.Request, path
 			LoginURL:      loginURL,
 		},
 	}
-	data = s.withSystemSEO(data, "Pages in "+title+" on "+s.cfg.SiteName+".", false)
+	data = s.withSystemSEO(data, s.translate("meta.section_desc", title, s.cfg.SiteName), false)
 	s.render(w, r, http.StatusOK, "section.html", data)
 }
 
 func (s *Server) handlePage(w http.ResponseWriter, r *http.Request, rawPath string) {
 	norm, err := fsutil.NormalizePagePath(rawPath)
 	if err != nil {
-		s.renderError(w, r, http.StatusBadRequest, "Invalid page path", "The requested URL is not a valid page path.")
+		s.renderError(w, r, http.StatusBadRequest, s.translate("errors.invalid_page_path_heading"), s.translate("errors.invalid_page_path_message"))
 		return
 	}
 	view, err := s.wiki.GetPage(norm)
@@ -611,17 +612,17 @@ func (s *Server) handlePage(w http.ResponseWriter, r *http.Request, rawPath stri
 	case errors.Is(err, wiki.ErrCorrupt):
 		s.renderCorruptPage(w, r, err)
 	case errors.Is(err, wiki.ErrInvalidPath), errors.Is(err, wiki.ErrInvalidInput):
-		s.renderError(w, r, http.StatusBadRequest, "Invalid page path", "The requested URL is not a valid page path.")
+		s.renderError(w, r, http.StatusBadRequest, s.translate("errors.invalid_page_path_heading"), s.translate("errors.invalid_page_path_message"))
 	default:
 		s.logger.Error("web: page load failed", "path", norm, "error", err)
-		s.renderError(w, r, http.StatusInternalServerError, "Server error", "Something went wrong. Please try again.")
+		s.renderError(w, r, http.StatusInternalServerError, s.translate("errors.server_error_heading"), s.translate("errors.server_error_message"))
 	}
 }
 
 func (s *Server) handleEdit(w http.ResponseWriter, r *http.Request, rawPath string) {
 	norm, err := fsutil.NormalizePagePath(rawPath)
 	if err != nil {
-		s.renderError(w, r, http.StatusBadRequest, "Invalid page path", "The requested URL is not a valid page path.")
+		s.renderError(w, r, http.StatusBadRequest, s.translate("errors.invalid_page_path_heading"), s.translate("errors.invalid_page_path_message"))
 		return
 	}
 	author := s.currentAuthor(r)
@@ -648,24 +649,24 @@ func (s *Server) handleEdit(w http.ResponseWriter, r *http.Request, rawPath stri
 	switch {
 	case errors.Is(err, wiki.ErrNotFound):
 		data := pageData{
-			Title: "Create page",
+			Title: s.translate("create.heading"),
 			Path:  norm,
 			Data: createPageView{
 				Path:  norm,
 				Title: "",
 			},
 		}
-		data = s.withSystemSEO(data, "Create a new page on "+s.cfg.SiteName+".", true)
+		data = s.withSystemSEO(data, s.translate("meta.create_desc", s.cfg.SiteName), true)
 		s.render(w, r, http.StatusOK, "create.html", data)
 	case errors.Is(err, wiki.ErrCorrupt):
 		s.renderCorruptPage(w, r, err)
 	case errors.Is(err, wiki.ErrInvalidPath):
-		s.renderError(w, r, http.StatusBadRequest, "Invalid page path", "The requested URL is not a valid page path.")
+		s.renderError(w, r, http.StatusBadRequest, s.translate("errors.invalid_page_path_heading"), s.translate("errors.invalid_page_path_message"))
 	case errors.Is(err, wiki.ErrInvalidInput):
-		s.renderError(w, r, http.StatusBadRequest, "Invalid request", "The requested edit session is not valid.")
+		s.renderError(w, r, http.StatusBadRequest, s.translate("errors.invalid_request_heading"), s.translate("errors.invalid_edit_session"))
 	default:
 		s.logger.Error("web: open editor failed", "path", norm, "error", err)
-		s.renderError(w, r, http.StatusInternalServerError, "Server error", "Something went wrong. Please try again.")
+		s.renderError(w, r, http.StatusInternalServerError, s.translate("errors.server_error_heading"), s.translate("errors.server_error_message"))
 	}
 }
 
@@ -706,11 +707,11 @@ func (s *Server) renderEditor(w http.ResponseWriter, r *http.Request, session *w
 	encoded, err := encodeHTMLJSON(cfg)
 	if err != nil {
 		s.logger.Error("web: encode editor config failed", "error", err)
-		s.renderError(w, r, http.StatusInternalServerError, "Server error", "Something went wrong. Please try again.")
+		s.renderError(w, r, http.StatusInternalServerError, s.translate("errors.server_error_heading"), s.translate("errors.server_error_message"))
 		return
 	}
 	data := pageData{
-		Title: "Edit " + session.Path,
+		Title: s.translate("meta.editor_title", session.Path),
 		Path:  session.Path,
 		CSRF:  csrf,
 		Data: editorView{
@@ -722,7 +723,7 @@ func (s *Server) renderEditor(w http.ResponseWriter, r *http.Request, session *w
 			PageURL: "/" + session.Path,
 		},
 	}
-	data = s.withSystemSEO(data, "Edit "+session.Path+" on "+s.cfg.SiteName+".", true)
+	data = s.withSystemSEO(data, s.translate("meta.editor_desc", session.Path, s.cfg.SiteName), true)
 	s.render(w, r, http.StatusOK, "editor.html", data)
 }
 
@@ -730,9 +731,9 @@ func (s *Server) parseForm(w http.ResponseWriter, r *http.Request) bool {
 	if err := r.ParseForm(); err != nil {
 		if isTooLargeError(err) {
 			if strings.HasPrefix(r.URL.Path, "/api/") {
-				writeJSONError(w, http.StatusRequestEntityTooLarge, "Request body too large", "request_too_large")
+				writeJSONError(w, http.StatusRequestEntityTooLarge, s.translate("errors.request_body_too_large"), "request_too_large")
 			} else {
-				s.renderError(w, r, http.StatusRequestEntityTooLarge, "Request too large", "The submitted form is too large.")
+				s.renderError(w, r, http.StatusRequestEntityTooLarge, s.translate("errors.request_too_large_heading"), s.translate("errors.form_too_large_message"))
 			}
 			return false
 		}
@@ -743,7 +744,7 @@ func (s *Server) parseForm(w http.ResponseWriter, r *http.Request) bool {
 func (s *Server) handleCreate(w http.ResponseWriter, r *http.Request, rawPath string) {
 	norm, err := fsutil.NormalizePagePath(rawPath)
 	if err != nil {
-		s.renderError(w, r, http.StatusBadRequest, "Invalid page path", "The requested URL is not a valid page path.")
+		s.renderError(w, r, http.StatusBadRequest, s.translate("errors.invalid_page_path_heading"), s.translate("errors.invalid_page_path_message"))
 		return
 	}
 	author := s.currentAuthor(r)
@@ -761,37 +762,37 @@ func (s *Server) handleCreate(w http.ResponseWriter, r *http.Request, rawPath st
 		return
 	}
 	status := http.StatusBadRequest
-	message := "Could not create the page."
+	message := s.translate("errors.create_failed")
 	var locked *wiki.LockedError
 	switch {
 	case errors.As(err, &locked) || errors.Is(err, wiki.ErrLocked):
 		status = http.StatusLocked
-		message = "This page is currently being edited by another author."
+		message = s.translate("errors.create_locked")
 	case errors.Is(err, wiki.ErrPageExists):
 		status = http.StatusConflict
-		message = "A page already exists at this path."
+		message = s.translate("errors.create_exists")
 	case errors.Is(err, wiki.ErrPathConflict):
 		status = http.StatusConflict
-		message = "This path conflicts with an existing page."
+		message = s.translate("errors.create_path_conflict")
 	case errors.Is(err, wiki.ErrConflict):
 		status = http.StatusConflict
-		message = "A conflict occurred while creating the page."
+		message = s.translate("errors.create_conflict")
 	case errors.Is(err, wiki.ErrInvalidInput):
 		status = http.StatusBadRequest
-		message = "The title is invalid."
+		message = s.translate("errors.create_invalid_title")
 	case errors.Is(err, wiki.ErrInvalidPath):
 		status = http.StatusBadRequest
-		message = "The page path is invalid."
+		message = s.translate("errors.create_invalid_path")
 	case errors.Is(err, wiki.ErrCorrupt):
 		s.renderCorruptPage(w, r, err)
 		return
 	default:
 		s.logger.Error("web: start new page failed", "path", norm, "error", err)
-		s.renderError(w, r, http.StatusInternalServerError, "Server error", "Something went wrong. Please try again.")
+		s.renderError(w, r, http.StatusInternalServerError, s.translate("errors.server_error_heading"), s.translate("errors.server_error_message"))
 		return
 	}
 	data := pageData{
-		Title: "Create page",
+		Title: s.translate("create.heading"),
 		Path:  norm,
 		Data: createPageView{
 			Path:  norm,
@@ -799,14 +800,14 @@ func (s *Server) handleCreate(w http.ResponseWriter, r *http.Request, rawPath st
 			Error: message,
 		},
 	}
-	data = s.withSystemSEO(data, "Create a new page on "+s.cfg.SiteName+".", true)
+	data = s.withSystemSEO(data, s.translate("meta.create_desc", s.cfg.SiteName), true)
 	s.render(w, r, status, "create.html", data)
 }
 
 func (s *Server) handleHistory(w http.ResponseWriter, r *http.Request, rawPath string) {
 	norm, err := fsutil.NormalizePagePath(rawPath)
 	if err != nil {
-		s.renderError(w, r, http.StatusBadRequest, "Invalid page path", "The requested URL is not a valid page path.")
+		s.renderError(w, r, http.StatusBadRequest, s.translate("errors.invalid_page_path_heading"), s.translate("errors.invalid_page_path_message"))
 		return
 	}
 	infos, err := s.wiki.History(norm)
@@ -817,10 +818,10 @@ func (s *Server) handleHistory(w http.ResponseWriter, r *http.Request, rawPath s
 		case errors.Is(err, wiki.ErrCorrupt):
 			s.renderCorruptPage(w, r, err)
 		case errors.Is(err, wiki.ErrInvalidPath):
-			s.renderError(w, r, http.StatusBadRequest, "Invalid page path", "The requested URL is not a valid page path.")
+			s.renderError(w, r, http.StatusBadRequest, s.translate("errors.invalid_page_path_heading"), s.translate("errors.invalid_page_path_message"))
 		default:
 			s.logger.Error("web: history load failed", "path", norm, "error", err)
-			s.renderError(w, r, http.StatusInternalServerError, "Server error", "Something went wrong. Please try again.")
+			s.renderError(w, r, http.StatusInternalServerError, s.translate("errors.server_error_heading"), s.translate("errors.server_error_message"))
 		}
 		return
 	}
@@ -861,11 +862,11 @@ func (s *Server) handleHistory(w http.ResponseWriter, r *http.Request, rawPath s
 	}
 	view.CanRestore = author != nil && view.Lock == nil
 	data := pageData{
-		Title: "History of " + view.Title,
+		Title: s.translate("meta.history_title", view.Title),
 		Path:  norm,
 		Data:  view,
 	}
-	data = s.withSystemSEO(data, "Revision history of "+view.Title+" on "+s.cfg.SiteName+".", true)
+	data = s.withSystemSEO(data, s.translate("meta.history_desc", view.Title, s.cfg.SiteName), true)
 	s.render(w, r, http.StatusOK, "history.html", data)
 }
 
@@ -882,26 +883,26 @@ func splitActionPath(raw, marker string) (string, string, bool) {
 func (s *Server) handleRevision(w http.ResponseWriter, r *http.Request, rawPath, rawRev string) {
 	norm, err := fsutil.NormalizePagePath(rawPath)
 	if err != nil {
-		s.renderError(w, r, http.StatusBadRequest, "Invalid page path", "The requested URL is not a valid page path.")
+		s.renderError(w, r, http.StatusBadRequest, s.translate("errors.invalid_page_path_heading"), s.translate("errors.invalid_page_path_message"))
 		return
 	}
 	rev, err := strconv.Atoi(rawRev)
 	if err != nil || rev < 1 {
-		s.renderErrorWithLink(w, r, http.StatusBadRequest, "Invalid revision", "The revision number is not valid.", "/"+norm+"/history", "Back to history")
+		s.renderErrorWithLink(w, r, http.StatusBadRequest, s.translate("errors.invalid_revision_heading"), s.translate("errors.invalid_revision_number"), "/"+norm+"/history", s.translate("errors.back_to_history"))
 		return
 	}
 	view, err := s.wiki.GetRevision(norm, rev)
 	if err != nil {
 		switch {
 		case errors.Is(err, wiki.ErrNotFound), errors.Is(err, wiki.ErrRevisionNotFound):
-			s.renderErrorWithLink(w, r, http.StatusNotFound, "Revision not found", "The requested revision does not exist.", "/"+norm+"/history", "Back to history")
+			s.renderErrorWithLink(w, r, http.StatusNotFound, s.translate("errors.revision_not_found_heading"), s.translate("errors.revision_not_found_message"), "/"+norm+"/history", s.translate("errors.back_to_history"))
 		case errors.Is(err, wiki.ErrCorrupt):
 			s.renderCorruptPage(w, r, err)
 		case errors.Is(err, wiki.ErrInvalidPath):
-			s.renderError(w, r, http.StatusBadRequest, "Invalid page path", "The requested URL is not a valid page path.")
+			s.renderError(w, r, http.StatusBadRequest, s.translate("errors.invalid_page_path_heading"), s.translate("errors.invalid_page_path_message"))
 		default:
 			s.logger.Error("web: revision load failed", "path", norm, "revision", rev, "error", err)
-			s.renderError(w, r, http.StatusInternalServerError, "Server error", "Something went wrong. Please try again.")
+			s.renderError(w, r, http.StatusInternalServerError, s.translate("errors.server_error_heading"), s.translate("errors.server_error_message"))
 		}
 		return
 	}
@@ -914,7 +915,7 @@ func (s *Server) handleRevision(w http.ResponseWriter, r *http.Request, rawPath,
 		}
 	}
 	data := pageData{
-		Title: fmt.Sprintf("%s — revision %d", view.Snapshot.Meta.Title, rev),
+		Title: s.translate("meta.revision_title", view.Snapshot.Meta.Title, rev),
 		Path:  norm,
 		Data: revisionView{
 			Path:             norm,
@@ -929,36 +930,36 @@ func (s *Server) handleRevision(w http.ResponseWriter, r *http.Request, rawPath,
 			IsCurrent:        rev == view.CurrentRevision,
 		},
 	}
-	data = s.withSystemSEO(data, fmt.Sprintf("Revision %d of %s on %s.", rev, view.Snapshot.Meta.Title, s.cfg.SiteName), true)
+	data = s.withSystemSEO(data, s.translate("meta.revision_desc", rev, view.Snapshot.Meta.Title, s.cfg.SiteName), true)
 	s.render(w, r, http.StatusOK, "revision.html", data)
 }
 
 func (s *Server) handleDiff(w http.ResponseWriter, r *http.Request, rawPath, rawFrom, rawTo string) {
 	norm, err := fsutil.NormalizePagePath(rawPath)
 	if err != nil {
-		s.renderError(w, r, http.StatusBadRequest, "Invalid page path", "The requested URL is not a valid page path.")
+		s.renderError(w, r, http.StatusBadRequest, s.translate("errors.invalid_page_path_heading"), s.translate("errors.invalid_page_path_message"))
 		return
 	}
 	from, errFrom := strconv.Atoi(rawFrom)
 	to, errTo := strconv.Atoi(rawTo)
 	if errFrom != nil || errTo != nil || from < 1 || to < 1 {
-		s.renderErrorWithLink(w, r, http.StatusBadRequest, "Invalid revision",
-			"Revision numbers must be positive integers.", "/"+norm+"/history", "Back to history")
+		s.renderErrorWithLink(w, r, http.StatusBadRequest, s.translate("errors.invalid_revision_heading"),
+			s.translate("errors.invalid_revision_numbers"), "/"+norm+"/history", s.translate("errors.back_to_history"))
 		return
 	}
 	view, err := s.wiki.Diff(norm, from, to)
 	if err != nil {
 		switch {
 		case errors.Is(err, wiki.ErrNotFound), errors.Is(err, wiki.ErrRevisionNotFound):
-			s.renderErrorWithLink(w, r, http.StatusNotFound, "Revision not found",
-				"The requested revision does not exist.", "/"+norm+"/history", "Back to history")
+			s.renderErrorWithLink(w, r, http.StatusNotFound, s.translate("errors.revision_not_found_heading"),
+				s.translate("errors.revision_not_found_message"), "/"+norm+"/history", s.translate("errors.back_to_history"))
 		case errors.Is(err, wiki.ErrCorrupt):
 			s.renderCorruptPage(w, r, err)
 		case errors.Is(err, wiki.ErrInvalidPath), errors.Is(err, wiki.ErrInvalidInput):
-			s.renderError(w, r, http.StatusBadRequest, "Invalid page path", "The requested URL is not a valid page path.")
+			s.renderError(w, r, http.StatusBadRequest, s.translate("errors.invalid_page_path_heading"), s.translate("errors.invalid_page_path_message"))
 		default:
 			s.logger.Error("web: diff load failed", "path", norm, "from", from, "to", to, "error", err)
-			s.renderError(w, r, http.StatusInternalServerError, "Server error", "Something went wrong. Please try again.")
+			s.renderError(w, r, http.StatusInternalServerError, s.translate("errors.server_error_heading"), s.translate("errors.server_error_message"))
 		}
 		return
 	}
@@ -972,7 +973,7 @@ func (s *Server) handleDiff(w http.ResponseWriter, r *http.Request, rawPath, raw
 		}
 	}
 	data := pageData{
-		Title: fmt.Sprintf("Changes to %s: revision %d to %d", norm, view.From.Revision, view.To.Revision),
+		Title: s.translate("meta.diff_title", norm, view.From.Revision, view.To.Revision),
 		Path:  norm,
 		Data: diffPageView{
 			Path:       norm,
@@ -985,14 +986,14 @@ func (s *Server) handleDiff(w http.ResponseWriter, r *http.Request, rawPath, raw
 			Diff:       view.Diff,
 		},
 	}
-	data = s.withSystemSEO(data, fmt.Sprintf("Changes to %s from revision %d to %d on %s.", norm, view.From.Revision, view.To.Revision, s.cfg.SiteName), true)
+	data = s.withSystemSEO(data, s.translate("meta.diff_desc", norm, view.From.Revision, view.To.Revision, s.cfg.SiteName), true)
 	s.render(w, r, http.StatusOK, "diff.html", data)
 }
 
 func (s *Server) handleRestore(w http.ResponseWriter, r *http.Request, rawPath, rawRev string) {
 	norm, err := fsutil.NormalizePagePath(rawPath)
 	if err != nil {
-		s.renderError(w, r, http.StatusBadRequest, "Invalid page path", "The requested URL is not a valid page path.")
+		s.renderError(w, r, http.StatusBadRequest, s.translate("errors.invalid_page_path_heading"), s.translate("errors.invalid_page_path_message"))
 		return
 	}
 	author := s.currentAuthor(r)
@@ -1002,7 +1003,7 @@ func (s *Server) handleRestore(w http.ResponseWriter, r *http.Request, rawPath, 
 	}
 	rev, err := strconv.Atoi(rawRev)
 	if err != nil || rev < 1 {
-		s.renderErrorWithLink(w, r, http.StatusBadRequest, "Invalid revision", "The revision number is not valid.", "/"+norm+"/history", "Back to history")
+		s.renderErrorWithLink(w, r, http.StatusBadRequest, s.translate("errors.invalid_revision_heading"), s.translate("errors.invalid_revision_number"), "/"+norm+"/history", s.translate("errors.back_to_history"))
 		return
 	}
 	if !s.parseForm(w, r) {
@@ -1011,7 +1012,7 @@ func (s *Server) handleRestore(w http.ResponseWriter, r *http.Request, rawPath, 
 	expectedRaw := r.PostForm.Get("expected_revision")
 	expected, err := strconv.Atoi(expectedRaw)
 	if err != nil || expected < 0 {
-		s.renderErrorWithLink(w, r, http.StatusBadRequest, "Invalid request", "The expected revision is missing or invalid.", "/"+norm+"/history", "Back to history")
+		s.renderErrorWithLink(w, r, http.StatusBadRequest, s.translate("errors.invalid_request_heading"), s.translate("errors.expected_revision_missing"), "/"+norm+"/history", s.translate("errors.back_to_history"))
 		return
 	}
 	res, err := s.wiki.Restore(norm, rev, author.AuthorID, expected)
@@ -1032,27 +1033,27 @@ func (s *Server) handleRestore(w http.ResponseWriter, r *http.Request, rawPath, 
 	}
 	switch {
 	case errors.Is(err, wiki.ErrRevisionConflict), errors.Is(err, wiki.ErrConflict):
-		s.renderErrorWithLink(w, r, http.StatusConflict, "Restore conflict",
-			"The page has changed since the history page was loaded, or this restore is not allowed. Reload the history and try again.",
-			"/"+norm+"/history", "Back to history")
+		s.renderErrorWithLink(w, r, http.StatusConflict, s.translate("errors.restore_conflict_heading"),
+			s.translate("errors.restore_conflict_message"),
+			"/"+norm+"/history", s.translate("errors.back_to_history"))
 	case errors.Is(err, wiki.ErrNotFound), errors.Is(err, wiki.ErrRevisionNotFound):
-		s.renderErrorWithLink(w, r, http.StatusNotFound, "Revision not found", "The requested revision does not exist.", "/"+norm+"/history", "Back to history")
+		s.renderErrorWithLink(w, r, http.StatusNotFound, s.translate("errors.revision_not_found_heading"), s.translate("errors.revision_not_found_message"), "/"+norm+"/history", s.translate("errors.back_to_history"))
 	case errors.Is(err, wiki.ErrCorrupt):
 		s.renderCorruptPage(w, r, err)
 	case errors.Is(err, wiki.ErrInvalidInput), errors.Is(err, wiki.ErrInvalidPath):
-		s.renderErrorWithLink(w, r, http.StatusBadRequest, "Invalid request", "The restore request is not valid.", "/"+norm+"/history", "Back to history")
+		s.renderErrorWithLink(w, r, http.StatusBadRequest, s.translate("errors.invalid_request_heading"), s.translate("errors.restore_invalid"), "/"+norm+"/history", s.translate("errors.back_to_history"))
 	default:
 		s.logger.Error("web: restore failed", "path", norm, "revision", rev, "error", err)
-		s.renderError(w, r, http.StatusInternalServerError, "Server error", "Something went wrong. Please try again.")
+		s.renderError(w, r, http.StatusInternalServerError, s.translate("errors.server_error_heading"), s.translate("errors.server_error_message"))
 	}
 }
 
 func (s *Server) handleRecent(w http.ResponseWriter, r *http.Request) {
 	data := pageData{
-		Title: "Recent changes",
+		Title: s.translate("recent.heading"),
 		Data:  recentView{Pages: s.buildPageList(s.wiki.Recent(50))},
 	}
-	data = s.withSystemSEO(data, "Recently updated pages on "+s.cfg.SiteName+".", false)
+	data = s.withSystemSEO(data, s.translate("meta.recent_desc", s.cfg.SiteName), false)
 	s.render(w, r, http.StatusOK, "recent.html", data)
 }
 
@@ -1061,11 +1062,11 @@ func (s *Server) handleOnThisDay(w http.ResponseWriter, r *http.Request) {
 	entries, err := s.wiki.OnThisDay(now)
 	if err != nil {
 		s.logger.Error("web: on this day load failed", "error", err)
-		s.renderError(w, r, http.StatusInternalServerError, "Server error", "Something went wrong. Please try again.")
+		s.renderError(w, r, http.StatusInternalServerError, s.translate("errors.server_error_heading"), s.translate("errors.server_error_message"))
 		return
 	}
 	view := onThisDayView{
-		Today:    now.Format("2 January"),
+		Today:    s.formatDayMonth(now),
 		TodayISO: now.Format("2006-01-02"),
 		Groups:   make([]onThisDayYearGroup, 0),
 	}
@@ -1088,20 +1089,20 @@ func (s *Server) handleOnThisDay(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	data := pageData{
-		Title: "On this day",
+		Title: s.translate("on_this_day.heading"),
 		Path:  "on-this-day",
 		Data:  view,
 	}
-	data = s.withSystemSEO(data, "Pages edited on this day in previous years on "+s.cfg.SiteName+".", false)
+	data = s.withSystemSEO(data, s.translate("meta.on_this_day_desc", s.cfg.SiteName), false)
 	s.render(w, r, http.StatusOK, "on_this_day.html", data)
 }
 
 func (s *Server) handleContributions(w http.ResponseWriter, r *http.Request) {
 	data := pageData{
-		Title: "Contributions",
+		Title: s.translate("contributions.heading"),
 		Path:  "contributions",
 	}
-	data = s.withSystemSEO(data, "How to request tasks for Mobiki through GitHub Issues. Mobiki does not accept external pull requests.", false)
+	data = s.withSystemSEO(data, s.translate("meta.contributions_desc"), false)
 	s.render(w, r, http.StatusOK, "contributions.html", data)
 }
 
@@ -1122,10 +1123,10 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 		view.Results = s.wiki.Search(q, 50)
 	}
 	data := pageData{
-		Title: "Search",
+		Title: s.translate("search.heading"),
 		Data:  view,
 	}
-	data = s.withSystemSEO(data, "Search pages on "+s.cfg.SiteName+".", true)
+	data = s.withSystemSEO(data, s.translate("meta.search_desc", s.cfg.SiteName), true)
 	s.render(w, r, http.StatusOK, "search.html", data)
 }
 
@@ -1139,19 +1140,19 @@ func (s *Server) renderAuthorProfile(w http.ResponseWriter, r *http.Request, aut
 
 func (s *Server) renderAuthorProfileWithMCP(w http.ResponseWriter, r *http.Request, authorID string, status int, changeError, changeInput string, mcpState *authorMCPState) {
 	if err := fsutil.ValidateAuthorID(authorID); err != nil {
-		s.renderError(w, r, http.StatusBadRequest, "Invalid author", "The author ID is not valid.")
+		s.renderError(w, r, http.StatusBadRequest, s.translate("errors.invalid_author_heading"), s.translate("errors.invalid_author_message"))
 		return
 	}
 	profile, err := s.auth.GetAuthor(authorID)
 	if err != nil {
 		switch {
 		case errors.Is(err, auth.ErrNotFound):
-			s.renderError(w, r, http.StatusNotFound, "Author not found", "The requested author does not exist.")
+			s.renderError(w, r, http.StatusNotFound, s.translate("errors.author_not_found_heading"), s.translate("errors.author_not_found_message"))
 		case errors.Is(err, auth.ErrInvalidAuthorID):
-			s.renderError(w, r, http.StatusBadRequest, "Invalid author", "The author ID is not valid.")
+			s.renderError(w, r, http.StatusBadRequest, s.translate("errors.invalid_author_heading"), s.translate("errors.invalid_author_message"))
 		default:
 			s.logger.Error("web: load author failed", "author_id", authorID, "error", err)
-			s.renderError(w, r, http.StatusInternalServerError, "Server error", "Something went wrong. Please try again.")
+			s.renderError(w, r, http.StatusInternalServerError, s.translate("errors.server_error_heading"), s.translate("errors.server_error_message"))
 		}
 		return
 	}
@@ -1234,18 +1235,18 @@ func (s *Server) renderAuthorProfileWithMCP(w http.ResponseWriter, r *http.Reque
 	if isSelf {
 		w.Header().Set("Cache-Control", "no-store")
 	}
-	data = s.withSystemSEO(data, "Published contributions by "+visibleName+" on "+s.cfg.SiteName+".", false)
+	data = s.withSystemSEO(data, s.translate("meta.author_desc", visibleName, s.cfg.SiteName), false)
 	s.render(w, r, status, "author.html", data)
 }
 
 func (s *Server) handleGenerateMCPTokenForm(w http.ResponseWriter, r *http.Request, authorID string) {
 	if err := fsutil.ValidateAuthorID(authorID); err != nil {
-		s.renderError(w, r, http.StatusBadRequest, "Invalid author", "The author ID is not valid.")
+		s.renderError(w, r, http.StatusBadRequest, s.translate("errors.invalid_author_heading"), s.translate("errors.invalid_author_message"))
 		return
 	}
 	author := s.currentAuthor(r)
 	if author == nil || author.AuthorID != authorID {
-		s.renderError(w, r, http.StatusForbidden, "Forbidden", "You can only manage your own MCP tokens.")
+		s.renderError(w, r, http.StatusForbidden, s.translate("errors.forbidden_heading"), s.translate("errors.mcp_own_tokens"))
 		return
 	}
 	if !s.parseForm(w, r) {
@@ -1262,19 +1263,19 @@ func (s *Server) handleGenerateMCPTokenForm(w http.ResponseWriter, r *http.Reque
 		status := http.StatusBadRequest
 		switch {
 		case errors.Is(err, auth.ErrInvalidMCPScopes):
-			state.Error = "Select at least one valid scope: search or edit."
+			state.Error = s.translate("errors.mcp_invalid_scopes")
 		case errors.Is(err, auth.ErrInvalidMCPTokenName):
-			state.Error = "Token label must be at most 60 characters and contain no control characters."
+			state.Error = s.translate("errors.mcp_invalid_name")
 		case errors.Is(err, auth.ErrInvalidAuthorID):
 			status = http.StatusBadRequest
-			state.Error = "Invalid author."
+			state.Error = s.translate("errors.invalid_author_short")
 		case errors.Is(err, auth.ErrNotFound):
 			status = http.StatusNotFound
-			state.Error = "Author not found."
+			state.Error = s.translate("errors.author_not_found_short")
 		default:
 			s.logger.Error("web: generate MCP token form failed", "author_id", authorID, "error", err)
 			status = http.StatusInternalServerError
-			state.Error = "Could not generate MCP token. Please try again."
+			state.Error = s.translate("errors.mcp_generate_failed")
 		}
 		s.renderAuthorProfileWithMCP(w, r, authorID, status, "", "", state)
 		return
@@ -1291,12 +1292,12 @@ func (s *Server) handleGenerateMCPTokenForm(w http.ResponseWriter, r *http.Reque
 
 func (s *Server) handleRevokeMCPTokenForm(w http.ResponseWriter, r *http.Request, authorID, tokenID string) {
 	if err := fsutil.ValidateAuthorID(authorID); err != nil {
-		s.renderError(w, r, http.StatusBadRequest, "Invalid author", "The author ID is not valid.")
+		s.renderError(w, r, http.StatusBadRequest, s.translate("errors.invalid_author_heading"), s.translate("errors.invalid_author_message"))
 		return
 	}
 	author := s.currentAuthor(r)
 	if author == nil || author.AuthorID != authorID {
-		s.renderError(w, r, http.StatusForbidden, "Forbidden", "You can only manage your own MCP tokens.")
+		s.renderError(w, r, http.StatusForbidden, s.translate("errors.forbidden_heading"), s.translate("errors.mcp_own_tokens"))
 		return
 	}
 	if !s.parseForm(w, r) {
@@ -1305,12 +1306,12 @@ func (s *Server) handleRevokeMCPTokenForm(w http.ResponseWriter, r *http.Request
 	if err := s.auth.RevokeMCPToken(author.AuthorID, tokenID); err != nil {
 		switch {
 		case errors.Is(err, auth.ErrMCPTokenNotFound), errors.Is(err, auth.ErrNotFound):
-			s.renderError(w, r, http.StatusNotFound, "Token not found", "The MCP token does not exist or was already revoked.")
+			s.renderError(w, r, http.StatusNotFound, s.translate("errors.token_not_found_heading"), s.translate("errors.token_not_found_message"))
 		case errors.Is(err, auth.ErrInvalidAuthorID):
-			s.renderError(w, r, http.StatusBadRequest, "Invalid author", "The author ID is not valid.")
+			s.renderError(w, r, http.StatusBadRequest, s.translate("errors.invalid_author_heading"), s.translate("errors.invalid_author_message"))
 		default:
 			s.logger.Error("web: revoke MCP token form failed", "author_id", authorID, "error", err)
-			s.renderError(w, r, http.StatusInternalServerError, "Server error", "Something went wrong. Please try again.")
+			s.renderError(w, r, http.StatusInternalServerError, s.translate("errors.server_error_heading"), s.translate("errors.server_error_message"))
 		}
 		return
 	}
@@ -1324,12 +1325,12 @@ func (s *Server) handleRevokeMCPTokenForm(w http.ResponseWriter, r *http.Request
 // errors re-render the profile with 400 and the message.
 func (s *Server) handleChangeDisplayName(w http.ResponseWriter, r *http.Request, authorID string) {
 	if err := fsutil.ValidateAuthorID(authorID); err != nil {
-		s.renderError(w, r, http.StatusBadRequest, "Invalid author", "The author ID is not valid.")
+		s.renderError(w, r, http.StatusBadRequest, s.translate("errors.invalid_author_heading"), s.translate("errors.invalid_author_message"))
 		return
 	}
 	author := s.currentAuthor(r)
 	if author == nil || author.AuthorID != authorID {
-		s.renderError(w, r, http.StatusForbidden, "Forbidden", "You can only change your own display name.")
+		s.renderError(w, r, http.StatusForbidden, s.translate("errors.forbidden_heading"), s.translate("errors.change_display_name_own"))
 		return
 	}
 	if !s.parseForm(w, r) {
@@ -1339,17 +1340,17 @@ func (s *Server) handleChangeDisplayName(w http.ResponseWriter, r *http.Request,
 	if _, err := s.auth.ChangeDisplayName(author.AuthorID, rawName); err != nil {
 		switch {
 		case errors.Is(err, auth.ErrInvalidDisplayName):
-			s.renderAuthorProfile(w, r, authorID, http.StatusBadRequest, invalidDisplayNameMessage, rawName)
+			s.renderAuthorProfile(w, r, authorID, http.StatusBadRequest, s.translate("errors.invalid_display_name"), rawName)
 		case errors.Is(err, auth.ErrDisplayNameUnchanged):
 			s.renderAuthorProfile(w, r, authorID, http.StatusBadRequest,
-				"That is already your current display name. Enter a different first and last name.", rawName)
+				s.translate("errors.display_name_unchanged"), rawName)
 		case errors.Is(err, auth.ErrNotFound):
-			s.renderError(w, r, http.StatusNotFound, "Author not found", "The requested author does not exist.")
+			s.renderError(w, r, http.StatusNotFound, s.translate("errors.author_not_found_heading"), s.translate("errors.author_not_found_message"))
 		case errors.Is(err, auth.ErrInvalidAuthorID):
-			s.renderError(w, r, http.StatusBadRequest, "Invalid author", "The author ID is not valid.")
+			s.renderError(w, r, http.StatusBadRequest, s.translate("errors.invalid_author_heading"), s.translate("errors.invalid_author_message"))
 		default:
 			s.logger.Error("web: change display name failed", "author_id", authorID, "error", err)
-			s.renderError(w, r, http.StatusInternalServerError, "Server error", "Something went wrong. Please try again.")
+			s.renderError(w, r, http.StatusInternalServerError, s.translate("errors.server_error_heading"), s.translate("errors.server_error_message"))
 		}
 		return
 	}
@@ -1362,10 +1363,13 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request, mode string
 		http.Redirect(w, r, next, http.StatusFound)
 		return
 	}
-	title := map[string]string{"register": "Create author", "login": "Sign in"}[mode]
-	description := "Sign in to " + s.cfg.SiteName + " with a passkey."
+	title := s.translate("auth.sign_in")
 	if mode == "register" {
-		description = "Create an author account on " + s.cfg.SiteName + " with a passkey."
+		title = s.translate("auth.create_author")
+	}
+	description := s.translate("meta.login_desc", s.cfg.SiteName)
+	if mode == "register" {
+		description = s.translate("meta.register_desc", s.cfg.SiteName)
 	}
 	data := pageData{
 		Title: title,
@@ -1377,10 +1381,10 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request, mode string
 
 func (s *Server) handleLogoutScreen(w http.ResponseWriter, r *http.Request) {
 	data := pageData{
-		Title: "Sign out",
+		Title: s.translate("logout.heading"),
 		Data:  logoutView{SignedIn: s.currentAuthor(r) != nil},
 	}
-	data = s.withSystemSEO(data, "Sign out of "+s.cfg.SiteName+".", true)
+	data = s.withSystemSEO(data, s.translate("meta.logout_desc", s.cfg.SiteName), true)
 	s.render(w, r, http.StatusOK, "logout.html", data)
 }
 
@@ -1400,13 +1404,13 @@ func (s *Server) handleNewPageForm(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	data := pageData{
-		Title: "Create page",
+		Title: s.translate("create.heading"),
 		Data: newPageView{
 			Path:  strings.TrimSpace(r.URL.Query().Get("path")),
 			Title: "",
 		},
 	}
-	data = s.withSystemSEO(data, "Create a new page on "+s.cfg.SiteName+".", true)
+	data = s.withSystemSEO(data, s.translate("meta.create_desc", s.cfg.SiteName), true)
 	s.render(w, r, http.StatusOK, "new.html", data)
 }
 
@@ -1424,14 +1428,14 @@ func (s *Server) handleNewPage(w http.ResponseWriter, r *http.Request) {
 	norm, err := fsutil.NormalizePagePath(rawPath)
 	if err != nil {
 		data := pageData{
-			Title: "Create page",
+			Title: s.translate("create.heading"),
 			Data: newPageView{
 				Path:  rawPath,
 				Title: title,
-				Error: "Invalid page path. Use lowercase letters, digits, hyphens and slashes, e.g. getting-started.",
+				Error: s.translate("errors.new_invalid_path"),
 			},
 		}
-		data = s.withSystemSEO(data, "Create a new page on "+s.cfg.SiteName+".", true)
+		data = s.withSystemSEO(data, s.translate("meta.create_desc", s.cfg.SiteName), true)
 		s.render(w, r, http.StatusBadRequest, "new.html", data)
 		return
 	}
@@ -1441,43 +1445,79 @@ func (s *Server) handleNewPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	status := http.StatusBadRequest
-	message := "Could not create the page."
+	message := s.translate("errors.create_failed")
 	var locked *wiki.LockedError
 	switch {
 	case errors.As(err, &locked) || errors.Is(err, wiki.ErrLocked):
 		status = http.StatusLocked
-		message = "This page is currently being edited by another author."
+		message = s.translate("errors.create_locked")
 	case errors.Is(err, wiki.ErrPageExists):
 		status = http.StatusConflict
-		message = "A page already exists at this path."
+		message = s.translate("errors.create_exists")
 	case errors.Is(err, wiki.ErrPathConflict):
 		status = http.StatusConflict
-		message = "This path conflicts with an existing page."
+		message = s.translate("errors.create_path_conflict")
 	case errors.Is(err, wiki.ErrConflict):
 		status = http.StatusConflict
-		message = "A conflict occurred while creating the page."
+		message = s.translate("errors.create_conflict")
 	case errors.Is(err, wiki.ErrInvalidInput):
 		status = http.StatusBadRequest
-		message = "The title is invalid."
+		message = s.translate("errors.create_invalid_title")
 	case errors.Is(err, wiki.ErrInvalidPath):
 		status = http.StatusBadRequest
-		message = "The page path is invalid."
+		message = s.translate("errors.create_invalid_path")
 	case errors.Is(err, wiki.ErrCorrupt):
 		s.renderCorruptPage(w, r, err)
 		return
 	default:
 		s.logger.Error("web: start new page failed", "path", norm, "error", err)
-		s.renderError(w, r, http.StatusInternalServerError, "Server error", "Something went wrong. Please try again.")
+		s.renderError(w, r, http.StatusInternalServerError, s.translate("errors.server_error_heading"), s.translate("errors.server_error_message"))
 		return
 	}
 	data := pageData{
-		Title: "Create page",
+		Title: s.translate("create.heading"),
 		Data: newPageView{
 			Path:  rawPath,
 			Title: title,
 			Error: message,
 		},
 	}
-	data = s.withSystemSEO(data, "Create a new page on "+s.cfg.SiteName+".", true)
+	data = s.withSystemSEO(data, s.translate("meta.create_desc", s.cfg.SiteName), true)
 	s.render(w, r, status, "new.html", data)
+}
+
+// formatDayMonth renders e.g. "3 February" with localized month names.
+func (s *Server) formatDayMonth(t time.Time) string {
+	month := s.translate(fmt.Sprintf("date.month.%d", int(t.Month())))
+	return fmt.Sprintf("%d %s", t.Day(), month)
+}
+
+// handleManifest serves the PWA manifest with localized description/lang.
+func (s *Server) handleManifest(w http.ResponseWriter, r *http.Request) {
+	if !s.allow(w, r, http.MethodGet) {
+		return
+	}
+	data, err := readEmbedded("static/manifest.webmanifest")
+	if err != nil {
+		http.Error(w, s.translate("errors.api_not_found"), http.StatusNotFound)
+		return
+	}
+	var manifest map[string]any
+	if err := json.Unmarshal(data, &manifest); err != nil {
+		s.logger.Error("web: invalid embedded manifest", "error", err)
+		http.Error(w, s.translate("errors.api_internal_error"), http.StatusInternalServerError)
+		return
+	}
+	manifest["description"] = s.translate("manifest.description")
+	manifest["lang"] = s.lang
+	out, err := json.MarshalIndent(manifest, "", "  ")
+	if err != nil {
+		s.logger.Error("web: encode manifest failed", "error", err)
+		http.Error(w, s.translate("errors.api_internal_error"), http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/manifest+json; charset=utf-8")
+	w.Header().Set("Cache-Control", "public, max-age=3600")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(append(out, '\n'))
 }

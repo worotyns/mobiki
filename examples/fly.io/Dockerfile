@@ -44,7 +44,7 @@ RUN apk add --no-cache \
     && mkdir -p /app /data /opt/mobiki/scripts /etc/mobiki /home/mobiki /run/mobiki \
     && chown 10001:10001 /home/mobiki /run/mobiki
 
-# Pin restic to the release used by docs/BACKUP.md, verify SHA256SUMS, and
+# Pin restic to the release used by docs/en/BACKUP.md, verify SHA256SUMS, and
 # install the static binary (multi-arch: amd64/arm64).
 ARG RESTIC_VERSION
 ARG TARGETARCH

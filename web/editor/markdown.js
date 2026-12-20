@@ -49,8 +49,12 @@ const RESERVED_ACTION_SEGMENTS = new Set([
 
 const SUPPORTED_BLOCKS = new Set([
   'paragraph', 'heading', 'bulletList', 'orderedList', 'blockquote',
-  'codeBlock', 'horizontalRule', 'image', 'video',
+  'codeBlock', 'horizontalRule', 'image', 'video', 'table',
 ]);
+
+const MAX_TABLE_COLUMNS = 100;
+const MAX_TABLE_ROWS = 10000;
+const TABLE_DELIMITER_CELL_RE = /^:?-+:?$/;
 
 // ---------------------------------------------------------------------------
 // URL / identifier validation (mirrors internal/fsutil and internal/markdown)
@@ -608,6 +612,213 @@ function paragraphNode(inlineNodes, attrs) {
   return node;
 }
 
+// ---------------------------------------------------------------------------
+// GFM pipe tables (mirrors internal/markdown/table.go)
+// ---------------------------------------------------------------------------
+
+function hasUnescapedPipe(s) {
+  for (let i = 0; i < s.length; i++) {
+    if (s[i] === '\\' && i + 1 < s.length) {
+      i += 1;
+      continue;
+    }
+    if (s[i] === '|') return true;
+  }
+  return false;
+}
+
+function endsWithUnescapedPipe(s) {
+  if (s === '' || s[s.length - 1] !== '|') return false;
+  let slashes = 0;
+  for (let i = s.length - 2; i >= 0 && s[i] === '\\'; i--) slashes += 1;
+  return slashes % 2 === 0;
+}
+
+function splitTableRow(line) {
+  let s = String(line).trim();
+  if (s.startsWith('|')) s = s.slice(1);
+  if (endsWithUnescapedPipe(s)) s = s.slice(0, -1);
+  const cells = [];
+  let cur = '';
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (c === '\\' && i + 1 < s.length) {
+      cur += c + s[i + 1];
+      i += 1;
+      continue;
+    }
+    if (c === '|') {
+      cells.push(cur);
+      cur = '';
+      continue;
+    }
+    cur += c;
+  }
+  cells.push(cur);
+  return cells;
+}
+
+function parseTableAlignments(delimiterLine) {
+  if (!String(delimiterLine).includes('-')) return null;
+  const rawCells = splitTableRow(delimiterLine);
+  if (rawCells.length === 0) return null;
+  const aligns = [];
+  for (const raw of rawCells) {
+    const cell = raw.trim();
+    if (!TABLE_DELIMITER_CELL_RE.test(cell)) return null;
+    const left = cell.startsWith(':');
+    const right = cell.endsWith(':');
+    aligns.push(left && right ? 'center' : left ? 'left' : right ? 'right' : '');
+  }
+  return aligns;
+}
+
+function looksLikeTableHeader(headerLine, delimiterLine) {
+  if (String(headerLine).trim() === '' || String(delimiterLine).trim() === '') return false;
+  if (!hasUnescapedPipe(headerLine)) return false;
+  const aligns = parseTableAlignments(delimiterLine);
+  if (!aligns) return false;
+  return splitTableRow(headerLine).length === aligns.length;
+}
+
+function tableCellNode(cellType, rawCell, align) {
+  const source = rawCell.trim();
+  const paragraph = paragraphNode(source === '' ? [] : inlinesToNodes(source));
+  const attrs = {};
+  if (align) attrs.align = align;
+  return { type: cellType, attrs, content: [paragraph] };
+}
+
+function parseTableAt(lines, start) {
+  if (start + 1 >= lines.length) return null;
+  if (!looksLikeTableHeader(lines[start], lines[start + 1])) return null;
+  const aligns = parseTableAlignments(lines[start + 1]);
+  const headerRaw = splitTableRow(lines[start]);
+  const width = headerRaw.length;
+  if (width > MAX_TABLE_COLUMNS) {
+    throw new Error(`table has too many columns (${width}, max ${MAX_TABLE_COLUMNS})`);
+  }
+  const headerCells = headerRaw.map((raw, index) =>
+    tableCellNode('tableHeader', raw, aligns[index]),
+  );
+  const rows = [{ type: 'tableRow', content: headerCells }];
+  let next = start + 2;
+  while (next < lines.length) {
+    const rowLine = lines[next];
+    if (rowLine.trim() === '' || BLOCK_MARKER_RE.test(rowLine)) break;
+    if (!hasUnescapedPipe(rowLine)) break;
+    if (rows.length - 1 >= MAX_TABLE_ROWS) {
+      throw new Error(`table has too many rows (max ${MAX_TABLE_ROWS})`);
+    }
+    const rawCells = splitTableRow(rowLine);
+    const cells = [];
+    for (let col = 0; col < width; col++) {
+      const raw = col < rawCells.length ? rawCells[col] : '';
+      cells.push(tableCellNode('tableCell', raw, aligns[col]));
+    }
+    rows.push({ type: 'tableRow', content: cells });
+    next += 1;
+  }
+  return {
+    block: { type: 'table', attrs: { blockId: '' }, content: rows },
+    next,
+  };
+}
+
+function isValidTableAlign(align) {
+  return (
+    align === undefined ||
+    align === null ||
+    align === '' ||
+    align === 'left' ||
+    align === 'center' ||
+    align === 'right'
+  );
+}
+
+function escapeUnescapedPipes(s) {
+  let out = '';
+  for (let i = 0; i < s.length; i++) {
+    if (s[i] === '|') {
+      let slashes = 0;
+      for (let j = i - 1; j >= 0 && s[j] === '\\'; j--) slashes += 1;
+      if (slashes % 2 === 0) out += '\\';
+    }
+    out += s[i];
+  }
+  return out;
+}
+
+function tableCellText(cell, label) {
+  if (!cell || typeof cell !== 'object' || (cell.type !== 'tableCell' && cell.type !== 'tableHeader')) {
+    throw new Error(`${label}: expected tableCell or tableHeader`);
+  }
+  const attrs = cell.attrs && typeof cell.attrs === 'object' ? cell.attrs : {};
+  if (!isValidTableAlign(attrs.align)) throw new Error(`${label}: invalid table cell alignment`);
+  if (
+    (attrs.colspan !== undefined && attrs.colspan !== 1) ||
+    (attrs.rowspan !== undefined && attrs.rowspan !== 1)
+  ) {
+    throw new Error(`${label}: merged table cells are not supported`);
+  }
+  const children = Array.isArray(cell.content) ? cell.content : [];
+  if (children.length !== 1 || !children[0] || children[0].type !== 'paragraph') {
+    throw new Error(`${label}: table cell must contain exactly one paragraph`);
+  }
+  const body = serializeInlines(children[0].content);
+  if (/[\n\r]/.test(body)) throw new Error(`${label}: table cell content cannot contain a newline`);
+  return escapeUnescapedPipes(body);
+}
+
+function serializeTable(block) {
+  const rows = Array.isArray(block.content) ? block.content : [];
+  if (rows.length === 0) throw new Error('table must contain at least one row');
+  if (rows.length > MAX_TABLE_ROWS + 1) {
+    throw new Error(`table has too many rows (max ${MAX_TABLE_ROWS})`);
+  }
+  let width = 0;
+  const serializedRows = rows.map((row, rowIndex) => {
+    if (!row || row.type !== 'tableRow') {
+      throw new Error(`table row ${rowIndex}: expected tableRow`);
+    }
+    const cells = Array.isArray(row.content) ? row.content : [];
+    if (cells.length === 0) throw new Error(`table row ${rowIndex}: must contain at least one cell`);
+    if (rowIndex === 0) {
+      width = cells.length;
+      if (width > MAX_TABLE_COLUMNS) {
+        throw new Error(`table has too many columns (${width}, max ${MAX_TABLE_COLUMNS})`);
+      }
+    } else if (cells.length !== width) {
+      throw new Error(`table row ${rowIndex}: has ${cells.length} cells, want ${width}`);
+    }
+    const texts = cells.map((cell, col) => tableCellText(cell, `table row ${rowIndex} cell ${col}`));
+    const aligns = cells.map((cell) => {
+      const align = cell.attrs && cell.attrs.align;
+      return isValidTableAlign(align) ? align || '' : '';
+    });
+    return { texts, aligns };
+  });
+  const aligns = new Array(width).fill('');
+  for (let col = 0; col < width; col++) {
+    for (const row of serializedRows) {
+      if (row.aligns[col]) {
+        aligns[col] = row.aligns[col];
+        break;
+      }
+    }
+  }
+  const delimiter = aligns.map((align) =>
+    align === 'center' ? ':---:' : align === 'left' ? ':---' : align === 'right' ? '---:' : '---',
+  );
+  const lines = [];
+  lines.push('| ' + serializedRows[0].texts.join(' | ') + ' |');
+  lines.push('| ' + delimiter.join(' | ') + ' |');
+  for (let i = 1; i < serializedRows.length; i++) {
+    lines.push('| ' + serializedRows[i].texts.join(' | ') + ' |');
+  }
+  return lines.join('\n');
+}
+
 function parseBlock(lines, start) {
   let i = start;
   const line = lines[i];
@@ -670,6 +881,9 @@ function parseBlock(lines, start) {
     if (!validateVideoUrl(src)) throw new Error(`invalid video source "${src}"`);
     return { block: { type: 'video', attrs: { src, blockId: '' } }, next: i };
   }
+
+  const tableParsed = parseTableAt(lines, i);
+  if (tableParsed) return tableParsed;
 
   if (line === '---') {
     return { block: { type: 'horizontalRule', attrs: { blockId: '' } }, next: i + 1 };
@@ -762,6 +976,7 @@ function parseBlock(lines, start) {
     ) {
       break;
     }
+    if (i + 1 < lines.length && looksLikeTableHeader(lines[i], lines[i + 1])) break;
     parts.push(lines[i]);
     i += 1;
   }
@@ -896,6 +1111,10 @@ function serializeBlock(block) {
       }
       const lines = body.split('\n');
       for (let i = 0; i < lines.length; i++) {
+        if (i + 1 < lines.length && looksLikeTableHeader(lines[i], lines[i + 1])) {
+          lines[i] = escapeUnescapedPipes(lines[i]);
+          continue;
+        }
         if (looksLikeBlockStart(lines[i]) || BLOCK_MARKER_RE.test(lines[i])) {
           lines[i] = '\\' + lines[i];
         }
@@ -1001,6 +1220,9 @@ function serializeBlock(block) {
       const canonical = videoEmbedInfo(src)?.src || src;
       return ':::video\n' + canonical + '\n:::';
     }
+
+    case 'table':
+      return serializeTable(block);
 
     default:
       throw new Error(`unsupported block type "${type}"`);
@@ -1226,6 +1448,62 @@ function validateList(block, label, errors) {
   });
 }
 
+function validateTable(block, label, errors) {
+  const rows = block.content;
+  if (!Array.isArray(rows) || rows.length === 0) {
+    errors.push(`${label}: table must contain at least one row`);
+    return;
+  }
+  if (rows.length > MAX_TABLE_ROWS + 1) {
+    errors.push(`${label}: table has too many rows (max ${MAX_TABLE_ROWS})`);
+    return;
+  }
+  let width = null;
+  rows.forEach((row, rowIndex) => {
+    const rowLabel = `${label} row ${rowIndex}`;
+    if (!row || typeof row !== 'object' || row.type !== 'tableRow') {
+      errors.push(`${rowLabel}: expected tableRow`);
+      return;
+    }
+    const cells = row.content;
+    if (!Array.isArray(cells) || cells.length === 0) {
+      errors.push(`${rowLabel}: must contain at least one cell`);
+      return;
+    }
+    if (cells.length > MAX_TABLE_COLUMNS) {
+      errors.push(`${rowLabel}: too many columns (${cells.length}, max ${MAX_TABLE_COLUMNS})`);
+      return;
+    }
+    if (width === null) width = cells.length;
+    else if (cells.length !== width) {
+      errors.push(`${rowLabel}: has ${cells.length} cells, want ${width}`);
+    }
+    cells.forEach((cell, cellIndex) => {
+      const cellLabel = `${rowLabel} cell ${cellIndex}`;
+      if (!cell || typeof cell !== 'object' || (cell.type !== 'tableCell' && cell.type !== 'tableHeader')) {
+        errors.push(`${cellLabel}: expected tableCell or tableHeader`);
+        return;
+      }
+      const attrs = cell.attrs && typeof cell.attrs === 'object' ? cell.attrs : {};
+      if (!isValidTableAlign(attrs.align)) {
+        errors.push(`${cellLabel}: invalid alignment ${JSON.stringify(attrs.align)}`);
+      }
+      if (
+        (attrs.colspan !== undefined && attrs.colspan !== 1) ||
+        (attrs.rowspan !== undefined && attrs.rowspan !== 1)
+      ) {
+        errors.push(`${cellLabel}: merged table cells are not supported`);
+      }
+      const children = cell.content;
+      if (!Array.isArray(children) || children.length !== 1 || !children[0] || children[0].type !== 'paragraph') {
+        errors.push(`${cellLabel}: table cell must contain exactly one paragraph`);
+        return;
+      }
+      validateInlineNodes(children[0].content, cellLabel, false, errors);
+    });
+  });
+}
+
 function validateBlock(block, label, errors) {
   const attrs = block.attrs && typeof block.attrs === 'object' ? block.attrs : {};
   switch (block.type) {
@@ -1296,6 +1574,9 @@ function validateBlock(block, label, errors) {
       }
       break;
     }
+    case 'table':
+      validateTable(block, label, errors);
+      break;
     default:
       errors.push(`${label}: unsupported block type ${JSON.stringify(block.type)}`);
   }

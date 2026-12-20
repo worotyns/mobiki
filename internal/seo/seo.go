@@ -108,6 +108,17 @@ func PlainText(src string) string {
 				b.WriteString(block.Alt)
 				b.WriteByte(' ')
 			}
+		case model.BlockTable:
+			for _, cell := range block.Header {
+				writeInlines(&b, cell)
+				b.WriteByte(' ')
+			}
+			for _, row := range block.Rows {
+				for _, cell := range row {
+					writeInlines(&b, cell)
+					b.WriteByte(' ')
+				}
+			}
 		case model.BlockHorizontalRule, model.BlockVideo:
 			// No human-readable text.
 		default:

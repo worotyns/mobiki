@@ -50,7 +50,7 @@ func decodeJSON(r *http.Request, dst any) error {
 func (s *Server) requireAuthorJSON(w http.ResponseWriter, r *http.Request) (*auth.Author, bool) {
 	author := s.currentAuthor(r)
 	if author == nil {
-		writeJSONError(w, http.StatusUnauthorized, "Authentication required", "unauthorized")
+		writeJSONError(w, http.StatusUnauthorized, s.translate("errors.api_unauthorized"), "unauthorized")
 		return nil, false
 	}
 	return author, true
@@ -58,10 +58,10 @@ func (s *Server) requireAuthorJSON(w http.ResponseWriter, r *http.Request) (*aut
 
 func (s *Server) handleJSONDecodeError(w http.ResponseWriter, r *http.Request, err error) {
 	if isTooLargeError(err) {
-		writeJSONError(w, http.StatusRequestEntityTooLarge, "Request body too large", "request_too_large")
+		writeJSONError(w, http.StatusRequestEntityTooLarge, s.translate("errors.request_body_too_large"), "request_too_large")
 		return
 	}
-	writeJSONError(w, http.StatusBadRequest, "Invalid JSON request", "invalid_json")
+	writeJSONError(w, http.StatusBadRequest, s.translate("errors.invalid_json"), "invalid_json")
 }
 
 const (
@@ -89,14 +89,14 @@ func (s *Server) handleRegisterBegin(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		status := http.StatusBadRequest
 		code := "registration_failed"
-		message := "Could not start passkey registration"
+		message := s.translate("errors.api_start_registration_failed")
 		if errors.Is(err, auth.ErrInvalidDisplayName) {
 			code = "invalid_display_name"
-			message = invalidDisplayNameMessage
+			message = s.translate("errors.invalid_display_name")
 		} else {
 			s.logger.Error("web: begin registration failed", "error", err)
 			status = http.StatusInternalServerError
-			message = "Internal server error"
+			message = s.translate("errors.api_internal_error")
 		}
 		writeJSONError(w, status, message, code)
 		return
@@ -112,7 +112,7 @@ func (s *Server) handleRegisterFinish(w http.ResponseWriter, r *http.Request) {
 	ceremonyID := s.ceremonyIDFromRequest(r)
 	s.clearCeremonyCookie(w)
 	if ceremonyID == "" {
-		writeJSONError(w, http.StatusBadRequest, "Invalid or expired ceremony", "invalid_ceremony")
+		writeJSONError(w, http.StatusBadRequest, s.translate("errors.api_ceremony_invalid"), "invalid_ceremony")
 		return
 	}
 	author, _, token, err := s.auth.FinishRegistration(ceremonyID, r)
@@ -134,7 +134,7 @@ func (s *Server) handleLoginBegin(w http.ResponseWriter, r *http.Request) {
 	assertion, ceremonyID, err := s.auth.BeginDiscoverableLogin()
 	if err != nil {
 		s.logger.Error("web: begin login failed", "error", err)
-		writeJSONError(w, http.StatusInternalServerError, "Internal server error", "internal_error")
+		writeJSONError(w, http.StatusInternalServerError, s.translate("errors.api_internal_error"), "internal_error")
 		return
 	}
 	s.setCeremonyCookie(w, ceremonyID)
@@ -148,7 +148,7 @@ func (s *Server) handleLoginFinish(w http.ResponseWriter, r *http.Request) {
 	ceremonyID := s.ceremonyIDFromRequest(r)
 	s.clearCeremonyCookie(w)
 	if ceremonyID == "" {
-		writeJSONError(w, http.StatusBadRequest, "Invalid or expired ceremony", "invalid_ceremony")
+		writeJSONError(w, http.StatusBadRequest, s.translate("errors.api_ceremony_invalid"), "invalid_ceremony")
 		return
 	}
 	author, _, token, err := s.auth.FinishDiscoverableLogin(ceremonyID, r)
@@ -191,7 +191,7 @@ func (s *Server) handleAddPasskeyFinish(w http.ResponseWriter, r *http.Request) 
 	ceremonyID := s.ceremonyIDFromRequest(r)
 	s.clearCeremonyCookie(w)
 	if ceremonyID == "" {
-		writeJSONError(w, http.StatusBadRequest, "Invalid or expired ceremony", "invalid_ceremony")
+		writeJSONError(w, http.StatusBadRequest, s.translate("errors.api_ceremony_invalid"), "invalid_ceremony")
 		return
 	}
 	if err := s.auth.FinishAddPasskey(author.AuthorID, ceremonyID, r); err != nil {
@@ -204,31 +204,31 @@ func (s *Server) handleAddPasskeyFinish(w http.ResponseWriter, r *http.Request) 
 func (s *Server) writeAuthError(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
 	case errors.Is(err, auth.ErrInvalidDisplayName):
-		writeJSONError(w, http.StatusBadRequest, invalidDisplayNameMessage, "invalid_display_name")
+		writeJSONError(w, http.StatusBadRequest, s.translate("errors.invalid_display_name"), "invalid_display_name")
 	case errors.Is(err, auth.ErrInvalidAuthorID):
-		writeJSONError(w, http.StatusBadRequest, "Invalid author ID", "invalid_author_id")
+		writeJSONError(w, http.StatusBadRequest, s.translate("errors.invalid_author_id"), "invalid_author_id")
 	case errors.Is(err, auth.ErrCeremonyInvalid),
 		errors.Is(err, auth.ErrCeremonyPurpose),
 		errors.Is(err, auth.ErrCeremonyAuthorMismatch):
-		writeJSONError(w, http.StatusBadRequest, "Invalid or expired ceremony", "invalid_ceremony")
+		writeJSONError(w, http.StatusBadRequest, s.translate("errors.api_ceremony_invalid"), "invalid_ceremony")
 	case errors.Is(err, auth.ErrAuthenticationFailed):
 		s.logger.Warn("web: authentication failed", "method", r.Method, "path", r.URL.Path)
-		writeJSONError(w, http.StatusUnauthorized, "Authentication failed", "authentication_failed")
+		writeJSONError(w, http.StatusUnauthorized, s.translate("errors.api_auth_failed"), "authentication_failed")
 	case errors.Is(err, auth.ErrRegistrationFailed):
 		s.logger.Warn("web: passkey registration failed", "method", r.Method, "path", r.URL.Path)
-		writeJSONError(w, http.StatusBadRequest, "Passkey registration failed", "registration_failed")
+		writeJSONError(w, http.StatusBadRequest, s.translate("errors.api_registration_failed"), "registration_failed")
 	case errors.Is(err, auth.ErrAuthorExists):
-		writeJSONError(w, http.StatusConflict, "Author already exists", "author_exists")
+		writeJSONError(w, http.StatusConflict, s.translate("errors.api_author_exists"), "author_exists")
 	case errors.Is(err, auth.ErrCredentialExists):
-		writeJSONError(w, http.StatusConflict, "Passkey already exists", "credential_exists")
+		writeJSONError(w, http.StatusConflict, s.translate("errors.api_credential_exists"), "credential_exists")
 	case errors.Is(err, auth.ErrNotFound):
-		writeJSONError(w, http.StatusNotFound, "Author not found", "not_found")
+		writeJSONError(w, http.StatusNotFound, s.translate("errors.api_author_not_found"), "not_found")
 	case errors.Is(err, auth.ErrCorrupt):
 		s.logger.Error("web: auth data corrupt", "method", r.Method, "path", r.URL.Path, "error", err)
-		writeJSONError(w, http.StatusInternalServerError, "Internal server error", "internal_error")
+		writeJSONError(w, http.StatusInternalServerError, s.translate("errors.api_internal_error"), "internal_error")
 	default:
 		s.logger.Error("web: auth operation failed", "method", r.Method, "path", r.URL.Path, "error", err)
-		writeJSONError(w, http.StatusInternalServerError, "Internal server error", "internal_error")
+		writeJSONError(w, http.StatusInternalServerError, s.translate("errors.api_internal_error"), "internal_error")
 	}
 }
 
@@ -342,29 +342,29 @@ func assetKindName(kind string) string {
 
 func (s *Server) writeAssetUploadRequestError(w http.ResponseWriter, err error) {
 	if isTooLargeError(err) {
-		writeJSONError(w, http.StatusRequestEntityTooLarge, "File too large", "too_large")
+		writeJSONError(w, http.StatusRequestEntityTooLarge, s.translate("errors.api_too_large"), "too_large")
 		return
 	}
 	if errors.Is(err, http.ErrMissingFile) {
-		writeJSONError(w, http.StatusBadRequest, "Missing file field", "missing_file")
+		writeJSONError(w, http.StatusBadRequest, s.translate("errors.api_missing_file"), "missing_file")
 		return
 	}
-	writeJSONError(w, http.StatusBadRequest, "Invalid multipart upload", "invalid_upload")
+	writeJSONError(w, http.StatusBadRequest, s.translate("errors.api_invalid_upload"), "invalid_upload")
 }
 
 func (s *Server) writeAssetUploadSaveError(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
 	case errors.Is(err, assets.ErrTooLarge), isTooLargeError(err):
-		writeJSONError(w, http.StatusRequestEntityTooLarge, "File too large", "too_large")
+		writeJSONError(w, http.StatusRequestEntityTooLarge, s.translate("errors.api_too_large"), "too_large")
 	case errors.Is(err, assets.ErrUnsupported):
-		writeJSONError(w, http.StatusUnsupportedMediaType, "Unsupported file type", "unsupported_media_type")
+		writeJSONError(w, http.StatusUnsupportedMediaType, s.translate("errors.api_unsupported_media"), "unsupported_media_type")
 	case errors.Is(err, assets.ErrInvalidID):
-		writeJSONError(w, http.StatusBadRequest, "Invalid upload", "invalid_upload")
+		writeJSONError(w, http.StatusBadRequest, s.translate("errors.api_invalid_upload_short"), "invalid_upload")
 	case errors.Is(err, assets.ErrNotFound):
-		writeJSONError(w, http.StatusNotFound, "Not found", "not_found")
+		writeJSONError(w, http.StatusNotFound, s.translate("errors.api_not_found"), "not_found")
 	default:
 		s.logger.Error("web: save asset failed", "error", err)
-		writeJSONError(w, http.StatusInternalServerError, "Internal server error", "internal_error")
+		writeJSONError(w, http.StatusInternalServerError, s.translate("errors.api_internal_error"), "internal_error")
 	}
 }
 
@@ -389,7 +389,7 @@ func (s *Server) handleAPIUploadAsset(w http.ResponseWriter, r *http.Request) {
 	jobID, err := assets.GenerateJobID()
 	if err != nil {
 		s.logger.Error("web: generate upload job id failed", "error", err)
-		writeJSONError(w, http.StatusInternalServerError, "Internal server error", "internal_error")
+		writeJSONError(w, http.StatusInternalServerError, s.translate("errors.api_internal_error"), "internal_error")
 		return
 	}
 
@@ -429,7 +429,7 @@ func (s *Server) handleAPIUploadAsset(w http.ResponseWriter, r *http.Request) {
 		parts++
 		if parts > maxUploadMultipartParts {
 			_ = part.Close()
-			writeJSONError(w, http.StatusBadRequest, "Invalid multipart upload", "invalid_upload")
+			writeJSONError(w, http.StatusBadRequest, s.translate("errors.api_invalid_upload"), "invalid_upload")
 			return
 		}
 		if part.FormName() != "file" {
@@ -483,11 +483,11 @@ func (s *Server) handleStagedAssetUpload(w http.ResponseWriter, r *http.Request,
 	if err != nil {
 		_ = s.uploadJobs.RemoveStaging(jobID)
 		if errors.Is(err, assets.ErrTooLarge) || isTooLargeError(err) {
-			writeJSONError(w, http.StatusRequestEntityTooLarge, "File too large", "too_large")
+			writeJSONError(w, http.StatusRequestEntityTooLarge, s.translate("errors.api_too_large"), "too_large")
 			return
 		}
 		s.logger.Error("web: stage asset upload failed", "job_id", jobID, "error", err)
-		writeJSONError(w, http.StatusBadRequest, "Invalid multipart upload", "invalid_upload")
+		writeJSONError(w, http.StatusBadRequest, s.translate("errors.api_invalid_upload"), "invalid_upload")
 		return
 	}
 
@@ -500,14 +500,14 @@ func (s *Server) handleStagedAssetUpload(w http.ResponseWriter, r *http.Request,
 		if err != nil {
 			_ = s.uploadJobs.RemoveStaging(jobID)
 			s.logger.Error("web: resolve staging path failed", "job_id", jobID, "error", err)
-			writeJSONError(w, http.StatusInternalServerError, "Internal server error", "internal_error")
+			writeJSONError(w, http.StatusInternalServerError, s.translate("errors.api_internal_error"), "internal_error")
 			return
 		}
 		f, err := os.Open(stagingPath)
 		if err != nil {
 			_ = s.uploadJobs.RemoveStaging(jobID)
 			s.logger.Error("web: open staged upload failed", "job_id", jobID, "error", err)
-			writeJSONError(w, http.StatusInternalServerError, "Internal server error", "internal_error")
+			writeJSONError(w, http.StatusInternalServerError, s.translate("errors.api_internal_error"), "internal_error")
 			return
 		}
 		meta, saveErr := s.assets.Save(f, filename, author.AuthorID)
@@ -531,14 +531,14 @@ func (s *Server) handleStagedAssetUpload(w http.ResponseWriter, r *http.Request,
 	if err != nil {
 		_ = s.uploadJobs.RemoveStaging(jobID)
 		s.logger.Error("web: create upload job failed", "job_id", jobID, "error", err)
-		writeJSONError(w, http.StatusInternalServerError, "Internal server error", "internal_error")
+		writeJSONError(w, http.StatusInternalServerError, s.translate("errors.api_internal_error"), "internal_error")
 		return
 	}
 	if err := s.workerLaunch(job.ID); err != nil {
-		_ = s.uploadJobs.MarkJobError(job.ID, "worker_failed", "Could not start upload worker")
+		_ = s.uploadJobs.MarkJobError(job.ID, "worker_failed", s.translate("errors.api_upload_worker_start_failed"))
 		_ = s.uploadJobs.RemoveStaging(job.ID)
 		s.logger.Error("web: launch upload worker failed", "job_id", job.ID, "error", err)
-		writeJSONError(w, http.StatusInternalServerError, "Internal server error", "internal_error")
+		writeJSONError(w, http.StatusInternalServerError, s.translate("errors.api_internal_error"), "internal_error")
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
@@ -561,11 +561,11 @@ func (s *Server) handleAPIUploadStatus(w http.ResponseWriter, r *http.Request, j
 	job, err := s.uploadJobs.LoadJobForOwner(jobID, author.AuthorID)
 	if err != nil {
 		if errors.Is(err, assets.ErrJobNotFound) || errors.Is(err, assets.ErrJobCorrupt) {
-			writeJSONError(w, http.StatusNotFound, "Not found", "not_found")
+			writeJSONError(w, http.StatusNotFound, s.translate("errors.api_not_found"), "not_found")
 			return
 		}
 		s.logger.Error("web: load upload job failed", "job_id", jobID, "error", err)
-		writeJSONError(w, http.StatusInternalServerError, "Internal server error", "internal_error")
+		writeJSONError(w, http.StatusInternalServerError, s.translate("errors.api_internal_error"), "internal_error")
 		return
 	}
 	resp := map[string]any{
@@ -584,7 +584,7 @@ func (s *Server) handleAPIUploadStatus(w http.ResponseWriter, r *http.Request, j
 	if job.Status == assets.JobStatusError {
 		msg := job.Error
 		if msg == "" {
-			msg = "Upload processing failed"
+			msg = s.translate("errors.api_upload_processing_failed")
 		}
 		resp["error"] = msg
 		if job.ErrorCode != "" {
@@ -603,7 +603,7 @@ func (s *Server) handleAPIReindex(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := s.wiki.RebuildIndexes(); err != nil {
 		s.logger.Error("web: reindex failed", "error", err)
-		writeJSONError(w, http.StatusInternalServerError, "Internal server error", "internal_error")
+		writeJSONError(w, http.StatusInternalServerError, s.translate("errors.api_internal_error"), "internal_error")
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
@@ -639,20 +639,20 @@ func (s *Server) handleAsset(w http.ResponseWriter, r *http.Request) {
 	}
 	id := strings.TrimPrefix(r.URL.Path, "/assets/")
 	if id == "" || strings.Contains(id, "/") {
-		http.Error(w, "Asset not found", http.StatusNotFound)
+		http.Error(w, s.translate("errors.asset_not_found"), http.StatusNotFound)
 		return
 	}
 	meta, rc, err := s.assets.OpenContent(id)
 	if err != nil {
 		switch {
 		case errors.Is(err, assets.ErrNotFound), errors.Is(err, assets.ErrInvalidID):
-			http.Error(w, "Asset not found", http.StatusNotFound)
+			http.Error(w, s.translate("errors.asset_not_found"), http.StatusNotFound)
 		case errors.Is(err, assets.ErrBackend):
 			s.logger.Error("web: asset backend unavailable", "asset_id", id, "error", err)
-			http.Error(w, "Asset unavailable", http.StatusBadGateway)
+			http.Error(w, s.translate("errors.asset_unavailable"), http.StatusBadGateway)
 		default:
 			s.logger.Error("web: open asset failed", "asset_id", id, "error", err)
-			http.Error(w, "Asset unavailable", http.StatusInternalServerError)
+			http.Error(w, s.translate("errors.asset_unavailable"), http.StatusInternalServerError)
 		}
 		return
 	}
@@ -712,7 +712,7 @@ func (s *Server) serveEmbeddedFile(w http.ResponseWriter, r *http.Request, embed
 	}
 	data, err := readEmbedded(embeddedName)
 	if err != nil {
-		http.Error(w, "Not found", http.StatusNotFound)
+		http.Error(w, s.translate("errors.api_not_found"), http.StatusNotFound)
 		return
 	}
 	w.Header().Set("Content-Type", contentType)

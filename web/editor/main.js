@@ -18,6 +18,7 @@ import {
   TOOLBAR_GROUPS,
   UPLOAD_ACCEPT,
   VIDEO_DIALOG_COPY,
+  VIDEO_URL_ERROR,
   describeHttpError,
   formatLockStatus,
   formatSavedStatus,
@@ -31,6 +32,7 @@ import {
 } from './editor-logic.js';
 import { renderToolbarButtonContent } from './icons.js';
 import { ApiError, createEditorApi, createSaveQueue } from './client.js';
+import { pageTranslator } from './i18n.js';
 import { createEditorExtensions } from './schema.js';
 
 export * from './markdown.js';
@@ -65,10 +67,14 @@ function createInitialDocument(content, preferredIds) {
   return doc;
 }
 
-function errorText(error, fallback = 'Request failed') {
+function errorText(error, fallback = 'Request failed', t = null) {
   if (error instanceof ApiError && error.message) return error.message;
   if (error && typeof error.message === 'string' && error.message.trim() !== '') {
-    if (error.name === 'TypeError') return 'Network error — could not reach the server';
+    if (error.name === 'TypeError') {
+      return t
+        ? t('js.editor.network_error', 'Network error — could not reach the server')
+        : 'Network error — could not reach the server';
+    }
     return error.message;
   }
   return fallback;
@@ -86,6 +92,7 @@ function promptForText(message, initialValue) {
 export function mountEditor(app, rawConfig) {
   if (!app) throw new Error('#editor-app is required');
   const config = normalizeConfig(rawConfig);
+  const t = pageTranslator();
 
   const toolbarEl = findElement(app, 'editor-toolbar');
   const toolbarPrev = findElement(app, 'editor-toolbar-prev');
@@ -197,7 +204,7 @@ export function mountEditor(app, rawConfig) {
   }
 
   function blockEditing(message) {
-    blockedMessage = message || 'Editing locked — reload the page';
+    blockedMessage = message || t('js.editor.locked', 'Editing locked — reload the page');
     if (!blocked) {
       blocked = true;
       closeVideoDialog({ restoreFocus: false });
@@ -214,38 +221,43 @@ export function mountEditor(app, rawConfig) {
   function handleSaveError(error) {
     const status = error && typeof error.status === 'number' ? error.status : 0;
     if (status === 401) {
-      blockEditing('Session expired — sign in again');
+      blockEditing(t('js.editor.session_expired', 'Session expired — sign in again'));
       return;
     }
     if (status === 410 || status === 423) {
-      blockEditing('Edit lock expired/lost — reload the page');
+      blockEditing(t('js.editor.lock_expired', 'Edit lock expired/lost — reload the page'));
       return;
     }
     if (status === 409) {
-      blockEditing(errorText(error, 'Draft conflict — reload the page'));
+      blockEditing(errorText(error, t('js.editor.draft_conflict', 'Draft conflict — reload the page'), t));
       return;
     }
     if (status === 403) {
-      blockEditing(errorText(error, describeHttpError(403, error && error.body)));
+      blockEditing(errorText(error, describeHttpError(403, error && error.body, t), t));
       return;
     }
-    setStatus(`Save failed: ${errorText(error, 'request failed')}`, 'error');
+    setStatus(
+      t('js.editor.save_failed', 'Save failed: {message}', {
+        message: errorText(error, t('js.editor.request_failed_lower', 'request failed'), t),
+      }),
+      'error',
+    );
   }
 
   function handleQueueState(event) {
     switch (event.state) {
       case 'saving':
-        setStatus('Saving…', 'saving');
+        setStatus(t('js.editor.saving', 'Saving…'), 'saving');
         break;
       case 'saved': {
         const result = event.result && typeof event.result === 'object' ? event.result : {};
         if (result.expires_at !== undefined) lockExpiresAt = result.expires_at;
-        lastSavedText = formatSavedStatus(result);
+        lastSavedText = formatSavedStatus(result, t);
         if (!publishing) setStatus(lastSavedText, 'saved');
         break;
       }
       case 'dirty':
-        if (!publishing) setStatus('Unsaved changes', 'dirty');
+        if (!publishing) setStatus(t('js.editor.unsaved', 'Unsaved changes'), 'dirty');
         break;
       case 'clean':
         if (!publishing) {
@@ -301,7 +313,7 @@ export function mountEditor(app, rawConfig) {
     injectCSS: false,
     editorProps: {
       attributes: {
-        'aria-label': 'Page content',
+        'aria-label': t('js.editor.page_content_aria', 'Page content'),
         'aria-multiline': 'true',
         spellcheck: 'true',
       },
@@ -310,7 +322,12 @@ export function mountEditor(app, rawConfig) {
       if (!queue || blocked || publishing) return;
       const result = readSnapshotSafe();
       if (!result.ok) {
-        setStatus(`Could not serialize document: ${errorText(result.error, 'unknown error')}`, 'error');
+        setStatus(
+          t('js.editor.serialize_error', 'Could not serialize document: {message}', {
+            message: errorText(result.error, t('js.editor.unknown_error', 'unknown error'), t),
+          }),
+          'error',
+        );
         return;
       }
       queue.notify(result.snapshot);
@@ -345,6 +362,8 @@ export function mountEditor(app, rawConfig) {
         } catch {
           button.disabled = false;
         }
+      } else if (item.command.startsWith('table-')) {
+        button.disabled = blocked || !editor.isActive('table');
       }
     }
     updateLanguageSelect();
@@ -371,7 +390,7 @@ export function mountEditor(app, rawConfig) {
     if (!found) {
       const custom = document.createElement('option');
       custom.value = current;
-      custom.textContent = current === '' ? 'Plain text' : current;
+      custom.textContent = current === '' ? t('js.editor.plain_text', 'Plain text') : current;
       custom.dataset.custom = 'true';
       select.appendChild(custom);
     }
@@ -390,7 +409,12 @@ export function mountEditor(app, rawConfig) {
     if (!queue || blocked || publishing) return;
     const result = readSnapshotSafe();
     if (!result.ok) {
-      setStatus(`Could not serialize document: ${errorText(result.error, 'unknown error')}`, 'error');
+      setStatus(
+        t('js.editor.serialize_error', 'Could not serialize document: {message}', {
+          message: errorText(result.error, t('js.editor.unknown_error', 'unknown error'), t),
+        }),
+        'error',
+      );
       return;
     }
     queue.notify(result.snapshot);
@@ -399,7 +423,10 @@ export function mountEditor(app, rawConfig) {
   function insertLink() {
     if (blocked) return;
     const current = (editor.getAttributes('link') && editor.getAttributes('link').href) || '';
-    const raw = promptForText('Link URL (http://, https://, mailto: or /path)', current);
+    const raw = promptForText(
+      t('js.editor.link_prompt', 'Link URL (http://, https://, mailto: or /path)'),
+      current,
+    );
     if (raw === null) return;
     const value = String(raw).trim();
     if (value === '') {
@@ -409,7 +436,10 @@ export function mountEditor(app, rawConfig) {
       return;
     }
     if (!validateLinkUrl(value)) {
-      setStatus('Invalid link URL — use http://, https://, mailto: or a /path', 'error');
+      setStatus(
+        t('js.editor.invalid_link', 'Invalid link URL — use http://, https://, mailto: or a /path'),
+        'error',
+      );
       return;
     }
     const selectionEmpty = editor.state.selection.empty;
@@ -435,12 +465,21 @@ export function mountEditor(app, rawConfig) {
   function insertWikiLink() {
     if (blocked) return;
     const current = (editor.getAttributes('wikiLink') && editor.getAttributes('wikiLink').target) || '';
-    const raw = promptForText('Wiki link target (page path, e.g. getting-started)', current);
+    const raw = promptForText(
+      t('js.editor.wiki_link_prompt', 'Wiki link target (page path, e.g. getting-started)'),
+      current,
+    );
     if (raw === null) return;
     const target = String(raw).trim();
     if (target === '') return;
     if (!validateWikiTarget(target)) {
-      setStatus('Invalid wiki link target — use a lowercase page path such as topics/example', 'error');
+      setStatus(
+        t(
+          'js.editor.invalid_wiki_link',
+          'Invalid wiki link target — use a lowercase page path such as topics/example',
+        ),
+        'error',
+      );
       return;
     }
     editor
@@ -456,9 +495,15 @@ export function mountEditor(app, rawConfig) {
 
   function insertVideo() {
     if (blocked) return;
-    const raw = promptForText('Video URL (YouTube or Vimeo link, or any http(s) URL)', '');
+    const raw = promptForText(
+      t('js.editor.video_prompt', 'Video URL (YouTube or Vimeo link, or any http(s) URL)'),
+      '',
+    );
     if (raw === null) return;
-    const plan = planVideoInsertion(raw);
+    const plan = planVideoInsertion(
+      raw,
+      t('js.editor.invalid_video_url', VIDEO_URL_ERROR),
+    );
     if (plan.kind === 'noop') return;
     if (plan.kind === 'error') {
       setStatus(plan.error, 'error');
@@ -483,7 +528,7 @@ export function mountEditor(app, rawConfig) {
 
   function openVideoDialog() {
     if (blocked) {
-      setStatus(blockedMessage || 'Editing locked — reload the page', 'error');
+      setStatus(blockedMessage || t('js.editor.locked', 'Editing locked — reload the page'), 'error');
       return;
     }
     if (typeof document === 'undefined') return;
@@ -503,12 +548,15 @@ export function mountEditor(app, rawConfig) {
     const title = document.createElement('h2');
     title.id = 'mobiki-video-dialog-title';
     title.className = 'mobiki-video-dialog-title';
-    title.textContent = VIDEO_DIALOG_COPY.title;
+    title.textContent = t('js.editor.video_dialog_title', VIDEO_DIALOG_COPY.title);
 
     const description = document.createElement('p');
     description.id = 'mobiki-video-dialog-description';
     description.className = 'mobiki-video-dialog-description';
-    description.textContent = VIDEO_DIALOG_COPY.description;
+    description.textContent = t(
+      'js.editor.video_dialog_description',
+      VIDEO_DIALOG_COPY.description,
+    );
 
     const options = document.createElement('div');
     options.className = 'mobiki-video-dialog-options';
@@ -535,14 +583,14 @@ export function mountEditor(app, rawConfig) {
 
     const embedButton = makeOption(
       'embed',
-      VIDEO_DIALOG_COPY.embedLabel,
-      VIDEO_DIALOG_COPY.embedHint,
+      t('js.editor.video_embed_label', VIDEO_DIALOG_COPY.embedLabel),
+      t('js.editor.video_embed_hint', VIDEO_DIALOG_COPY.embedHint),
       () => insertVideo(),
     );
     const uploadButton = makeOption(
       'upload',
-      VIDEO_DIALOG_COPY.uploadLabel,
-      VIDEO_DIALOG_COPY.uploadHint,
+      t('js.editor.video_upload_label', VIDEO_DIALOG_COPY.uploadLabel),
+      t('js.editor.video_upload_hint', VIDEO_DIALOG_COPY.uploadHint),
       () => handleUpload('video'),
     );
     options.appendChild(embedButton);
@@ -554,7 +602,7 @@ export function mountEditor(app, rawConfig) {
     cancelButton.type = 'button';
     cancelButton.className = 'mobiki-video-dialog-cancel';
     cancelButton.dataset.videoAction = 'cancel';
-    cancelButton.textContent = VIDEO_DIALOG_COPY.cancelLabel;
+    cancelButton.textContent = t('js.editor.cancel', VIDEO_DIALOG_COPY.cancelLabel);
     cancelButton.addEventListener('click', () => closeVideoDialog());
     actions.appendChild(cancelButton);
 
@@ -613,13 +661,13 @@ export function mountEditor(app, rawConfig) {
 
   function handleUpload(kind) {
     if (blocked) {
-      setStatus(blockedMessage || 'Editing locked — reload the page', 'error');
+      setStatus(blockedMessage || t('js.editor.locked', 'Editing locked — reload the page'), 'error');
       return;
     }
     const accept = UPLOAD_ACCEPT[kind] || '*/*';
     pickFile(accept, (file) => {
       if (blocked) {
-        setStatus(blockedMessage || 'Editing locked — reload the page', 'error');
+        setStatus(blockedMessage || t('js.editor.locked', 'Editing locked — reload the page'), 'error');
         return;
       }
       void runAssetUpload({
@@ -628,8 +676,50 @@ export function mountEditor(app, rawConfig) {
         upload: (f, onStatus) => api.uploadAsset(f, { onStatus }),
         insertContent: (content) => editor.chain().focus().insertContent(content).run(),
         setStatus,
+        t,
       }).then(() => updateToolbarState());
     });
+  }
+
+  function setTableColumnAlign(align) {
+    if (!editor) return false;
+    const state = editor.state;
+    const selection = state.selection;
+    const { $from } = selection;
+    let tableDepth = -1;
+    for (let depth = $from.depth; depth > 0; depth -= 1) {
+      if ($from.node(depth).type.name === 'table') {
+        tableDepth = depth;
+        break;
+      }
+    }
+    if (tableDepth < 0) return false;
+    let rowDepth = -1;
+    for (let depth = $from.depth; depth > tableDepth; depth -= 1) {
+      if ($from.node(depth).type.name === 'tableRow') {
+        rowDepth = depth;
+        break;
+      }
+    }
+    if (rowDepth < 0) return false;
+    const column = $from.index(rowDepth);
+    const tableNode = $from.node(tableDepth);
+    const tablePos = $from.before(tableDepth);
+    const tr = state.tr;
+    let changed = false;
+    tableNode.forEach((rowNode, rowOffset) => {
+      if (!rowNode || rowNode.type.name !== 'tableRow' || column >= rowNode.childCount) return;
+      let cellOffset = 0;
+      for (let i = 0; i < column; i += 1) cellOffset += rowNode.child(i).nodeSize;
+      const cell = rowNode.child(column);
+      if (!cell || (cell.type.name !== 'tableCell' && cell.type.name !== 'tableHeader')) return;
+      const cellPos = tablePos + 1 + rowOffset + 1 + cellOffset;
+      tr.setNodeMarkup(cellPos, undefined, { ...cell.attrs, align });
+      changed = true;
+    });
+    if (!changed) return false;
+    editor.view.dispatch(tr);
+    return true;
   }
 
   function runCommand(command) {
@@ -689,6 +779,37 @@ export function mountEditor(app, rawConfig) {
       case 'attachment':
         handleUpload('attachment');
         break;
+      case 'table':
+        editor
+          .chain()
+          .focus()
+          .insertTable({ rows: 3, cols: 3, withHeaderRow: true })
+          .run();
+        break;
+      case 'table-add-row':
+        editor.chain().focus().addRowAfter().run();
+        break;
+      case 'table-del-row':
+        editor.chain().focus().deleteRow().run();
+        break;
+      case 'table-add-col':
+        editor.chain().focus().addColumnAfter().run();
+        break;
+      case 'table-del-col':
+        editor.chain().focus().deleteColumn().run();
+        break;
+      case 'table-del':
+        editor.chain().focus().deleteTable().run();
+        break;
+      case 'table-align-left':
+        setTableColumnAlign('left');
+        break;
+      case 'table-align-center':
+        setTableColumnAlign('center');
+        break;
+      case 'table-align-right':
+        setTableColumnAlign('right');
+        break;
       default:
         break;
     }
@@ -699,20 +820,20 @@ export function mountEditor(app, rawConfig) {
     if (!toolbarEl) return;
     toolbarEl.classList.add('mobiki-toolbar');
     toolbarEl.setAttribute('role', 'toolbar');
-    toolbarEl.setAttribute('aria-label', 'Editor toolbar');
+    toolbarEl.setAttribute('aria-label', t('js.editor.toolbar_aria', 'Editor toolbar'));
     while (toolbarEl.firstChild) toolbarEl.removeChild(toolbarEl.firstChild);
     for (const group of TOOLBAR_GROUPS) {
       const groupEl = document.createElement('div');
       groupEl.className = 'mobiki-toolbar-group';
       groupEl.setAttribute('role', 'group');
-      groupEl.setAttribute('aria-label', group.name);
+      groupEl.setAttribute('aria-label', t(`js.editor.toolbar.group.${group.name}`, group.name));
       for (const item of group.items) {
         const button = document.createElement('button');
         button.type = 'button';
         button.className = 'mobiki-toolbar-button';
         button.dataset.command = item.command;
-        button.setAttribute('aria-label', item.ariaLabel);
-        button.title = item.title;
+        button.setAttribute('aria-label', t(`js.editor.toolbar.${item.command}.aria`, item.ariaLabel));
+        button.title = t(`js.editor.toolbar.${item.command}.title`, item.title);
         button.innerHTML = renderToolbarButtonContent(item);
         if (item.activeKind) button.setAttribute('aria-pressed', 'false');
         button.addEventListener('click', () => runCommand(item.command));
@@ -724,16 +845,16 @@ export function mountEditor(app, rawConfig) {
     const languageGroup = document.createElement('div');
     languageGroup.className = 'mobiki-toolbar-group mobiki-toolbar-language-group';
     languageGroup.setAttribute('role', 'group');
-    languageGroup.setAttribute('aria-label', 'Code block language');
+    languageGroup.setAttribute('aria-label', t('js.editor.code_language_aria', 'Code block language'));
     const languageLabel = document.createElement('label');
     languageLabel.className = 'visually-hidden';
     languageLabel.setAttribute('for', 'editor-code-language');
-    languageLabel.textContent = 'Code block language';
+    languageLabel.textContent = t('js.editor.code_language_aria', 'Code block language');
     const languageSelect = document.createElement('select');
     languageSelect.id = 'editor-code-language';
     languageSelect.className = 'mobiki-toolbar-select mobiki-toolbar-language';
-    languageSelect.setAttribute('aria-label', 'Code block language');
-    languageSelect.title = 'Code block language';
+    languageSelect.setAttribute('aria-label', t('js.editor.code_language_aria', 'Code block language'));
+    languageSelect.title = t('js.editor.code_language_aria', 'Code block language');
     languageSelect.disabled = true;
     for (const language of CODE_BLOCK_LANGUAGES) {
       const option = document.createElement('option');
@@ -771,17 +892,28 @@ export function mountEditor(app, rawConfig) {
       const data = await api.heartbeat();
       if (data && data.expires_at !== undefined) lockExpiresAt = data.expires_at;
       if (!blocked) {
-        setStatus(formatLockStatus(lockExpiresAt, lastSavedText), lastSavedText ? 'saved' : 'locked');
+        setStatus(formatLockStatus(lockExpiresAt, lastSavedText, t), lastSavedText ? 'saved' : 'locked');
       }
     } catch (error) {
       const status = error && typeof error.status === 'number' ? error.status : 0;
-      if (status === 401) blockEditing('Session expired — sign in again');
+      if (status === 401) blockEditing(t('js.editor.session_expired', 'Session expired — sign in again'));
       else if (status === 409 || status === 410 || status === 423) {
-        blockEditing('Edit lock expired/lost — reload the page');
+        blockEditing(t('js.editor.lock_expired', 'Edit lock expired/lost — reload the page'));
       } else if (status === 403) {
-        blockEditing(errorText(error, 'Permission denied — you cannot edit this page'));
+        blockEditing(
+          errorText(
+            error,
+            t('js.editor.permission_denied', 'Permission denied — you cannot edit this page'),
+            t,
+          ),
+        );
       } else if (!blocked) {
-        setStatus(`Heartbeat failed: ${errorText(error, 'network error')}`, 'error');
+        setStatus(
+          t('js.editor.heartbeat_failed', 'Heartbeat failed: {message}', {
+            message: errorText(error, t('js.editor.network_error_short', 'network error'), t),
+          }),
+          'error',
+        );
       }
     } finally {
       heartbeatInFlight = false;
@@ -791,7 +923,7 @@ export function mountEditor(app, rawConfig) {
   async function handlePublish() {
     if (publishing) return;
     if (blocked) {
-      setStatus(blockedMessage || 'Editing locked — reload the page', 'error');
+      setStatus(blockedMessage || t('js.editor.locked', 'Editing locked — reload the page'), 'error');
       return;
     }
     publishing = true;
@@ -806,8 +938,10 @@ export function mountEditor(app, rawConfig) {
       if (!snapshotResult.ok) throw snapshotResult.error;
       const snapshot = snapshotResult.snapshot;
       await queue.flush(snapshot);
-      if (blocked) throw new Error(blockedMessage || 'Editing locked — reload the page');
-      setStatus('Publishing…', 'publishing');
+      if (blocked) {
+        throw new Error(blockedMessage || t('js.editor.locked', 'Editing locked — reload the page'));
+      }
+      setStatus(t('js.editor.publishing', 'Publishing…'), 'publishing');
       const data = await api.publish({
         title: snapshot.title,
         tags: snapshot.tags,
@@ -824,13 +958,13 @@ export function mountEditor(app, rawConfig) {
       }
     } catch (error) {
       const status = error && typeof error.status === 'number' ? error.status : 0;
-      if (status === 401) blockEditing('Session expired — sign in again');
+      if (status === 401) blockEditing(t('js.editor.session_expired', 'Session expired — sign in again'));
       else if (status === 410 || status === 423) {
-        blockEditing('Edit lock expired/lost — reload the page');
+        blockEditing(t('js.editor.lock_expired', 'Edit lock expired/lost — reload the page'));
       } else if (status === 403) {
-        blockEditing(errorText(error, describeHttpError(403, error && error.body)));
+        blockEditing(errorText(error, describeHttpError(403, error && error.body, t), t));
       } else {
-        setStatus(errorText(error, 'Publish failed'), 'error');
+        setStatus(errorText(error, t('js.editor.publish_failed', 'Publish failed'), t), 'error');
       }
     } finally {
       publishing = false;
@@ -862,11 +996,23 @@ export function mountEditor(app, rawConfig) {
   if (baselineResult.ok) {
     queue.setBaseline(baselineResult.snapshot);
   } else {
-    blockEditing(`Could not load page content: ${errorText(baselineResult.error, 'serialization error')}`);
+    blockEditing(
+      t('js.editor.could_not_load', 'Could not load page content: {message}', {
+        message: errorText(
+          baselineResult.error,
+          t('js.editor.serialization_error', 'serialization error'),
+          t,
+        ),
+      }),
+    );
   }
 
   if (loadError) {
-    blockEditing(`Could not load page content: ${errorText(loadError, 'parse error')}`);
+    blockEditing(
+      t('js.editor.could_not_load', 'Could not load page content: {message}', {
+        message: errorText(loadError, t('js.editor.parse_error', 'parse error'), t),
+      }),
+    );
   } else if (!blocked) {
     startHeartbeat();
     try {
@@ -926,7 +1072,14 @@ export function autoMount() {
     app.dataset.mobikiMounted = 'false';
     const statusEl = document.getElementById('editor-status');
     if (statusEl) {
-      statusEl.textContent = `Could not start editor: ${errorText(error, 'invalid configuration')}`;
+      const t = pageTranslator();
+      statusEl.textContent = t('js.editor.could_not_start', 'Could not start editor: {message}', {
+        message: errorText(
+          error,
+          t('js.editor.invalid_configuration', 'invalid configuration'),
+          t,
+        ),
+      });
       statusEl.dataset.state = 'error';
     }
     return null;

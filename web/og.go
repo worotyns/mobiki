@@ -7,7 +7,6 @@ import (
 
 	"github.com/worotyns/mobiki/internal/fsutil"
 	"github.com/worotyns/mobiki/internal/og"
-	"github.com/worotyns/mobiki/internal/seo"
 	"github.com/worotyns/mobiki/internal/wiki"
 )
 
@@ -56,7 +55,7 @@ func (s *Server) handleOG(w http.ResponseWriter, r *http.Request) {
 		case err == nil, errors.Is(err, wiki.ErrNotFound):
 			// Either an explicit home page or the landing page: both are the
 			// site home card (site name + tagline).
-			svg = og.RenderHome(s.cfg.SiteName, seo.Tagline)
+			svg = og.RenderHome(s.cfg.SiteName, s.translate("home.tagline"))
 		case errors.Is(err, wiki.ErrCorrupt):
 			s.logger.Error("web: corrupt home page for og image", "path", r.URL.Path, "error", err)
 			writeOGError(w, r, http.StatusInternalServerError)

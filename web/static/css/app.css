@@ -428,10 +428,40 @@ label {
   border-collapse: collapse;
 }
 
+.prose .table-wrap table {
+  display: table;
+  width: 100%;
+  min-width: max-content;
+  max-width: none;
+  overflow-x: visible;
+}
+
 .prose th,
 .prose td {
   border: 1px solid var(--border);
   padding: 0.4rem 0.6rem;
+  text-align: left;
+  vertical-align: top;
+}
+
+.prose th {
+  background: var(--surface-muted);
+  font-weight: 600;
+}
+
+.prose th.align-left,
+.prose td.align-left {
+  text-align: left;
+}
+
+.prose th.align-center,
+.prose td.align-center {
+  text-align: center;
+}
+
+.prose th.align-right,
+.prose td.align-right {
+  text-align: right;
 }
 
 .prose hr {
@@ -959,6 +989,11 @@ table.data-table {
   color: var(--text-muted);
 }
 
+.ProseMirror .tableWrapper {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
 .ProseMirror table {
   border-collapse: collapse;
   max-width: 100%;
@@ -968,6 +1003,28 @@ table.data-table {
 .ProseMirror td {
   border: 1px solid var(--border);
   padding: 0.35rem 0.5rem;
+  text-align: left;
+  vertical-align: top;
+}
+
+.ProseMirror th {
+  background: var(--surface-muted);
+  font-weight: 600;
+}
+
+.ProseMirror th.align-left,
+.ProseMirror td.align-left {
+  text-align: left;
+}
+
+.ProseMirror th.align-center,
+.ProseMirror td.align-center {
+  text-align: center;
+}
+
+.ProseMirror th.align-right,
+.ProseMirror td.align-right {
+  text-align: right;
 }
 
 .editor-footer {

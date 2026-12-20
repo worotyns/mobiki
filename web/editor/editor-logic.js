@@ -8,6 +8,18 @@ import {
   validateLinkUrl,
 } from './markdown.js';
 
+function fallbackInterpolate(template, vars) {
+  if (!vars || typeof vars !== 'object') return template;
+  return String(template).replace(/\{(\w+)\}/g, (match, name) =>
+    Object.prototype.hasOwnProperty.call(vars, name) ? String(vars[name]) : match,
+  );
+}
+
+function localize(t, key, fallback, vars) {
+  if (typeof t === 'function') return t(key, fallback, vars);
+  return fallbackInterpolate(fallback, vars);
+}
+
 export const VIDEO_URL_ERROR =
   'Invalid video URL — use a YouTube/Vimeo link or a safe http(s) URL';
 
@@ -22,7 +34,7 @@ export const VIDEO_DIALOG_COPY = Object.freeze({
   cancelLabel: 'Cancel',
 });
 
-export function planVideoInsertion(raw) {
+export function planVideoInsertion(raw, errorMessage = VIDEO_URL_ERROR) {
   const parsed = classifyVideoInput(raw);
   if (parsed.kind === 'empty') return { kind: 'noop' };
   if (parsed.kind === 'video') {
@@ -42,26 +54,50 @@ export function planVideoInsertion(raw) {
       },
     };
   }
-  return { kind: 'error', error: VIDEO_URL_ERROR };
+  return { kind: 'error', error: errorMessage };
 }
 
 // Turns a successful asset upload response into Tiptap content for the given
 // toolbar kind. Throws a user-facing error when the response is inconsistent.
-export function planUploadedAssetInsertion(kind, file, data) {
+export function planUploadedAssetInsertion(kind, file, data, t = null) {
   const url = data && typeof data.url === 'string' ? data.url : '';
-  if (url === '') throw new Error('Upload response did not include a URL');
+  if (url === '') {
+    throw new Error(
+      localize(t, 'js.editor.upload_no_url', 'Upload response did not include a URL'),
+    );
+  }
   const fileName = file && typeof file.name === 'string' ? file.name : '';
   if (kind === 'image') {
-    if (data.kind && data.kind !== 'image') throw new Error('Uploaded file is not an image');
-    if (!validateAssetUrl(url)) throw new Error('Upload returned an invalid asset URL');
+    if (data.kind && data.kind !== 'image') {
+      throw new Error(
+        localize(t, 'js.editor.upload_not_image', 'Uploaded file is not an image'),
+      );
+    }
+    if (!validateAssetUrl(url)) {
+      throw new Error(
+        localize(t, 'js.editor.upload_invalid_url', 'Upload returned an invalid asset URL'),
+      );
+    }
     return { type: 'image', attrs: { src: url, alt: fileName } };
   }
   if (kind === 'video') {
-    if (data.kind && data.kind !== 'video') throw new Error('Uploaded file is not a video');
-    if (!validateAssetUrl(url)) throw new Error('Upload returned an invalid asset URL');
+    if (data.kind && data.kind !== 'video') {
+      throw new Error(
+        localize(t, 'js.editor.upload_not_video', 'Uploaded file is not a video'),
+      );
+    }
+    if (!validateAssetUrl(url)) {
+      throw new Error(
+        localize(t, 'js.editor.upload_invalid_url', 'Upload returned an invalid asset URL'),
+      );
+    }
     return { type: 'video', attrs: { src: url } };
   }
-  if (!validateLinkUrl(url)) throw new Error('Upload returned an invalid asset URL');
+  if (!validateLinkUrl(url)) {
+    throw new Error(
+      localize(t, 'js.editor.upload_invalid_url', 'Upload returned an invalid asset URL'),
+    );
+  }
   return {
     type: 'text',
     text: fileName || url,
@@ -69,37 +105,52 @@ export function planUploadedAssetInsertion(kind, file, data) {
   };
 }
 
-export function describeUploadError(error) {
+export function describeUploadError(error, t = null) {
   const status = error && typeof error.status === 'number' ? error.status : 0;
-  if (status === 401) return 'Session expired — sign in again';
+  if (status === 401) {
+    return localize(t, 'js.editor.session_expired', 'Session expired — sign in again');
+  }
   if (status === 413 || status === 415) {
-    return describeHttpError(status, error && error.body);
+    return describeHttpError(status, error && error.body, t);
   }
   if (error && typeof error.message === 'string' && error.message.trim() !== '') {
-    if (error.name === 'TypeError') return 'Network error — could not reach the server';
+    if (error.name === 'TypeError') {
+      return localize(
+        t,
+        'js.editor.network_error',
+        'Network error — could not reach the server',
+      );
+    }
     return error.message;
   }
-  return 'Upload failed';
+  return localize(t, 'js.editor.upload_failed', 'Upload failed');
 }
 
 // Runs an asset upload with status feedback and inserts the resulting node.
 // Injectable callbacks keep this testable without a DOM or Tiptap editor.
-export async function runAssetUpload({ kind, file, upload, insertContent, setStatus }) {
+export async function runAssetUpload({ kind, file, upload, insertContent, setStatus, t = null }) {
   if (!file) return { kind: 'noop' };
   const name = file.name || 'file';
-  if (typeof setStatus === 'function') setStatus(`Uploading ${name}…`, 'uploading');
+  if (typeof setStatus === 'function') {
+    setStatus(localize(t, 'js.editor.uploading', 'Uploading {name}…', { name }), 'uploading');
+  }
   try {
     const data = await upload(file, (stage) => {
       if (stage === 'processing' && typeof setStatus === 'function') {
-        setStatus(`Processing ${name}…`, 'processing');
+        setStatus(
+          localize(t, 'js.editor.processing', 'Processing {name}…', { name }),
+          'processing',
+        );
       }
     });
-    const content = planUploadedAssetInsertion(kind, file, data);
+    const content = planUploadedAssetInsertion(kind, file, data, t);
     if (typeof insertContent === 'function') insertContent(content);
-    if (typeof setStatus === 'function') setStatus(`Uploaded ${name}`, 'saved');
+    if (typeof setStatus === 'function') {
+      setStatus(localize(t, 'js.editor.uploaded', 'Uploaded {name}', { name }), 'saved');
+    }
     return { kind: 'uploaded', content, data };
   } catch (error) {
-    const message = describeUploadError(error);
+    const message = describeUploadError(error, t);
     if (typeof setStatus === 'function') setStatus(message, 'error');
     return { kind: 'error', error, message };
   }
@@ -280,6 +331,74 @@ export const TOOLBAR_GROUPS = [
       },
     ],
   },
+  {
+    name: 'table',
+    items: [
+      {
+        command: 'table',
+        label: 'Table',
+        ariaLabel: 'Insert table',
+        title: 'Insert table (3×3)',
+        activeKind: null,
+      },
+      {
+        command: 'table-add-row',
+        label: 'Add row',
+        ariaLabel: 'Add row',
+        title: 'Add row below',
+        activeKind: null,
+      },
+      {
+        command: 'table-del-row',
+        label: 'Delete row',
+        ariaLabel: 'Delete row',
+        title: 'Delete row',
+        activeKind: null,
+      },
+      {
+        command: 'table-add-col',
+        label: 'Add column',
+        ariaLabel: 'Add column',
+        title: 'Add column to the right',
+        activeKind: null,
+      },
+      {
+        command: 'table-del-col',
+        label: 'Delete column',
+        ariaLabel: 'Delete column',
+        title: 'Delete column',
+        activeKind: null,
+      },
+      {
+        command: 'table-del',
+        label: 'Delete table',
+        ariaLabel: 'Delete table',
+        title: 'Delete table',
+        activeKind: null,
+      },
+      {
+        command: 'table-align-left',
+        label: 'Align left',
+        ariaLabel: 'Align column left',
+        title: 'Align column left',
+        activeKind: null,
+      },
+      {
+        command: 'table-align-center',
+        label: 'Align center',
+        ariaLabel: 'Center column',
+        title: 'Center column',
+        activeKind: null,
+      },
+      {
+        command: 'table-align-right',
+        label: 'Align right',
+        ariaLabel: 'Align column right',
+        title: 'Align column right',
+        activeKind: null,
+      },
+    ],
+  },
 ];
 
 export const TOOLBAR_COMMANDS = TOOLBAR_GROUPS.flatMap((group) =>
@@ -412,7 +531,7 @@ export function normalizeConfig(raw) {
   };
 }
 
-export function describeHttpError(status, body) {
+export function describeHttpError(status, body, t = null) {
   const data = body && typeof body === 'object' ? body : {};
   const detail = (() => {
     if (typeof data.error === 'string' && data.error.trim() !== '') {
@@ -424,32 +543,68 @@ export function describeHttpError(status, body) {
     return '';
   })();
 
-  if (status === 401) return 'Session expired — sign in again';
+  if (status === 401) {
+    return localize(t, 'js.editor.session_expired', 'Session expired — sign in again');
+  }
   if (status === 410 || status === 423) {
-    return 'Edit lock expired/lost — reload the page';
+    return localize(
+      t,
+      'js.editor.lock_expired',
+      'Edit lock expired/lost — reload the page',
+    );
   }
   if (status === 409) {
-    return detail ? `Conflict: ${detail}` : 'Draft conflict — reload the page';
+    return detail
+      ? localize(t, 'js.editor.conflict_detail', 'Conflict: {detail}', { detail })
+      : localize(t, 'js.editor.draft_conflict', 'Draft conflict — reload the page');
   }
   if (status === 403) {
-    return detail ? `Permission denied: ${detail}` : 'Permission denied — you cannot edit this page';
+    return detail
+      ? localize(t, 'js.editor.permission_detail', 'Permission denied: {detail}', { detail })
+      : localize(
+          t,
+          'js.editor.permission_denied',
+          'Permission denied — you cannot edit this page',
+        );
   }
   if (status === 413) {
-    return detail ? `File too large: ${detail}` : 'File too large (413)';
+    return detail
+      ? localize(t, 'js.editor.file_too_large_detail', 'File too large: {detail}', { detail })
+      : localize(t, 'js.editor.file_too_large', 'File too large (413)');
   }
   if (status === 415) {
-    return detail ? `Unsupported file type: ${detail}` : 'Unsupported file type (415)';
+    return detail
+      ? localize(t, 'js.editor.unsupported_detail', 'Unsupported file type: {detail}', {
+          detail,
+        })
+      : localize(t, 'js.editor.unsupported', 'Unsupported file type (415)');
   }
   if (status === 400) {
-    return detail ? `Invalid request: ${detail}` : 'Invalid request (400)';
+    return detail
+      ? localize(t, 'js.editor.invalid_request_detail', 'Invalid request: {detail}', {
+          detail,
+        })
+      : localize(t, 'js.editor.invalid_request', 'Invalid request (400)');
   }
   if (status >= 500) {
     return detail
-      ? `Server error: ${detail}`
-      : `Server error (${status}) — try again`;
+      ? localize(t, 'js.editor.server_error_detail', 'Server error: {detail}', { detail })
+      : localize(
+          t,
+          'js.editor.server_error',
+          'Server error ({status}) — try again',
+          { status },
+        );
   }
-  if (detail) return `${detail} (HTTP ${status})`;
-  return `Request failed (HTTP ${status})`;
+  if (detail) {
+    return localize(t, 'js.editor.http_detail', '{detail} (HTTP {status})', {
+      detail,
+      status,
+    });
+  }
+  return localize(t, 'js.editor.request_failed', 'Request failed (HTTP {status})', {
+    status,
+  });
 }
 
 export function isEditBlockedStatus(status) {
@@ -480,15 +635,19 @@ export function formatClock(value) {
   }
 }
 
-export function formatSavedStatus(response) {
+export function formatSavedStatus(response, t = null) {
   const data = response && typeof response === 'object' ? response : {};
   const time = formatClock(data.updated_at);
-  return time ? `Saved ${time}` : 'Saved';
+  return time
+    ? localize(t, 'js.editor.saved_at', 'Saved {time}', { time })
+    : localize(t, 'js.editor.saved', 'Saved');
 }
 
-export function formatLockStatus(expiresAt, savedText) {
+export function formatLockStatus(expiresAt, savedText, t = null) {
   const time = formatClock(expiresAt);
-  const lockText = time ? `Lock active until ${time}` : 'Edit lock active';
+  const lockText = time
+    ? localize(t, 'js.editor.lock_until', 'Lock active until {time}', { time })
+    : localize(t, 'js.editor.lock_active', 'Edit lock active');
   return savedText ? `${savedText} · ${lockText}` : lockText;
 }
 

@@ -18,6 +18,7 @@ import (
 	"github.com/worotyns/mobiki/internal/assets"
 	"github.com/worotyns/mobiki/internal/auth"
 	"github.com/worotyns/mobiki/internal/config"
+	"github.com/worotyns/mobiki/internal/i18n"
 	"github.com/worotyns/mobiki/internal/mcp"
 	"github.com/worotyns/mobiki/internal/wiki"
 )
@@ -54,6 +55,8 @@ type Options struct {
 	// production binary injects a subprocess launcher (mobiki worker assets);
 	// tests can inject an in-process or no-op launcher.
 	WorkerLauncher func(jobID string) error
+	// Bundle overrides the embedded UI translation catalogs (tests).
+	Bundle *i18n.Bundle
 }
 
 // Option is a functional option for New.
@@ -92,6 +95,13 @@ func WithWorkerLauncher(fn func(jobID string) error) Option {
 	}
 }
 
+// WithI18nBundle overrides the UI translation bundle, primarily for tests.
+func WithI18nBundle(b *i18n.Bundle) Option {
+	return func(o *Options) {
+		o.Bundle = b
+	}
+}
+
 // Server serves the Mobiki web UI, auth API and content API.
 type Server struct {
 	cfg          config.Config
@@ -104,6 +114,9 @@ type Server struct {
 	logger       *slog.Logger
 	now          func() time.Time
 	authLimiter  *auth.RateLimiter
+	bundle       *i18n.Bundle
+	lang         string
+	i18nJSON     template.JS
 	templates    map[string]*template.Template
 	handler      http.Handler
 }
@@ -150,9 +163,22 @@ func New(cfg config.Config, wikiSvc *wiki.Service, authSvc *auth.Service, assetS
 	if options.RateLimiter == nil {
 		options.RateLimiter = authSvc.RateLimiter()
 	}
-	templates, err := loadTemplates()
+	cfg.Lang = cfg.EffectiveLang()
+	bundle := options.Bundle
+	var err error
+	if bundle == nil {
+		bundle, err = i18n.New()
+		if err != nil {
+			return nil, err
+		}
+	}
+	templates, err := loadTemplatesFor(bundle, cfg.Lang)
 	if err != nil {
 		return nil, err
+	}
+	i18nJSON, err := encodeHTMLJSON(bundle.Dict(cfg.Lang, "js."))
+	if err != nil {
+		return nil, fmt.Errorf("web: encode i18n labels: %w", err)
 	}
 	mcpSvc, err := mcp.New(wikiSvc, authSvc, cfg.BaseURL, mcp.WithClock(options.Now), mcp.WithLogger(options.Logger))
 	if err != nil {
@@ -184,6 +210,9 @@ func New(cfg config.Config, wikiSvc *wiki.Service, authSvc *auth.Service, assetS
 		logger:       options.Logger,
 		now:          options.Now,
 		authLimiter:  options.RateLimiter,
+		bundle:       bundle,
+		lang:         cfg.Lang,
+		i18nJSON:     i18nJSON,
 		templates:    templates,
 	}
 	router := http.HandlerFunc(s.route)
@@ -194,6 +223,16 @@ func New(cfg config.Config, wikiSvc *wiki.Service, authSvc *auth.Service, assetS
 
 // Handler returns the fully wrapped HTTP handler.
 func (s *Server) Handler() http.Handler { return s.handler }
+
+// translate resolves a UI message key in the configured server language.
+func (s *Server) translate(key string, args ...any) string {
+	return s.bundle.T(s.lang, key, args...)
+}
+
+// plural returns a localized count label using the configured language.
+func (s *Server) plural(base string, n int) string {
+	return s.bundle.Plural(s.lang, base, n)
+}
 
 // UploadJobs returns the durable upload job manager used by this server.
 func (s *Server) UploadJobs() *assets.JobManager { return s.uploadJobs }
@@ -229,7 +268,7 @@ func (s *Server) withRecover(next http.Handler) http.Handler {
 					"stack", string(debug.Stack()),
 				)
 				if strings.HasPrefix(r.URL.Path, "/api/") {
-					writeJSONError(w, http.StatusInternalServerError, "Internal server error", "internal_error")
+					writeJSONError(w, http.StatusInternalServerError, s.translate("errors.api_internal_error"), "internal_error")
 					return
 				}
 				if r.URL.Path == "/mcp" {
@@ -240,7 +279,7 @@ func (s *Server) withRecover(next http.Handler) http.Handler {
 					})
 					return
 				}
-				s.renderError(w, r, http.StatusInternalServerError, "Server error", "Something went wrong. Please try again.")
+				s.renderError(w, r, http.StatusInternalServerError, s.translate("errors.server_error_heading"), s.translate("errors.server_error_message"))
 			}
 		}()
 		next.ServeHTTP(w, r)
@@ -311,7 +350,7 @@ func (s *Server) withRateLimit(next http.Handler) http.Handler {
 					secs = 1
 				}
 				w.Header().Set("Retry-After", strconv.Itoa(secs))
-				writeJSONError(w, http.StatusTooManyRequests, "Too many requests", "rate_limited")
+				writeJSONError(w, http.StatusTooManyRequests, s.translate("errors.api_rate_limited"), "rate_limited")
 				return
 			}
 		}
@@ -338,15 +377,15 @@ func (s *Server) withCSRF(next http.Handler) http.Handler {
 			// before the body is parsed (prevents unauthenticated memory/disk
 			// exhaustion via ParseMultipartForm/ParseForm on a huge body).
 			if r.URL.Path == "/api/assets" && sess == nil && r.Header.Get("X-CSRF-Token") == "" {
-				writeJSONError(w, http.StatusForbidden, "Invalid CSRF token", "invalid_csrf")
+				writeJSONError(w, http.StatusForbidden, s.translate("errors.api_csrf_invalid"), "invalid_csrf")
 				return
 			}
 			if !s.auth.VerifyCSRF(r, sess) {
 				if strings.HasPrefix(r.URL.Path, "/api/") {
-					writeJSONError(w, http.StatusForbidden, "Invalid CSRF token", "invalid_csrf")
+					writeJSONError(w, http.StatusForbidden, s.translate("errors.api_csrf_invalid"), "invalid_csrf")
 					return
 				}
-				s.renderError(w, r, http.StatusForbidden, "Request rejected", "Invalid or missing CSRF token.")
+				s.renderError(w, r, http.StatusForbidden, s.translate("errors.csrf_heading"), s.translate("errors.csrf_message"))
 				return
 			}
 		}
@@ -408,10 +447,10 @@ func (s *Server) allow(w http.ResponseWriter, r *http.Request, methods ...string
 	}
 	w.Header().Set("Allow", strings.Join(methods, ", "))
 	if strings.HasPrefix(r.URL.Path, "/api/") {
-		writeJSONError(w, http.StatusMethodNotAllowed, "Method not allowed", "method_not_allowed")
+		writeJSONError(w, http.StatusMethodNotAllowed, s.translate("errors.method_not_allowed"), "method_not_allowed")
 		return false
 	}
-	s.renderError(w, r, http.StatusMethodNotAllowed, "Method not allowed", "The requested method is not allowed for this URL.")
+	s.renderError(w, r, http.StatusMethodNotAllowed, s.translate("errors.method_not_allowed"), s.translate("errors.method_not_allowed_message"))
 	return false
 }
 
@@ -420,39 +459,39 @@ func (s *Server) describeWikiError(err error) (int, string, string, bool) {
 	var locked *wiki.LockedError
 	switch {
 	case errors.As(err, &locked) || errors.Is(err, wiki.ErrLocked):
-		return http.StatusLocked, "locked", "Page is locked by another editor", false
+		return http.StatusLocked, "locked", s.translate("errors.api_locked"), false
 	case errors.Is(err, wiki.ErrLockExpired):
-		return http.StatusGone, "lock_expired", "Edit lock expired or no active lock exists", false
+		return http.StatusGone, "lock_expired", s.translate("errors.api_lock_expired"), false
 	case errors.Is(err, wiki.ErrInvalidToken):
-		return http.StatusForbidden, "invalid_token", "Invalid edit lock token", false
+		return http.StatusForbidden, "invalid_token", s.translate("errors.api_invalid_token"), false
 	case errors.Is(err, wiki.ErrForbidden):
-		return http.StatusForbidden, "forbidden", "You are not allowed to perform this action", false
+		return http.StatusForbidden, "forbidden", s.translate("errors.api_forbidden"), false
 	case errors.Is(err, wiki.ErrDraftConflict):
-		return http.StatusConflict, "draft_conflict", "Draft conflict", false
+		return http.StatusConflict, "draft_conflict", s.translate("errors.api_draft_conflict"), false
 	case errors.Is(err, wiki.ErrRevisionConflict):
-		return http.StatusConflict, "revision_conflict", "Revision conflict", false
+		return http.StatusConflict, "revision_conflict", s.translate("errors.api_revision_conflict"), false
 	case errors.Is(err, wiki.ErrDraftMismatch):
-		return http.StatusConflict, "draft_mismatch", "Publish request does not match the saved draft", false
+		return http.StatusConflict, "draft_mismatch", s.translate("errors.api_draft_mismatch"), false
 	case errors.Is(err, wiki.ErrPageExists):
-		return http.StatusConflict, "page_exists", "Page already exists", false
+		return http.StatusConflict, "page_exists", s.translate("errors.api_page_exists"), false
 	case errors.Is(err, wiki.ErrPathConflict):
-		return http.StatusConflict, "path_conflict", "Page path conflicts with another page", false
+		return http.StatusConflict, "path_conflict", s.translate("errors.api_path_conflict"), false
 	case errors.Is(err, wiki.ErrConflict):
-		return http.StatusConflict, "conflict", "Conflict", false
+		return http.StatusConflict, "conflict", s.translate("errors.api_conflict"), false
 	case errors.Is(err, wiki.ErrRevisionNotFound):
-		return http.StatusNotFound, "revision_not_found", "Revision not found", false
+		return http.StatusNotFound, "revision_not_found", s.translate("errors.api_revision_not_found"), false
 	case errors.Is(err, wiki.ErrNotFound):
-		return http.StatusNotFound, "not_found", "Not found", false
+		return http.StatusNotFound, "not_found", s.translate("errors.api_not_found"), false
 	case errors.Is(err, wiki.ErrInvalidDocument):
-		return http.StatusUnprocessableEntity, "invalid_document", "Invalid document", false
+		return http.StatusUnprocessableEntity, "invalid_document", s.translate("errors.api_invalid_document"), false
 	case errors.Is(err, wiki.ErrInvalidPath):
-		return http.StatusBadRequest, "invalid_path", "Invalid page path", false
+		return http.StatusBadRequest, "invalid_path", s.translate("errors.api_invalid_path"), false
 	case errors.Is(err, wiki.ErrInvalidInput):
-		return http.StatusBadRequest, "invalid_input", "Invalid input", false
+		return http.StatusBadRequest, "invalid_input", s.translate("errors.api_invalid_input"), false
 	case errors.Is(err, wiki.ErrCorrupt):
-		return http.StatusInternalServerError, "internal_error", "Internal server error", true
+		return http.StatusInternalServerError, "internal_error", s.translate("errors.api_internal_error"), true
 	default:
-		return http.StatusInternalServerError, "internal_error", "Internal server error", true
+		return http.StatusInternalServerError, "internal_error", s.translate("errors.api_internal_error"), true
 	}
 }
 
@@ -466,7 +505,7 @@ func (s *Server) writeWikiError(w http.ResponseWriter, r *http.Request, err erro
 
 func (s *Server) authorName(id string) string {
 	if strings.TrimSpace(id) == "" {
-		return "Unknown"
+		return s.translate("common.unknown")
 	}
 	author, err := s.auth.GetAuthor(id)
 	if err == nil && author != nil {

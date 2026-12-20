@@ -2,6 +2,36 @@
 (function () {
   'use strict';
 
+  var I18N = null;
+  function i18nDict() {
+    if (I18N) return I18N;
+    I18N = {};
+    try {
+      if (typeof document !== 'undefined' && typeof document.getElementById === 'function') {
+        var el = document.getElementById('i18n');
+        if (el && el.textContent) {
+          var parsed = JSON.parse(el.textContent);
+          if (parsed && typeof parsed === 'object') I18N = parsed;
+        }
+      }
+    } catch (err) {
+      I18N = {};
+    }
+    return I18N;
+  }
+  function t(key, fallback, vars) {
+    var dict = i18nDict();
+    var text = Object.prototype.hasOwnProperty.call(dict, key) && typeof dict[key] === 'string'
+      ? dict[key]
+      : (fallback || key);
+    if (vars) {
+      text = text.replace(/\{(\w+)\}/g, function (match, name) {
+        return Object.prototype.hasOwnProperty.call(vars, name) ? String(vars[name]) : match;
+      });
+    }
+    return text;
+  }
+
   function csrfToken() {
     var meta = document.querySelector('meta[name="csrf-token"]');
     return meta ? (meta.getAttribute('content') || '') : '';
@@ -34,7 +64,7 @@
     return fetch(url, init).then(function (response) {
       return parseJsonSafe(response).then(function (body) {
         if (!response.ok) {
-          var message = body && body.error ? body.error : 'Request failed (HTTP ' + response.status + ')';
+          var message = body && body.error ? body.error : t('js.mcp.request_failed', 'Request failed (HTTP {status})', { status: response.status });
           var error = new Error(message);
           error.status = response.status;
           error.code = body && body.code ? body.code : '';
@@ -99,7 +129,7 @@
     main.className = 'mcp-token-main';
     var name = document.createElement('strong');
     name.className = 'mcp-token-name';
-    name.textContent = data.name ? data.name : 'Unnamed token';
+    name.textContent = data.name ? data.name : t('js.mcp.unnamed_token', 'Unnamed token');
     var prefix = document.createElement('code');
     prefix.className = 'token-prefix';
     prefix.textContent = (data.prefix || '') + '…';
@@ -121,10 +151,10 @@
       meta.appendChild(scopes);
     }
     var created = document.createElement('span');
-    created.textContent = 'Created ' + (formatUtc(data.created_at) || 'just now');
+    created.textContent = t('js.mcp.created', 'Created {time}', { time: formatUtc(data.created_at) || t('js.mcp.just_now', 'just now') });
     meta.appendChild(created);
     var used = document.createElement('span');
-    used.textContent = 'Last used ' + (data.last_used_at ? formatUtc(data.last_used_at) : 'never');
+    used.textContent = t('js.mcp.last_used', 'Last used {time}', { time: data.last_used_at ? formatUtc(data.last_used_at) : t('js.mcp.never', 'never') });
     meta.appendChild(used);
     li.appendChild(meta);
 
@@ -145,7 +175,7 @@
     button.type = 'submit';
     button.className = 'button button-danger';
     button.setAttribute('data-mcp-revoke-button', '');
-    button.textContent = 'Revoke';
+    button.textContent = t('js.mcp.revoke', 'Revoke');
     form.appendChild(button);
     li.appendChild(form);
     return li;
@@ -179,7 +209,7 @@
       var scopes = [];
       for (var i = 0; i < checked.length; i += 1) scopes.push(checked[i].value);
       if (!scopes.length) {
-        setStatus('Select at least one scope: Search or Edit.', true);
+        setStatus(t('js.mcp.select_scope', 'Select at least one scope: Search or Edit.'), true);
         var first = form.querySelector('input[name="scopes"]');
         if (first) first.focus();
         return;
@@ -188,7 +218,7 @@
       var name = nameInput ? nameInput.value.trim() : '';
       var submit = form.querySelector('button[type="submit"]');
       if (submit) submit.disabled = true;
-      setStatus('Generating token…', false);
+      setStatus(t('js.mcp.generating', 'Generating token…'), false);
       requestJson('POST', '/api/mcp/tokens', { name: name, scopes: scopes })
         .then(function (data) {
           var result = document.getElementById('mcp-token-result');
@@ -197,7 +227,7 @@
           var scopesEl = document.getElementById('mcp-result-scopes');
           if (tokenEl) tokenEl.textContent = data.token || '';
           if (configEl) configEl.textContent = data.config_snippet || '';
-          if (scopesEl) scopesEl.textContent = 'Scopes: ' + ((data.scopes || scopes).join(', '));
+          if (scopesEl) scopesEl.textContent = t('js.mcp.scopes_prefix', 'Scopes: {scopes}', { scopes: (data.scopes || scopes).join(', ') });
           if (result) {
             result.hidden = false;
             if (typeof result.scrollIntoView === 'function') {
@@ -205,10 +235,10 @@
             }
           }
           prependTokenRow(data);
-          setStatus('MCP token generated. Copy it now — it will not be shown again.', false);
+          setStatus(t('js.mcp.generated', 'MCP token generated. Copy it now — it will not be shown again.'), false);
         })
         .catch(function (error) {
-          setStatus(error.message || 'Could not generate MCP token.', true);
+          setStatus(error.message || t('js.mcp.generate_failed', 'Could not generate MCP token.'), true);
         })
         .then(function () {
           if (submit) submit.disabled = false;
@@ -227,10 +257,10 @@
       event.preventDefault();
       copyText(target.textContent || '')
         .then(function () {
-          setStatus('Copied ' + (kind === 'token' ? 'token' : 'config') + ' to clipboard.', false);
+          setStatus(kind === 'token' ? t('js.mcp.copied_token', 'Copied token to clipboard.') : t('js.mcp.copied_config', 'Copied config to clipboard.'), false);
         })
         .catch(function () {
-          setStatus('Copy failed — select the text and copy it manually.', true);
+          setStatus(t('js.mcp.copy_failed', 'Copy failed — select the text and copy it manually.'), true);
         });
     });
   }
@@ -243,7 +273,7 @@
       var id = form.getAttribute('data-mcp-revoke') || '';
       if (!id) return;
       if (typeof window.confirm === 'function' &&
-          !window.confirm('Revoke this MCP token? Any client using it will stop working immediately.')) {
+          !window.confirm(t('js.mcp.revoke_confirm', 'Revoke this MCP token? Any client using it will stop working immediately.'))) {
         return;
       }
       var button = form.querySelector('[data-mcp-revoke-button]');
@@ -261,16 +291,16 @@
                 var empty = document.createElement('p');
                 empty.className = 'empty-state';
                 empty.setAttribute('data-mcp-empty', '');
-                empty.textContent = 'No MCP tokens yet. Generate a token above to connect an MCP client to /mcp.';
+                empty.textContent = t('js.mcp.empty', 'No MCP tokens yet. Generate a token above to connect an MCP client to /mcp.');
                 section.appendChild(empty);
               }
             }
           }
-          setStatus('MCP token revoked.', false);
+          setStatus(t('js.mcp.revoked', 'MCP token revoked.'), false);
         })
         .catch(function (error) {
           if (button) button.disabled = false;
-          setStatus(error.message || 'Could not revoke MCP token.', true);
+          setStatus(error.message || t('js.mcp.revoke_failed', 'Could not revoke MCP token.'), true);
         });
     });
   }

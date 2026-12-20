@@ -7,7 +7,7 @@
     <p>{{.Data.Message}}</p>
   </div>
   {{if .Data.BackURL}}
-  <p><a class="button" href="{{.Data.BackURL}}">{{if .Data.LinkLabel}}{{.Data.LinkLabel}}{{else}}Go back{{end}}</a></p>
+  <p><a class="button" href="{{.Data.BackURL}}">{{if .Data.LinkLabel}}{{.Data.LinkLabel}}{{else}}{{t "error.go_back"}}{{end}}</a></p>
   {{end}}
 </div>
 {{end}}

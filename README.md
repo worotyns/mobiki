@@ -1,5 +1,7 @@
 # Mobiki
 
+English | [Polski](README.pl.md) | [Español](README.es.md)
+
 Mobiki is a lightweight, mobile-first, self-hosted wiki engine written in Go. It is designed to run as a **single process with a single data directory**: no SQLite, no SPA, no microservices, and no external services required. Pages are plain Markdown files with JSON metadata that you can read, copy, back up, and version with Git.
 
 - **Filesystem-first** — the source of truth is ordinary files: clean Markdown (`page.md`) and JSON (`page.json`). No database is required.
@@ -45,8 +47,8 @@ Mobiki is a lightweight, mobile-first, self-hosted wiki engine written in Go. It
 
 ### Editor, drafts, and publishing
 
-- Tiptap/ProseMirror editor loaded only on `/{path}/edit`, with an icon toolbar and keyboard shortcuts: undo/redo, H1–H3 headings, bold, italic, bulleted and ordered lists, blockquote, code block with language selector, Mermaid diagram, horizontal divider, link, wiki link, image upload, video (embed URL or upload), and attachment upload.
-- Supported content elements: headings H1–H3, paragraphs, bold, italic, links (`http`, `https`, `mailto`, or local paths), wiki links (`[[page-path]]`), bulleted and ordered lists (single-paragraph items), blockquotes (single paragraph), code blocks (including `mermaid`), horizontal rules, images from the asset store, video blocks, and links to uploaded attachments. There are no tables and no raw HTML or scripts.
+- Tiptap/ProseMirror editor loaded only on `/{path}/edit`, with an icon toolbar and keyboard shortcuts: undo/redo, H1–H3 headings, bold, italic, bulleted and ordered lists, blockquote, code block with language selector, Mermaid diagram, horizontal divider, link, wiki link, image upload, video (embed URL or upload), attachment upload, and a GFM pipe table (insert, add/delete rows and columns, column alignment).
+- Supported content elements: headings H1–H3, paragraphs, bold, italic, links (`http`, `https`, `mailto`, or local paths), wiki links (`[[page-path]]`), bulleted and ordered lists (single-paragraph items), blockquotes (single paragraph), code blocks (including `mermaid`), horizontal rules, images from the asset store, video blocks, links to uploaded attachments, and GFM pipe tables (header row, alignment, inline formatting per cell). Raw HTML and scripts are not supported.
 - Videos can be an uploaded MP4/WebM/Ogg asset or an embed from YouTube (`youtube-nocookie.com`) or Vimeo; other video links are inserted as plain links.
 - Mermaid diagrams are stored as fenced ```` ```mermaid ```` code blocks. The server renders a safe source fallback; the browser lazy-loads the bundled Mermaid library only on pages that contain a diagram, then renders and sanitizes the SVG.
 - Autosave writes only a draft (debounced ~1.5 s) and requires the edit-lock token and draft version. It never publishes.
@@ -73,7 +75,7 @@ Mobiki is a lightweight, mobile-first, self-hosted wiki engine written in Go. It
 - Uploads are accepted for images (PNG, JPEG, GIF, WebP), audio (MP3, Ogg, WAV, M4A), video (MP4, WebM, Ogg), and attachments (PDF, plain text, Markdown, CSV, log, JSON, ZIP). The server enforces a strict content-type allowlist with content sniffing and extension checks; HTML, SVG, JavaScript, XML, and executable files are rejected.
 - Size limits: `max_asset_bytes` (default 10 MiB) for images, audio, and attachments; `max_video_bytes` (default 250 MiB) for video uploads. Exceeding a limit returns `413`.
 - Uploads stream to private staging files (`0700`/`0600`) instead of being buffered entirely in memory. The default filesystem backend stores assets atomically under `data/assets/<kind>/<asset-id>/` with random IDs and metadata in `asset.json`.
-- Optional S3-compatible object storage (`asset_storage.backend: "s3"`) for asset content and metadata — AWS S3, Cloudflare R2, Backblaze B2, Garage, and others. Credentials come only from the environment (`MOBIKI_S3_*` or the standard AWS credential chain). See [docs/OBJECT_STORAGE.md](docs/OBJECT_STORAGE.md).
+- Optional S3-compatible object storage (`asset_storage.backend: "s3"`) for asset content and metadata — AWS S3, Cloudflare R2, Backblaze B2, Garage, and others. Credentials come only from the environment (`MOBIKI_S3_*` or the standard AWS credential chain). See [docs/en/OBJECT_STORAGE.md](docs/en/OBJECT_STORAGE.md).
 - Uploads larger than `upload_async_threshold_bytes` (filesystem backend) and **all** S3 uploads are processed asynchronously by a durable job queue and a detached worker subprocess (`mobiki worker assets`). The API returns `202`, the editor polls `GET /api/assets/uploads/{jobID}`, and pending jobs are resumed at startup.
 - Assets are served through Mobiki with validated `Content-Type`, `X-Content-Type-Options: nosniff`, safe `Content-Disposition`, immutable cache headers, and no presigned URLs.
 
@@ -124,7 +126,7 @@ mobiki worker assets [--once] [flags]           process async upload jobs
 | `-addr` | `mobiki` | Override `listen_addr` from the config. |
 | `-data` | `mobiki`, `seed`, `worker` | Override `data_dir` from the config. |
 | `-version` | `mobiki` | Print the version (release builds inject the git tag; local builds print `dev`). |
-| `-lang` | `seed` | Starter-page language: `pl`, `en`, or `all` (current default: `pl`). |
+| `-lang` | `seed` | Starter-page language: `en`, `pl`, `es`, or `all` (default: `en`). |
 | `-dry-run` | `seed` | Report what would be created without writing anything. |
 
 ## Docker, GHCR, and Fly.io
@@ -210,11 +212,11 @@ Keep it at **one Machine, one volume, one Mobiki process**: do not enable horizo
 
 ### Backup and object storage
 
-- [docs/BACKUP.md](docs/BACKUP.md) — restic standard, retention, verification, full and single-page restore, and [docker-compose.backup.yml](docker-compose.backup.yml) / [`scripts/backup-restic.sh`](scripts/backup-restic.sh).
-- [docs/GIT_BACKUP.md](docs/GIT_BACKUP.md) — optional Git auto-commit/push backup, security notes, and [docker-compose.git-backup.yml](docker-compose.git-backup.yml) / [`scripts/git-backup.sh`](scripts/git-backup.sh).
-- [docs/OBJECT_STORAGE.md](docs/OBJECT_STORAGE.md) — optional S3-compatible asset storage and asynchronous upload worker.
+- [docs/en/BACKUP.md](docs/en/BACKUP.md) — restic standard, retention, verification, full and single-page restore, and [docker-compose.backup.yml](docker-compose.backup.yml) / [`scripts/backup-restic.sh`](scripts/backup-restic.sh).
+- [docs/en/GIT_BACKUP.md](docs/en/GIT_BACKUP.md) — optional Git auto-commit/push backup, security notes, and [docker-compose.git-backup.yml](docker-compose.git-backup.yml) / [`scripts/git-backup.sh`](scripts/git-backup.sh).
+- [docs/en/OBJECT_STORAGE.md](docs/en/OBJECT_STORAGE.md) — optional S3-compatible asset storage and asynchronous upload worker.
 
-Some project documents (`concept.md`, `docs/BACKUP.md`, `docs/GIT_BACKUP.md`, and `examples/fly.io/README.md`) are currently written in Polish; `docs/OBJECT_STORAGE.md` is in English. Translations are planned. A short English index is in [docs/README.md](docs/README.md).
+[docs/en/DEPLOYMENT.md](docs/en/DEPLOYMENT.md) covers Docker, GHCR, HTTPS/reverse proxies, upgrades, health checks, troubleshooting and Fly.io. Translated guides are available in [Polish](docs/pl/BACKUP.md) and [Spanish](docs/es/BACKUP.md); see the [documentation index](docs/README.md).
 
 ## Configuration
 
@@ -223,6 +225,7 @@ Start from [config.example.json](config.example.json) (local) or [config.docker.
 | Field | Default | Description |
 |---|---|---|
 | `site_name` | `"Mobiki"` | Wiki name shown in the UI and used as the WebAuthn RP display name. |
+| `lang` | `"en"` | Default interface language: `en`, `pl`, or `es`. Seed content is selected separately with `mobiki seed -lang`; changing this field does not translate page content. |
 | `base_url` | `"http://localhost:8080"` | Public base URL (`http(s)://host`, no userinfo/query/fragment). Determines WebAuthn RP ID/origin, default `Secure` cookie behavior, canonical URLs, and absolute `og:image` URLs. |
 | `data_dir` | `"./data"` | Directory holding pages, revisions, drafts, authors, assets, upload jobs, and index cache. |
 | `listen_addr` | `":8080"` | HTTP listen address. |
@@ -323,11 +326,11 @@ With `asset_storage.backend: "s3"`, asset content and metadata live in the bucke
 
 ### Backup and restore
 
-- **Standard:** [docs/BACKUP.md](docs/BACKUP.md) uses [restic](https://restic.net/) for encrypted, deduplicated backups of `data_dir` and `config.json`, with retention, verification, full restore, single-page/revision restore, and a test-restore procedure. It includes [docker-compose.backup.yml](docker-compose.backup.yml) and [`scripts/backup-restic.sh`](scripts/backup-restic.sh).
-- **Optional Git backup:** [docs/GIT_BACKUP.md](docs/GIT_BACKUP.md) describes auto-commit/push of text data with [`scripts/git-backup.sh`](scripts/git-backup.sh) and [docker-compose.git-backup.yml](docker-compose.git-backup.yml). Git is optional, does not replace restic (large assets and encryption), and is never required at runtime.
-- **Object storage:** with S3 assets, protect the bucket with versioning/replication/lifecycle or provider tools; restic still backs up pages, revisions, authors, drafts, and config. See [docs/OBJECT_STORAGE.md](docs/OBJECT_STORAGE.md).
+- **Standard:** [docs/en/BACKUP.md](docs/en/BACKUP.md) uses [restic](https://restic.net/) for encrypted, deduplicated backups of `data_dir` and `config.json`, with retention, verification, full restore, single-page/revision restore, and a test-restore procedure. It includes [docker-compose.backup.yml](docker-compose.backup.yml) and [`scripts/backup-restic.sh`](scripts/backup-restic.sh).
+- **Optional Git backup:** [docs/en/GIT_BACKUP.md](docs/en/GIT_BACKUP.md) describes auto-commit/push of text data with [`scripts/git-backup.sh`](scripts/git-backup.sh) and [docker-compose.git-backup.yml](docker-compose.git-backup.yml). Git is optional, does not replace restic (large assets and encryption), and is never required at runtime.
+- **Object storage:** with S3 assets, protect the bucket with versioning/replication/lifecycle or provider tools; restic still backs up pages, revisions, authors, drafts, and config. See [docs/en/OBJECT_STORAGE.md](docs/en/OBJECT_STORAGE.md).
 - Backups include `authors/` and `config.json`: without `authors/` users cannot sign in after restore, and changing `base_url` breaks existing passkeys. Restic does not need `indexes/`; delete it after restore to force a clean rebuild. Do not back up `.env`, `secrets/`, sessions, or credentials.
-- Backup consistency: each page is crash-consistent because publishing is atomic, but a live backup is not a transactional snapshot of all pages. Stop the server (or run during a quiet window without publishing/editing) for a fully consistent backup. See [docs/BACKUP.md](docs/BACKUP.md).
+- Backup consistency: each page is crash-consistent because publishing is atomic, but a live backup is not a transactional snapshot of all pages. Stop the server (or run during a quiet window without publishing/editing) for a fully consistent backup. See [docs/en/BACKUP.md](docs/en/BACKUP.md).
 
 ### External edits and reindexing
 
@@ -337,7 +340,7 @@ Files are readable and editable outside Mobiki, but the server does not watch th
 
 ## Markdown, storage, and revisions
 
-- `page.md` is clean, standard Markdown with no block-ID comments. Headings H1–H3, paragraphs, bulleted/ordered lists, blockquotes, fenced code blocks, horizontal rules, images (`![alt](/assets/asset-<id>)`), attachments/links, and videos via an explicit directive are supported:
+- `page.md` is clean, standard Markdown with no block-ID comments. Headings H1–H3, paragraphs, bulleted/ordered lists, blockquotes, fenced code blocks, horizontal rules, images (`![alt](/assets/asset-<id>)`), attachments/links, GFM pipe tables (`| A | B |` with a `| --- | :---: |` delimiter row), and videos via an explicit directive are supported:
 
   ```markdown
   :::video
@@ -345,7 +348,9 @@ Files are readable and editable outside Mobiki, but the server does not watch th
   :::
   ```
 
-  External video blocks accept only canonical YouTube (`https://www.youtube-nocookie.com/embed/<id>`) or Vimeo (`https://player.vimeo.com/video/<id>`) embed URLs. Inline syntax supports `**bold**`, `*italic*`, `[text](url)`, and wiki links `[[page-path]]`. Links are limited to `http`, `https`, `mailto`, or local paths; assets must come from the local asset store.
+  Tables render as responsive wrappers (`.table-wrap` with horizontal scrolling on narrow screens, safe header/body alignment classes) and serialize back to canonical pipe Markdown; cells support inline formatting and escaped pipes (`\|`).
+
+External video blocks accept only canonical YouTube (`https://www.youtube-nocookie.com/embed/<id>`) or Vimeo (`https://player.vimeo.com/video/<id>`) embed URLs. Inline syntax supports `**bold**`, `*italic*`, `[text](url)`, and wiki links `[[page-path]]`. Links are limited to `http`, `https`, `mailto`, or local paths; assets must come from the local asset store.
 - `page.json` stores page metadata (`schema_version`, stable `page_id`, path, title, timestamps, `created_by`/`updated_by`, `published_revision`, tags, asset list) and block metadata: stable block ID, type, `created_by`/`created_at`, `updated_by`/`updated_at`. Block identity and authorship live in JSON rather than in the Markdown, keeping `page.md` readable and diff-friendly.
 - **Round-trip fidelity:** the Tiptap/ProseMirror document model serializes deterministically to the Markdown subset and back without data loss; both Go and JavaScript tests use the shared fixture [`internal/markdown/testdata/roundtrip.json`](internal/markdown/testdata/roundtrip.json). Quote blocks and list items are intentionally limited to a single paragraph to guarantee lossless round-trip.
 - **Legacy compatibility:** older files that contain `<!-- block:<id> -->` markers still parse; marker IDs are preserved for block identity, and new serialization writes clean Markdown. Legacy drafts without a `block_ids` sidecar are accepted and matched deterministically.
@@ -355,7 +360,7 @@ Files are readable and editable outside Mobiki, but the server does not watch th
 
 ## Security
 
-The 1.0.0 OWASP Top 10 audit, threat-by-threat results, findings and remediation evidence are in [docs/SECURITY_AUDIT.md](docs/SECURITY_AUDIT.md).
+The 1.0.0 OWASP Top 10 audit, threat-by-threat results, findings and remediation evidence are in [docs/en/SECURITY_AUDIT.md](docs/en/SECURITY_AUDIT.md); see also [Polish](docs/pl/SECURITY_AUDIT.md) and [Spanish](docs/es/SECURITY_AUDIT.md).
 
 - **Authentication:** WebAuthn/passkeys only — no passwords. Registration requires a full name and a passkey; user verification (PIN, biometric or device unlock) is required for registration and sign-in; users can add multiple passkeys from their profile. Signature counters are updated and a clone warning is rejected. There is no account recovery by public nickname; losing all passkeys loses the account.
 - **WebAuthn origin:** RP ID and origin are derived from `base_url`. `localhost` works over HTTP for local development, but production must use HTTPS and a matching `base_url`; changing `base_url` requires re-registering passkeys.
@@ -435,9 +440,9 @@ Mobiki ships built-in starter pages for new wikis. Run the seed command **while 
 go run ./cmd/mobiki seed -config config.json -lang en
 ```
 
-- `-lang pl|en|all` selects the starter language. The current default is `pl`; pass `-lang en` or `-lang all` explicitly if you want English or both.
+- `-lang en|pl|es|all` selects the starter language. The default is `en`. Seed language is independent of the interface language in `config.lang`.
 - Pages are published as the system author `author-mobiki` (**Mobiki Team**), which has no passkeys and cannot sign in.
-- Built-in pages: Polish `warunki` (*Warunki i zasady*) and `jak-korzystac` (*Jak korzystać z wiki*); English `terms` (*Terms and rules*) and `how-to-use` (*How to use the wiki*).
+- Built-in pages: Polish `warunki` and `jak-korzystac`; English `terms` and `how-to-use`; Spanish `terminos` and `como-usar`.
 - Seeding is idempotent and never overwrites existing pages or user drafts: existing pages are skipped, rerunning is safe. Use `-dry-run` to see what would be created. Flags: `-config`, `-data`, `-lang`, `-dry-run`.
 
 ## Contributions
@@ -469,10 +474,10 @@ internal/auth/       authors, WebAuthn/passkeys, sessions, CSRF, rate limiting, 
 internal/wiki/       locks, autosave, publishing, restore, diff, on-this-day, index sync
 internal/diff/       line-based revision diff
 internal/mcp/        MCP JSON-RPC server, tools, service integration
-internal/seed/       embedded starter pages (pl, en) and idempotent seeding
+internal/seed/       embedded starter pages (en, pl, es) and idempotent seeding
 web/                 HTTP handlers, middleware, html/template templates, embedded static/PWA, editor
   editor/            Tiptap/ProseMirror source, Markdown bridge, Mermaid entry, Node tests
-docs/                operational guides (backup, Git backup, object storage)
+docs/                operational guides in English, Polish and Spanish
 examples/fly.io/     Fly.io deployment example
 scripts/             backup-restic.sh, git-backup.sh
 ```

@@ -1,29 +1,29 @@
 {{define "content"}}
 <div class="editor-shell" id="editor-app">
   <div class="page-header">
-    <h1>Edit: {{if .Data.Title}}{{.Data.Title}}{{else}}{{.Data.Path}}{{end}}</h1>
+    <h1>{{t "editor.heading"}} {{if .Data.Title}}{{.Data.Title}}{{else}}{{.Data.Path}}{{end}}</h1>
     <p class="page-meta">
       <code>{{.Data.Path}}</code>
-      {{if .Data.IsNew}}· New page{{else}}· Existing page{{end}}
+      {{if .Data.IsNew}}· {{t "editor.new_page"}}{{else}}· {{t "editor.existing_page"}}{{end}}
     </p>
   </div>
 
   <div class="field">
-    <label for="page-title">Title</label>
+    <label for="page-title">{{t "editor.title_label"}}</label>
     <input id="page-title" name="title" value="{{.Data.Title}}" autocomplete="off">
   </div>
   <div class="field">
-    <label for="page-tags">Tags</label>
-    <input id="page-tags" name="tags" value="{{joinTags .Data.Tags}}" placeholder="tag-one, tag-two" autocomplete="off">
-    <p class="field-hint">Comma-separated tags.</p>
+    <label for="page-tags">{{t "editor.tags_label"}}</label>
+    <input id="page-tags" name="tags" value="{{joinTags .Data.Tags}}" placeholder="{{ta "editor.tags_placeholder"}}" autocomplete="off">
+    <p class="field-hint">{{t "editor.tags_hint"}}</p>
   </div>
 
   <div class="editor-toolbar-wrap">
-    <button type="button" id="editor-toolbar-prev" class="editor-toolbar-scroll" aria-label="Scroll toolbar left" aria-controls="editor-toolbar" hidden>
+    <button type="button" id="editor-toolbar-prev" class="editor-toolbar-scroll" aria-label="{{ta "editor.scroll_left_aria"}}" aria-controls="editor-toolbar" hidden>
       <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>
     </button>
     <div id="editor-toolbar"></div>
-    <button type="button" id="editor-toolbar-next" class="editor-toolbar-scroll" aria-label="Scroll toolbar right" aria-controls="editor-toolbar" hidden>
+    <button type="button" id="editor-toolbar-next" class="editor-toolbar-scroll" aria-label="{{ta "editor.scroll_right_aria"}}" aria-controls="editor-toolbar" hidden>
       <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>
     </button>
   </div>
@@ -31,13 +31,13 @@
   <div id="editor-content" class="editor-content"></div>
 
   <div class="editor-footer">
-    <button id="publish-button" type="button" class="button-primary">Publish</button>
-    <a class="button" href="{{.Data.PageURL}}">Cancel</a>
-    <p id="editor-status" class="status-text" role="status" aria-live="polite">Loading editor…</p>
+    <button id="publish-button" type="button" class="button-primary">{{t "editor.publish"}}</button>
+    <a class="button" href="{{.Data.PageURL}}">{{t "editor.cancel"}}</a>
+    <p id="editor-status" class="status-text" role="status" aria-live="polite">{{t "editor.loading"}}</p>
   </div>
   <div id="editor-errors" class="form-error" role="alert" hidden></div>
   <noscript>
-    <div class="banner banner-warning">JavaScript is required to use the editor. <a href="{{.Data.PageURL}}">Back to the page</a></div>
+    <div class="banner banner-warning">{{t "editor.noscript"}} <a href="{{.Data.PageURL}}">{{t "editor.back_to_page"}}</a></div>
   </noscript>
 
   <script type="application/json" id="editor-config">{{.Data.Config}}</script>

@@ -11,6 +11,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/s3 v1.119.2
 	github.com/aws/smithy-go v1.31.2
 	github.com/go-webauthn/webauthn v0.18.2
+	gopkg.in/yaml.v3 v3.0.1
 )
 
 require (

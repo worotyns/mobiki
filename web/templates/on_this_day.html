@@ -1,8 +1,8 @@
 {{define "content"}}
 <div class="page-shell on-this-day-shell">
   <header class="page-header">
-    <h1>On this day</h1>
-    <p class="page-meta">Pages edited on <time datetime="{{.Data.TodayISO}}">{{.Data.Today}}</time> in previous years.</p>
+    <h1>{{t "on_this_day.heading"}}</h1>
+    <p class="page-meta">{{t "on_this_day.meta_prefix"}} <time datetime="{{.Data.TodayISO}}">{{.Data.Today}}</time> {{t "on_this_day.meta_suffix"}}</p>
   </header>
   {{if .Data.Groups}}
   {{range .Data.Groups}}
@@ -14,12 +14,12 @@
         <a class="list-title" href="{{.PageURL}}">{{if .Title}}{{.Title}}{{else}}{{.Path}}{{end}}</a>
         <div class="list-meta">
           <span><code>{{.Path}}</code></span>
-          <span>edited <time datetime="{{isoDate .UpdatedAt}}">{{formatDate .UpdatedAt}}</time></span>
-          {{if .AuthorID}}<span>by <a href="{{authorURL .AuthorID}}">{{.AuthorName}}</a></span>{{end}}
-          <span><a href="{{.RevisionURL}}">Revision {{.Revision}}</a></span>
+          <span>{{t "on_this_day.edited"}} <time datetime="{{isoDate .UpdatedAt}}">{{formatDate .UpdatedAt}}</time></span>
+          {{if .AuthorID}}<span>{{t "on_this_day.by"}} <a href="{{authorURL .AuthorID}}">{{.AuthorName}}</a></span>{{end}}
+          <span><a href="{{.RevisionURL}}">{{t "on_this_day.revision"}} {{.Revision}}</a></span>
         </div>
         {{if .Tags}}
-        <ul class="tags" aria-label="Tags">
+        <ul class="tags" aria-label="{{ta "on_this_day.tags_aria"}}">
           {{range .Tags}}<li class="tag">{{.}}</li>{{end}}
         </ul>
         {{end}}
@@ -29,7 +29,7 @@
   </section>
   {{end}}
   {{else}}
-  <p class="empty-state">No pages were edited on this day in previous years.</p>
+  <p class="empty-state">{{t "on_this_day.no_pages"}}</p>
   {{end}}
 </div>
 {{end}}

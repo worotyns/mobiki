@@ -1,20 +1,20 @@
 {{define "content"}}
 <div class="page-shell">
   <div class="page-header">
-    <h1>Page not found</h1>
+    <h1>{{t "notfound.heading"}}</h1>
   </div>
   <div class="banner banner-info">
-    <p>The page <code>{{.Data.Path}}</code> does not exist yet.</p>
+    <p>{{t "notfound.before_path"}} <code>{{.Data.Path}}</code> {{t "notfound.after_path"}}</p>
   </div>
   <div class="action-bar">
     {{if .Author}}
-    <a class="button button-primary" href="{{.Data.EditURL}}">Create this page</a>
+    <a class="button button-primary" href="{{.Data.EditURL}}">{{t "notfound.create_page"}}</a>
     {{else}}
-    <a class="button button-primary" href="{{.Data.LoginURL}}">Create this page</a>
-    <p class="field-hint">You will be asked to sign in with a passkey first.</p>
+    <a class="button button-primary" href="{{.Data.LoginURL}}">{{t "notfound.create_page"}}</a>
+    <p class="field-hint">{{t "notfound.signin_hint"}}</p>
     {{end}}
-    <a class="button" href="/">Back to home</a>
+    <a class="button" href="/">{{t "notfound.back_home"}}</a>
   </div>
-  <p class="field-hint">GET requests never create pages automatically. A page is only created after you explicitly choose to create it.</p>
+  <p class="field-hint">{{t "notfound.get_hint"}}</p>
 </div>
 {{end}}

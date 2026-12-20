@@ -200,12 +200,12 @@ func TestRegisterFormUsesFullNameField(t *testing.T) {
 		}
 		body := rec.Body.String()
 		for _, want := range []string{
-			`for="register-display-name">Imię i nazwisko</label>`,
+			`for="register-display-name">Full name</label>`,
 			`name="display_name"`,
 			`maxlength="80"`,
 			`autocomplete="name"`,
 			`placeholder="Jan Kowalski"`,
-			"Podaj imię i nazwisko. Jeśli nazwa jest już zajęta, numer np. #2 zostanie dodany automatycznie.",
+			"Enter your full name. If the name is already taken, a number like #2 is added automatically.",
 		} {
 			if !strings.Contains(body, want) {
 				t.Errorf("GET %s body missing %q", target, want)

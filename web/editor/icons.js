@@ -92,6 +92,39 @@ export const TOOLBAR_ICONS = Object.freeze({
     '<path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57' +
       'A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/>',
   ),
+  table: svg(
+    '<rect x="3" y="4" width="18" height="16" rx="2"/>' +
+      '<path d="M3 10h18M3 15h18M9 4v16M15 4v16"/>',
+  ),
+  'table-add-row': svg(
+    '<rect x="3" y="3" width="18" height="9" rx="2"/>' +
+      '<path d="M3 8h18M12 15v6M9 18h6"/>',
+  ),
+  'table-del-row': svg(
+    '<rect x="3" y="3" width="18" height="9" rx="2"/>' +
+      '<path d="M3 8h18M9 18h6"/>',
+  ),
+  'table-add-col': svg(
+    '<rect x="3" y="4" width="10" height="16" rx="2"/>' +
+      '<path d="M8 4v16M16 8v8M12 12h8"/>',
+  ),
+  'table-del-col': svg(
+    '<rect x="3" y="4" width="10" height="16" rx="2"/>' +
+      '<path d="M8 4v16M13 12h8"/>',
+  ),
+  'table-del': svg(
+    '<rect x="3" y="4" width="18" height="16" rx="2"/>' +
+      '<path d="M3 10h18M3 15h18M9 4v16M15 4v16M9 11l6 4M15 11l-6 4"/>',
+  ),
+  'table-align-left': svg(
+    '<path d="M4 6h16M4 10h10M4 14h16M4 18h8"/>',
+  ),
+  'table-align-center': svg(
+    '<path d="M4 6h16M7 10h10M4 14h16M8 18h8"/>',
+  ),
+  'table-align-right': svg(
+    '<path d="M4 6h16M10 10h10M4 14h16M12 18h8"/>',
+  ),
 });
 
 function escapeHtml(value) {

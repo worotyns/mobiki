@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"embed"
 	"fmt"
+	"html"
 	"html/template"
 	"io/fs"
 	"net/http"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/worotyns/mobiki/internal/auth"
 	"github.com/worotyns/mobiki/internal/config"
+	"github.com/worotyns/mobiki/internal/i18n"
 	"github.com/worotyns/mobiki/internal/index"
 	"github.com/worotyns/mobiki/internal/seo"
 )
@@ -24,9 +26,11 @@ var embeddedFS embed.FS
 
 type pageData struct {
 	SiteName    string
+	Lang        string
 	Favicon     string
 	FaviconType string
 	CSRF        string
+	I18nJSON    template.JS
 	Author      *auth.Author
 	Title       string
 	Path        string
@@ -76,6 +80,9 @@ func applySEOMeta(data *pageData, meta seo.Meta) {
 
 func (s *Server) withContentSEO(data pageData, path, title string, tags []string, content string) pageData {
 	meta := seo.ContentMeta(s.seoSettings(), s.cfg.SiteName, s.cfg.BaseURL, path, title, tags, content)
+	if meta.Description == seo.Tagline {
+		meta.Description = s.translate("home.tagline")
+	}
 	applySEOMeta(&data, meta)
 	isHome := path == "" || path == "home"
 	s.applyOGMeta(&data, path, isHome)
@@ -147,6 +154,9 @@ func (s *Server) withLandingSEO(data pageData, recent []*index.PageRecord) pageD
 		tags = append(tags, rec.Tags...)
 	}
 	meta := seo.LandingMeta(s.seoSettings(), s.cfg.SiteName, s.cfg.BaseURL, titles, tags)
+	if meta.Description == seo.Tagline {
+		meta.Description = s.translate("home.tagline")
+	}
 	applySEOMeta(&data, meta)
 	s.applyOGMeta(&data, "", true)
 	return data
@@ -159,7 +169,44 @@ func (s *Server) withSystemSEO(data pageData, description string, noIndex bool) 
 }
 
 func templateFuncs() template.FuncMap {
+	bundle, err := i18n.New()
+	if err != nil {
+		bundle = nil
+	}
+	return templateFuncsFor(bundle, i18n.DefaultLang)
+}
+
+func templateFuncsFor(bundle *i18n.Bundle, lang string) template.FuncMap {
+	if bundle == nil {
+		var err error
+		bundle, err = i18n.New()
+		if err != nil {
+			bundle = nil
+		}
+	}
+	if lang == "" {
+		lang = i18n.DefaultLang
+	}
 	return template.FuncMap{
+		"t": func(key string, args ...any) template.HTML {
+			if len(args) == 0 {
+				return template.HTML(bundle.T(lang, key))
+			}
+			escaped := make([]any, len(args))
+			for i, arg := range args {
+				escaped[i] = escapeMessageArg(arg)
+			}
+			return template.HTML(bundle.T(lang, key, escaped...))
+		},
+		"ta": func(key string, args ...any) string {
+			return bundle.T(lang, key, args...)
+		},
+		"pagesCount": func(n int) string {
+			return bundle.Plural(lang, "common.pages", n)
+		},
+		"resultsCount": func(n int) string {
+			return bundle.Plural(lang, "common.results", n)
+		},
 		"formatDate": func(t time.Time) string {
 			if t.IsZero() {
 				return ""
@@ -194,6 +241,23 @@ func templateFuncs() template.FuncMap {
 	}
 }
 
+// escapeMessageArg keeps numeric values intact for %d/%v formatting while
+// HTML-escaping textual interpolation arguments. The template output itself is
+// trusted (catalog YAML), so the overall message can be rendered without
+// double-escaping punctuation such as '+' or apostrophes.
+func escapeMessageArg(arg any) any {
+	switch v := arg.(type) {
+	case int, int8, int16, int32, int64,
+		uint, uint8, uint16, uint32, uint64,
+		float32, float64:
+		return v
+	case string:
+		return html.EscapeString(v)
+	default:
+		return html.EscapeString(fmt.Sprint(v))
+	}
+}
+
 // initials is an alias for initialsFor.
 func initials(name string) string {
 	return initialsFor(name)
@@ -225,7 +289,15 @@ func initialsFor(name string) string {
 }
 
 func loadTemplates() (map[string]*template.Template, error) {
-	layout, err := template.New("base").Funcs(templateFuncs()).ParseFS(embeddedFS, "templates/layout.html", "templates/partials.html")
+	bundle, err := i18n.New()
+	if err != nil {
+		return nil, err
+	}
+	return loadTemplatesFor(bundle, i18n.DefaultLang)
+}
+
+func loadTemplatesFor(bundle *i18n.Bundle, lang string) (map[string]*template.Template, error) {
+	layout, err := template.New("base").Funcs(templateFuncsFor(bundle, lang)).ParseFS(embeddedFS, "templates/layout.html", "templates/partials.html")
 	if err != nil {
 		return nil, fmt.Errorf("parse layout template: %w", err)
 	}
@@ -255,6 +327,12 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, status int, name
 	if data.SiteName == "" {
 		data.SiteName = s.cfg.SiteName
 	}
+	if data.Lang == "" {
+		data.Lang = s.lang
+	}
+	if len(data.I18nJSON) == 0 {
+		data.I18nJSON = s.i18nJSON
+	}
 	if data.Year == 0 {
 		data.Year = s.now().Year()
 	}
@@ -277,7 +355,7 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, status int, name
 		}
 	}
 	if data.MetaDescription == "" {
-		data.MetaDescription = seo.Tagline
+		data.MetaDescription = s.translate("home.tagline")
 	}
 	tmpl := s.templates[name]
 	if tmpl == nil {
@@ -307,7 +385,7 @@ type errorView struct {
 }
 
 func (s *Server) renderError(w http.ResponseWriter, r *http.Request, status int, heading, message string) {
-	s.renderErrorWithLink(w, r, status, heading, message, "/", "Back to home")
+	s.renderErrorWithLink(w, r, status, heading, message, "/", s.translate("errors.back_to_home"))
 }
 
 func (s *Server) renderErrorWithLink(w http.ResponseWriter, r *http.Request, status int, heading, message, backURL, linkLabel string) {
@@ -327,9 +405,9 @@ func (s *Server) renderErrorWithLink(w http.ResponseWriter, r *http.Request, sta
 func (s *Server) renderCorruptPage(w http.ResponseWriter, r *http.Request, err error) {
 	s.logger.Error("web: corrupt page data", "path", r.URL.Path, "error", err)
 	s.renderErrorWithLink(w, r, http.StatusInternalServerError,
-		"Page data error",
-		"This page's data could not be loaded.",
-		"/", "Back to home")
+		s.translate("errors.page_data_heading"),
+		s.translate("errors.page_data_message"),
+		"/", s.translate("errors.back_to_home"))
 }
 
 func readEmbedded(name string) ([]byte, error) {

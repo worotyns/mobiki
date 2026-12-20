@@ -176,6 +176,36 @@ func TestEmbeddedPagesContentAndMarkdown(t *testing.T) {
 				links: []string{"/terms", "/index", "/recent", "/random", "/on-this-day"},
 			},
 		},
+		LangES: {
+			"terminos": {
+				title:       "Términos y normas",
+				wikiTargets: []string{"como-usar"},
+				required: []string{
+					"públicas", "passkey", "páginas privadas", "«propietario»", "autoría",
+					"revisión inmutable", "borrador", "publica", "diff", "perfil",
+					"nombre completo", "#2", "30 días",
+					"nuevo nombre (nombre anterior)", "author_id", "passkeys",
+					"copias de seguridad", "vandalices", "spam", "mit",
+					"github.com/worotyns/mobiki",
+				},
+				links: []string{"/como-usar"},
+			},
+			"como-usar": {
+				title:       "Cómo usar la wiki",
+				wikiTargets: []string{"terminos"},
+				required: []string{
+					"base de conocimiento compartida", "respeta", "buscar", "migas de pan",
+					"enlazan", "perfil de autor", "h1–h3", "negrita", "cursiva",
+					"bloques de código", "líneas horizontales", "imágenes", "vídeos",
+					"guardado automático", "bloqueo de edición", "publicación deliberada",
+					"historial y diff", "restaurar", "passkeys", "mcp", "pwa", "git",
+					"restic", "markdown", "1.0.0",
+					"[índice](/index)", "[cambios recientes](/recent)",
+					"[página aleatoria](/random)", "[un día como hoy](/on-this-day)",
+				},
+				links: []string{"/terminos", "/index", "/recent", "/random", "/on-this-day"},
+			},
+		},
 	}
 
 	for lang, wantPages := range expected {
@@ -193,6 +223,9 @@ func TestEmbeddedPagesContentAndMarkdown(t *testing.T) {
 			}
 			if page.Title != want.title {
 				t.Errorf("%s/%s title = %q, want %q", lang, page.Path, page.Title, want.title)
+			}
+			if len(page.Tags) != 1 || page.Tags[0] != "meta" {
+				t.Errorf("%s/%s tags = %v, want [meta]", lang, page.Path, page.Tags)
 			}
 			if _, err := fsutil.NormalizePagePath(page.Path); err != nil {
 				t.Errorf("%s/%s invalid path: %v", lang, page.Path, err)
@@ -270,7 +303,7 @@ func TestEmbeddedPagesContentAndMarkdown(t *testing.T) {
 			requiredBlocks := []string{
 				model.BlockHeading, model.BlockParagraph, model.BlockBulletList,
 			}
-			if strings.Contains(page.Path, "jak-korzystac") || strings.Contains(page.Path, "how-to-use") {
+			if strings.Contains(page.Path, "jak-korzystac") || strings.Contains(page.Path, "how-to-use") || strings.Contains(page.Path, "como-usar") {
 				requiredBlocks = append(requiredBlocks,
 					model.BlockCodeBlock, model.BlockHorizontalRule)
 			} else {
@@ -312,13 +345,43 @@ func TestPagesAndExpandLanguagesValidation(t *testing.T) {
 	if _, err := ExpandLanguages("de"); err == nil {
 		t.Fatal("ExpandLanguages(de) returned nil error")
 	}
+	if DefaultLanguage() != LangEN {
+		t.Fatalf("DefaultLanguage() = %q, want %q", DefaultLanguage(), LangEN)
+	}
+	if got := SupportedLanguages(); len(got) != 3 || got[0] != LangEN || got[1] != LangPL || got[2] != LangES {
+		t.Fatalf("SupportedLanguages() = %v", got)
+	}
 	got, err := ExpandLanguages("all")
-	if err != nil || len(got) != 2 || got[0] != LangPL || got[1] != LangEN {
+	if err != nil || len(got) != 3 || got[0] != LangEN || got[1] != LangPL || got[2] != LangES {
 		t.Fatalf("ExpandLanguages(all) = %v, %v", got, err)
 	}
 	got, err = ExpandLanguages("EN")
 	if err != nil || len(got) != 1 || got[0] != LangEN {
 		t.Fatalf("ExpandLanguages(EN) = %v, %v", got, err)
+	}
+	got, err = ExpandLanguages("es")
+	if err != nil || len(got) != 1 || got[0] != LangES {
+		t.Fatalf("ExpandLanguages(es) = %v, %v", got, err)
+	}
+	if got, err = ExpandLanguages(""); err == nil || got != nil {
+		t.Fatalf("ExpandLanguages(empty) = %v, %v; want error", got, err)
+	}
+
+	seen := make(map[string]string)
+	for _, lang := range SupportedLanguages() {
+		pages, err := Pages(lang)
+		if err != nil {
+			t.Fatalf("Pages(%q): %v", lang, err)
+		}
+		if len(pages) != 2 {
+			t.Errorf("Pages(%q) count = %d, want 2", lang, len(pages))
+		}
+		for _, page := range pages {
+			if prior, ok := seen[page.Path]; ok {
+				t.Errorf("path %q collides between %s and %s", page.Path, prior, lang)
+			}
+			seen[page.Path] = lang
+		}
 	}
 }
 
@@ -693,6 +756,69 @@ func TestApplyEnglishCreatesTermsAndHowToUse(t *testing.T) {
 		t.Errorf("backlinks(terms) = %+v", bl)
 	}
 	assertNoDrafts(t, env.dir)
+}
+
+func TestApplySpanishCreatesPagesIdempotently(t *testing.T) {
+	env := newTestEnv(t)
+	report, err := Apply(context.Background(), env.svc, Options{DataDir: env.dir, Lang: LangES})
+	if err != nil {
+		t.Fatalf("Apply(es): %v", err)
+	}
+	want := map[string]string{
+		"terminos":  "Términos y normas",
+		"como-usar": "Cómo usar la wiki",
+	}
+	if report.Created() != len(want) || report.Skipped() != 0 {
+		t.Fatalf("first report = %+v", report)
+	}
+	for path, title := range want {
+		view, err := env.svc.GetPage(path)
+		if err != nil {
+			t.Fatalf("GetPage(%q): %v", path, err)
+		}
+		if view.Snapshot.Meta.Title != title || view.Snapshot.Revision != 1 ||
+			view.Snapshot.Meta.CreatedBy != SystemAuthorID || len(view.Snapshot.Meta.Tags) != 1 ||
+			view.Snapshot.Meta.Tags[0] != "meta" {
+			t.Errorf("%s meta = %+v", path, view.Snapshot.Meta)
+		}
+	}
+	if exists, _ := env.svc.PageExists("terms"); exists {
+		t.Error("English page was created by Spanish seed")
+	}
+	if exists, _ := env.svc.PageExists("warunki"); exists {
+		t.Error("Polish page was created by Spanish seed")
+	}
+	if bl := env.svc.Backlinks("como-usar"); len(bl) != 1 || bl[0].Path != "terminos" {
+		t.Errorf("backlinks(como-usar) = %+v", bl)
+	}
+	if bl := env.svc.Backlinks("terminos"); len(bl) != 1 || bl[0].Path != "como-usar" {
+		t.Errorf("backlinks(terminos) = %+v", bl)
+	}
+
+	before := snapshotFiles(t, env.dir,
+		"pages/terminos/current.json",
+		"pages/terminos/revisions/000001/page.md",
+		"pages/como-usar/current.json",
+		"pages/como-usar/revisions/000001/page.md",
+	)
+	report, err = Apply(context.Background(), env.svc, Options{DataDir: env.dir, Lang: LangES})
+	if err != nil {
+		t.Fatalf("second Apply(es): %v", err)
+	}
+	if report.Created() != 0 || report.Skipped() != 2 {
+		t.Fatalf("second report = %+v", report)
+	}
+	after := snapshotFiles(t, env.dir,
+		"pages/terminos/current.json",
+		"pages/terminos/revisions/000001/page.md",
+		"pages/como-usar/current.json",
+		"pages/como-usar/revisions/000001/page.md",
+	)
+	for path := range before {
+		if string(before[path]) != string(after[path]) {
+			t.Errorf("%s changed on second Spanish run", path)
+		}
+	}
 }
 
 func TestApplyInvalidLanguageAndCanceledContext(t *testing.T) {

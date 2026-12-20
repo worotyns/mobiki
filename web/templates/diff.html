@@ -1,44 +1,44 @@
 {{define "content"}}
 <div class="page-shell">
   <div class="page-header">
-    <h1>Changes: {{if .Data.To.Title}}{{.Data.To.Title}}{{else}}{{.Data.Path}}{{end}}</h1>
+    <h1>{{t "diff.heading"}} {{if .Data.To.Title}}{{.Data.To.Title}}{{else}}{{.Data.Path}}{{end}}</h1>
     <p class="page-meta"><code>{{.Data.Path}}</code></p>
   </div>
 
   <div class="action-bar">
-    <a class="button" href="{{.Data.HistoryURL}}">Back to history</a>
-    <a class="button" href="{{.Data.PageURL}}">View current page</a>
+    <a class="button" href="{{.Data.HistoryURL}}">{{t "diff.back_to_history"}}</a>
+    <a class="button" href="{{.Data.PageURL}}">{{t "diff.view_current_page"}}</a>
   </div>
 
   <div class="diff-meta">
     <section class="card" aria-labelledby="diff-from-heading">
-      <h2 id="diff-from-heading">From revision {{.Data.From.Number}}</h2>
+      <h2 id="diff-from-heading">{{t "diff.from_revision" .Data.From.Number}}</h2>
       <p class="page-meta">
-        <span>Updated <time datetime="{{isoDate .Data.From.UpdatedAt}}">{{formatDate .Data.From.UpdatedAt}}</time></span>
-        <span>by <a href="{{authorURL .Data.From.AuthorID}}">{{.Data.From.Author}}</a></span>
+        <span>{{t "diff.updated"}} <time datetime="{{isoDate .Data.From.UpdatedAt}}">{{formatDate .Data.From.UpdatedAt}}</time></span>
+        <span>{{t "diff.by"}} <a href="{{authorURL .Data.From.AuthorID}}">{{.Data.From.Author}}</a></span>
       </p>
-      <p class="page-meta">Title: {{if .Data.From.Title}}{{.Data.From.Title}}{{else}}(untitled){{end}}</p>
-      <p><a href="{{.Data.FromURL}}">View revision {{.Data.From.Number}}</a></p>
+      <p class="page-meta">{{t "diff.title_label"}} {{if .Data.From.Title}}{{.Data.From.Title}}{{else}}{{t "diff.untitled"}}{{end}}</p>
+      <p><a href="{{.Data.FromURL}}">{{t "diff.view_revision" .Data.From.Number}}</a></p>
     </section>
     <section class="card" aria-labelledby="diff-to-heading">
-      <h2 id="diff-to-heading">To revision {{.Data.To.Number}}</h2>
+      <h2 id="diff-to-heading">{{t "diff.to_revision" .Data.To.Number}}</h2>
       <p class="page-meta">
-        <span>Updated <time datetime="{{isoDate .Data.To.UpdatedAt}}">{{formatDate .Data.To.UpdatedAt}}</time></span>
-        <span>by <a href="{{authorURL .Data.To.AuthorID}}">{{.Data.To.Author}}</a></span>
+        <span>{{t "diff.updated"}} <time datetime="{{isoDate .Data.To.UpdatedAt}}">{{formatDate .Data.To.UpdatedAt}}</time></span>
+        <span>{{t "diff.by"}} <a href="{{authorURL .Data.To.AuthorID}}">{{.Data.To.Author}}</a></span>
       </p>
-      <p class="page-meta">Title: {{if .Data.To.Title}}{{.Data.To.Title}}{{else}}(untitled){{end}}</p>
-      <p><a href="{{.Data.ToURL}}">View revision {{.Data.To.Number}}</a></p>
+      <p class="page-meta">{{t "diff.title_label"}} {{if .Data.To.Title}}{{.Data.To.Title}}{{else}}{{t "diff.untitled"}}{{end}}</p>
+      <p><a href="{{.Data.ToURL}}">{{t "diff.view_revision" .Data.To.Number}}</a></p>
     </section>
   </div>
 
   {{if .Data.Diff.Changed}}
   <p class="diff-summary">
-    <span class="diff-count diff-count-add">+{{.Data.Diff.Added}} added</span>
-    <span class="diff-count diff-count-del">-{{.Data.Diff.Removed}} removed</span>
+    <span class="diff-count diff-count-add">+{{.Data.Diff.Added}} {{t "diff.added"}}</span>
+    <span class="diff-count diff-count-del">-{{.Data.Diff.Removed}} {{t "diff.removed"}}</span>
   </p>
-  <div class="diff-wrap" tabindex="0" role="region" aria-label="Unified diff">
+  <div class="diff-wrap" tabindex="0" role="region" aria-label="{{ta "diff.unified_aria"}}">
     <table class="diff-table">
-      <caption class="visually-hidden">Line-by-line differences from revision {{.Data.From.Number}} to revision {{.Data.To.Number}}</caption>
+      <caption class="visually-hidden">{{t "diff.caption" .Data.From.Number .Data.To.Number}}</caption>
       {{range .Data.Diff.Hunks}}
       <tbody>
         <tr class="diff-hunk-header">
@@ -58,7 +58,7 @@
   </div>
   {{else}}
   <div class="banner banner-info" role="status">
-    <p>No changes between revision {{.Data.From.Number}} and revision {{.Data.To.Number}}.</p>
+    <p>{{t "diff.no_changes" .Data.From.Number .Data.To.Number}}</p>
   </div>
   {{end}}
 </div>

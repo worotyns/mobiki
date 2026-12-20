@@ -21,7 +21,7 @@ body:
     attributes:
       label: Page or topic
       description: Existing page path or URL, or the topic a new page should cover.
-      placeholder: docs/OBJECT_STORAGE.md or /getting-started
+      placeholder: docs/en/OBJECT_STORAGE.md or /getting-started
     validations:
       required: true
   - type: textarea

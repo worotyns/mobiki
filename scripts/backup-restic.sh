@@ -2,7 +2,7 @@
 # Mobiki restic backup helper.
 #
 # Configuration is done exclusively through environment variables (never through
-# command-line passwords). See docs/BACKUP.md for the full standard.
+# command-line passwords). See docs/en/BACKUP.md for the full standard.
 #
 # Required:
 #   RESTIC_REPOSITORY            restic repository (local path or s3:/b2:/sftp: URL)

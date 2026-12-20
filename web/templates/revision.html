@@ -1,26 +1,26 @@
 {{define "content"}}
 <article class="page-shell">
   <div class="banner banner-info" role="status">
-    Revision {{.Data.Revision}}{{if .Data.IsCurrent}} (current){{else}} of {{.Data.CurrentRevision}}{{end}}
-    · <a href="{{pageURL .Data.Path}}">View current</a>
-    · <a href="{{pageURL .Data.Path}}/history">History</a>
+    {{t "revision.banner" .Data.Revision}}{{if .Data.IsCurrent}} {{t "revision.current_suffix"}}{{else}} {{t "revision.of"}} {{.Data.CurrentRevision}}{{end}}
+    · <a href="{{pageURL .Data.Path}}">{{t "revision.view_current"}}</a>
+    · <a href="{{pageURL .Data.Path}}/history">{{t "revision.history"}}</a>
   </div>
   <header class="page-header">
     <h1>{{if .Data.Title}}{{.Data.Title}}{{else}}{{.Data.Path}}{{end}}</h1>
     <p class="page-meta">
-      <span>Revision {{.Data.Revision}}</span>
-      <span>Updated <time datetime="{{isoDate .Data.UpdatedAt}}">{{formatDate .Data.UpdatedAt}}</time></span>
-      <span>by <a href="{{authorURL .Data.AuthorID}}">{{.Data.Author}}</a></span>
+      <span>{{t "revision.revision_label"}} {{.Data.Revision}}</span>
+      <span>{{t "revision.updated"}} <time datetime="{{isoDate .Data.UpdatedAt}}">{{formatDate .Data.UpdatedAt}}</time></span>
+      <span>{{t "revision.by"}} <a href="{{authorURL .Data.AuthorID}}">{{.Data.Author}}</a></span>
     </p>
   </header>
   <div class="action-bar">
     {{if .Data.PreviousRevision}}
-    <a class="button" href="{{pageURL .Data.Path}}/diff/{{.Data.PreviousRevision}}/{{.Data.Revision}}">Changes vs previous</a>
+    <a class="button" href="{{pageURL .Data.Path}}/diff/{{.Data.PreviousRevision}}/{{.Data.Revision}}">{{t "revision.changes_vs_previous"}}</a>
     {{end}}
     {{if not .Data.IsCurrent}}
-    <a class="button" href="{{pageURL .Data.Path}}/diff/{{.Data.Revision}}/{{.Data.CurrentRevision}}">Changes vs current</a>
+    <a class="button" href="{{pageURL .Data.Path}}/diff/{{.Data.Revision}}/{{.Data.CurrentRevision}}">{{t "revision.changes_vs_current"}}</a>
     {{end}}
-    <a class="button" href="{{pageURL .Data.Path}}/history">History</a>
+    <a class="button" href="{{pageURL .Data.Path}}/history">{{t "revision.history_btn"}}</a>
   </div>
   <div class="prose">
     {{.Data.HTML}}

@@ -3,39 +3,39 @@
   <div class="page-header">
     <h1>{{.Data.DisplayName}}</h1>
     <p class="page-meta">
-      <span>Author ID: <code>{{.Data.Profile.AuthorID}}</code></span>
-      <span>Joined <time datetime="{{isoDate .Data.Profile.CreatedAt}}">{{formatDate .Data.Profile.CreatedAt}}</time></span>
+      <span>{{t "author.author_id"}} <code>{{.Data.Profile.AuthorID}}</code></span>
+      <span>{{t "author.joined"}} <time datetime="{{isoDate .Data.Profile.CreatedAt}}">{{formatDate .Data.Profile.CreatedAt}}</time></span>
     </p>
   </div>
 
   {{if .Data.IsSelf}}
   <section class="card" aria-labelledby="account-heading">
-    <h2 id="account-heading">Account</h2>
-    <p>This is your profile. Add another passkey so you can still sign in if one device is lost.</p>
+    <h2 id="account-heading">{{t "author.account_heading"}}</h2>
+    <p>{{t "author.account_desc"}}</p>
     <div class="action-bar">
-      <button type="button" class="button-primary" id="passkey-add-button" data-auth-action="add-passkey">Add passkey</button>
-      <a class="button" href="/logout">Sign out</a>
+      <button type="button" class="button-primary" id="passkey-add-button" data-auth-action="add-passkey">{{t "author.add_passkey"}}</button>
+      <a class="button" href="/logout">{{t "author.sign_out"}}</a>
     </div>
     <p id="passkey-add-status" class="status-text" role="status" aria-live="polite"></p>
 
     <div class="display-name-form" aria-labelledby="display-name-heading">
-      <h3 id="display-name-heading">Change display name</h3>
+      <h3 id="display-name-heading">{{t "author.change_display_name"}}</h3>
       {{if .Data.NameChanged}}
-      <div class="banner banner-success" role="status">Display name changed. Your previous name remains visible in parentheses for 30 days.</div>
+      <div class="banner banner-success" role="status">{{t "author.name_changed_banner"}}</div>
       {{end}}
       {{if .Data.ChangeError}}
       <p class="form-error" role="alert">{{.Data.ChangeError}}</p>
       {{end}}
-      <p class="display-name-current">Current display name: <strong>{{.Data.DisplayName}}</strong></p>
-      <p class="field-hint">Your previous name is shown in parentheses for 30 days after a change, then it is no longer displayed publicly. Your author ID, passkeys and contributions stay the same.</p>
+      <p class="display-name-current">{{t "author.current_display_name"}} <strong>{{.Data.DisplayName}}</strong></p>
+      <p class="field-hint">{{t "author.display_name_hint"}}</p>
       <form method="post" action="/author/{{.Data.Profile.AuthorID}}/display-name">
         <input type="hidden" name="csrf_token" value="{{.CSRF}}">
         <div class="field">
-          <label for="display-name-new">Imię i nazwisko</label>
-          <input id="display-name-new" name="display_name" type="text" maxlength="80" autocomplete="name" placeholder="Nowe imię i nazwisko" value="{{.Data.ChangeInput}}" aria-describedby="display-name-hint" required>
-          <p id="display-name-hint" class="field-hint">Podaj imię i nazwisko (co najmniej dwa wyrazy, bez cyfr i #). Jeśli nazwa jest zajęta, numer np. #2 zostanie dodany automatycznie.</p>
+          <label for="display-name-new">{{t "author.display_name_label"}}</label>
+          <input id="display-name-new" name="display_name" type="text" maxlength="80" autocomplete="name" placeholder="{{ta "author.display_name_placeholder"}}" value="{{.Data.ChangeInput}}" aria-describedby="display-name-hint" required>
+          <p id="display-name-hint" class="field-hint">{{t "author.display_name_field_hint"}}</p>
         </div>
-        <button type="submit" class="button-primary">Change display name</button>
+        <button type="submit" class="button-primary">{{t "author.change_display_name_submit"}}</button>
       </form>
     </div>
   </section>
@@ -43,127 +43,127 @@
 
   {{if .Data.IsSelf}}
   <section class="card mcp-section" id="mcp" aria-labelledby="mcp-heading">
-    <h2 id="mcp-heading">MCP access</h2>
-    <p>Connect an MCP client (for example an AI assistant) to this wiki with a personal bearer token. Tokens act like passwords: keep them secret, never commit them, and revoke any token you no longer use. Each token is shown only once; only its hash is stored on the server. Connected clients receive Mobiki's writing guidance: value over volume, concise high-signal pages, and respect for the existing author's voice and style.</p>
+    <h2 id="mcp-heading">{{t "author.mcp_heading"}}</h2>
+    <p>{{t "author.mcp_desc"}}</p>
     {{if .Data.MCPRevoked}}
-    <div class="banner banner-success" role="status">MCP token revoked.</div>
+    <div class="banner banner-success" role="status">{{t "author.mcp_revoked"}}</div>
     {{end}}
 
     <div id="mcp-token-result" class="mcp-result" {{if not .Data.MCPOneTime}}hidden{{end}}>
-      <h3>Your new MCP token</h3>
-      <p class="field-hint">Copy this token now. It will not be shown again after you leave this page.</p>
+      <h3>{{t "author.mcp_new_token_heading"}}</h3>
+      <p class="field-hint">{{t "author.mcp_copy_now_hint"}}</p>
       <div class="mcp-secret-block">
-        <span class="mcp-label">Token</span>
+        <span class="mcp-label">{{t "author.mcp_token_label"}}</span>
         <code id="mcp-token-value" class="mcp-secret">{{if .Data.MCPOneTime}}{{.Data.MCPOneTime.Token}}{{end}}</code>
-        <button type="button" class="button" data-mcp-copy="token">Copy token</button>
+        <button type="button" class="button" data-mcp-copy="token">{{t "author.mcp_copy_token"}}</button>
       </div>
-      <h4>MCP server configuration</h4>
-      <p class="field-hint">Example client configuration for this token and the selected scopes. The URL uses this instance's configured base URL.</p>
+      <h4>{{t "author.mcp_config_heading"}}</h4>
+      <p class="field-hint">{{t "author.mcp_config_hint"}}</p>
       <pre class="config-snippet"><code id="mcp-config-value">{{if .Data.MCPOneTime}}{{.Data.MCPOneTime.Config}}{{end}}</code></pre>
-      <button type="button" class="button" data-mcp-copy="config">Copy config</button>
-      <p id="mcp-result-scopes" class="field-hint">{{if .Data.MCPOneTime}}Scopes: {{joinTags .Data.MCPOneTime.Scopes}}{{end}}</p>
+      <button type="button" class="button" data-mcp-copy="config">{{t "author.mcp_copy_config"}}</button>
+      <p id="mcp-result-scopes" class="field-hint">{{if .Data.MCPOneTime}}{{t "author.mcp_scopes_prefix"}} {{joinTags .Data.MCPOneTime.Scopes}}{{end}}</p>
     </div>
 
     <form class="mcp-token-form" method="post" action="/author/{{.Data.Profile.AuthorID}}/mcp-tokens" data-mcp-token-form novalidate>
       <input type="hidden" name="csrf_token" value="{{.CSRF}}">
       <div class="field">
-        <label for="mcp-token-name">Token label (optional)</label>
-        <input id="mcp-token-name" name="name" type="text" maxlength="60" placeholder="e.g. Claude Desktop" value="{{.Data.MCPName}}" autocomplete="off">
+        <label for="mcp-token-name">{{t "author.mcp_name_label"}}</label>
+        <input id="mcp-token-name" name="name" type="text" maxlength="60" placeholder="{{ta "author.mcp_name_placeholder"}}" value="{{.Data.MCPName}}" autocomplete="off">
       </div>
       <fieldset class="mcp-scopes">
-        <legend>Scopes</legend>
+        <legend>{{t "author.mcp_scopes_legend"}}</legend>
         <label class="mcp-scope-option">
           <input type="checkbox" name="scopes" value="search" {{if .Data.MCPSearchChecked}}checked{{end}}>
-          <span><strong>Search</strong> — read tools: get_page, search_page, index</span>
+          <span><strong>{{t "author.mcp_scope_search"}}</strong> {{t "author.mcp_scope_search_desc"}}</span>
         </label>
         <label class="mcp-scope-option">
           <input type="checkbox" name="scopes" value="edit" {{if .Data.MCPEditChecked}}checked{{end}}>
-          <span><strong>Edit</strong> — write tools: create_page, edit_page</span>
+          <span><strong>{{t "author.mcp_scope_edit"}}</strong> {{t "author.mcp_scope_edit_desc"}}</span>
         </label>
-        <p class="field-hint">Select at least one scope. You can revoke a token at any time.</p>
+        <p class="field-hint">{{t "author.mcp_scopes_hint"}}</p>
       </fieldset>
       {{if .Data.MCPError}}
       <p class="form-error" role="alert">{{.Data.MCPError}}</p>
       {{end}}
-      <button type="submit" class="button-primary">Generate MCP token</button>
+      <button type="submit" class="button-primary">{{t "author.mcp_generate"}}</button>
     </form>
     <p class="status-text" data-mcp-status role="status" aria-live="polite"></p>
 
-    <h3>Active tokens</h3>
+    <h3>{{t "author.mcp_active_heading"}}</h3>
     {{if .Data.MCPTokens}}
     <ul class="mcp-token-list" data-mcp-token-list>
       {{range .Data.MCPTokens}}
       <li class="mcp-token-item" data-mcp-token-id="{{.ID}}">
         <div class="mcp-token-main">
-          <strong class="mcp-token-name">{{if .Name}}{{.Name}}{{else}}Unnamed token{{end}}</strong>
+          <strong class="mcp-token-name">{{if .Name}}{{.Name}}{{else}}{{t "author.mcp_unnamed_token"}}{{end}}</strong>
           <code class="token-prefix">{{.Prefix}}…</code>
         </div>
         <div class="mcp-token-meta">
           <span class="scope-list">{{range .Scopes}}<span class="scope-badge">{{.}}</span>{{end}}</span>
-          <span>Created <time datetime="{{isoDate .CreatedAt}}">{{formatDate .CreatedAt}}</time></span>
-          <span>Last used {{if .HasLastUsed}}<time datetime="{{isoDate .LastUsedAt}}">{{formatDate .LastUsedAt}}</time>{{else}}never{{end}}</span>
+          <span>{{t "author.mcp_created"}} <time datetime="{{isoDate .CreatedAt}}">{{formatDate .CreatedAt}}</time></span>
+          <span>{{t "author.mcp_last_used"}} {{if .HasLastUsed}}<time datetime="{{isoDate .LastUsedAt}}">{{formatDate .LastUsedAt}}</time>{{else}}{{t "author.mcp_never"}}{{end}}</span>
         </div>
         <form method="post" action="/author/{{$.Data.Profile.AuthorID}}/mcp-tokens/{{.ID}}/revoke" class="mcp-revoke-form" data-mcp-revoke="{{.ID}}">
           <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
-          <button type="submit" class="button button-danger" data-mcp-revoke-button>Revoke</button>
+          <button type="submit" class="button button-danger" data-mcp-revoke-button>{{t "author.mcp_revoke"}}</button>
         </form>
       </li>
       {{end}}
     </ul>
     {{else}}
-    <p class="empty-state" data-mcp-empty>No MCP tokens yet. Generate a token above to connect an MCP client to /mcp.</p>
+    <p class="empty-state" data-mcp-empty>{{t "author.mcp_empty"}}</p>
     {{end}}
   </section>
   {{end}}
 
   <section aria-labelledby="stats-heading">
-    <h2 id="stats-heading">Published contribution</h2>
+    <h2 id="stats-heading">{{t "author.stats_heading"}}</h2>
     <div class="stats-grid">
       <div class="stat">
         <span class="stat-value">{{.Data.Stats.CreatedBlocks}}</span>
-        <span class="stat-label">Created blocks</span>
+        <span class="stat-label">{{t "author.stats_created_blocks"}}</span>
       </div>
       <div class="stat">
         <span class="stat-value">{{.Data.Stats.UniqueEditedBlocks}}</span>
-        <span class="stat-label">Unique edited blocks</span>
+        <span class="stat-label">{{t "author.stats_unique_edited_blocks"}}</span>
       </div>
       <div class="stat">
         <span class="stat-value">{{.Data.Stats.PublishedChanges}}</span>
-        <span class="stat-label">Published changes</span>
+        <span class="stat-label">{{t "author.stats_published_changes"}}</span>
       </div>
       <div class="stat">
         <span class="stat-value">{{.Data.Stats.CurrentBlocks}}</span>
-        <span class="stat-label">Current blocks</span>
+        <span class="stat-label">{{t "author.stats_current_blocks"}}</span>
       </div>
     </div>
-    <p class="field-hint">Only published revisions count; drafts and autosaves are not included.</p>
+    <p class="field-hint">{{t "author.stats_hint"}}</p>
   </section>
 
   <section aria-labelledby="author-pages-heading">
-    <h2 id="author-pages-heading">Recently changed pages</h2>
+    <h2 id="author-pages-heading">{{t "author.pages_heading"}}</h2>
     {{if .Data.Pages}}
     <ul class="list-reset page-list">
       {{range .Data.Pages}}
       <li>
         <a class="list-title" href="{{pageURL .Path}}">{{if .Title}}{{.Title}}{{else}}{{.Path}}{{end}}</a>
         <div class="list-meta">
-          <code>{{.Path}}</code> · updated <time datetime="{{isoDate .UpdatedAt}}">{{formatDate .UpdatedAt}}</time>
+          <code>{{.Path}}</code> · {{t "common.updated"}} <time datetime="{{isoDate .UpdatedAt}}">{{formatDate .UpdatedAt}}</time>
         </div>
         {{if .Excerpt}}<p class="excerpt">{{.Excerpt}}</p>{{end}}
       </li>
       {{end}}
     </ul>
     {{else}}
-    <p>No published pages by this author yet.</p>
+    <p>{{t "author.no_pages"}}</p>
     {{end}}
   </section>
 
   {{if .Data.IsSelf}}
   <section class="card" aria-labelledby="maintenance-heading">
-    <h2 id="maintenance-heading">Maintenance</h2>
-    <p class="field-hint">If files were edited outside Mobiki, rebuild the in-memory indexes from disk.</p>
+    <h2 id="maintenance-heading">{{t "author.maintenance_heading"}}</h2>
+    <p class="field-hint">{{t "author.maintenance_hint"}}</p>
     <div class="action-bar">
-      <button type="button" class="button" data-reindex-button>Rebuild indexes</button>
+      <button type="button" class="button" data-reindex-button>{{t "author.rebuild_indexes"}}</button>
     </div>
     <p class="status-text" data-reindex-status role="status" aria-live="polite"></p>
   </section>

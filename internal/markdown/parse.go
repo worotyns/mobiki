@@ -147,6 +147,12 @@ func parseBlock(lines []string, i int) (model.Block, int, error) {
 		return model.Block{Type: model.BlockVideo, Src: src}, i, nil
 	}
 
+	if block, next, ok, err := parseTableAt(lines, i); err != nil {
+		return model.Block{}, i, err
+	} else if ok {
+		return block, next, nil
+	}
+
 	if line == "---" {
 		return model.Block{Type: model.BlockHorizontalRule}, i + 1, nil
 	}
@@ -223,6 +229,9 @@ func parseBlock(lines []string, i int) (model.Block, int, error) {
 	i++
 	for i < len(lines) {
 		if strings.TrimSpace(lines[i]) == "" || blockMarkerRe.MatchString(lines[i]) || looksLikeBlockStart(lines[i]) {
+			break
+		}
+		if i+1 < len(lines) && looksLikeTableHeader(lines[i], lines[i+1]) {
 			break
 		}
 		parts = append(parts, lines[i])

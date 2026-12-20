@@ -1,6 +1,6 @@
 {{define "base"}}
 <!doctype html>
-<html lang="en">
+<html lang="{{.Lang}}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -27,12 +27,13 @@
   <link rel="icon" href="{{.Favicon}}"{{if .FaviconType}} type="{{.FaviconType}}"{{end}}>
   <link rel="apple-touch-icon" href="{{.Favicon}}">
   <link rel="stylesheet" href="/static/css/app.css">
+  <script type="application/json" id="i18n">{{.I18nJSON}}</script>
   <script defer src="/static/js/app.js"></script>
   <script defer src="/static/vendor/alpine.csp.min.js"></script>
   {{template "scripts" .}}
 </head>
 <body id="top">
-  <a class="skip-link" href="#main">Skip to content</a>
+  <a class="skip-link" href="#main">{{t "layout.skip_link"}}</a>
   <header class="site-header">
     <div class="header-inner">
       <a class="brand" href="/">
@@ -40,16 +41,16 @@
         <span class="brand-name">{{.SiteName}}</span>
       </a>
       <form class="search-form-header" action="/search" method="get" role="search">
-        <label class="visually-hidden" for="header-search">Search</label>
-        <input id="header-search" type="search" name="q" placeholder="Search…" autocomplete="off">
-        <button type="submit" aria-label="Search">Search</button>
+        <label class="visually-hidden" for="header-search">{{t "layout.search_label"}}</label>
+        <input id="header-search" type="search" name="q" placeholder="{{ta "layout.search_placeholder"}}" autocomplete="off">
+        <button type="submit" aria-label="{{ta "layout.search_submit"}}">{{t "layout.search_submit"}}</button>
       </form>
       {{if .Author}}
-      <a class="avatar" href="/author/{{.Author.AuthorID}}" aria-label="Your profile" title="Profile">{{initialsFor .Author.DisplayName}}</a>
+      <a class="avatar" href="/author/{{.Author.AuthorID}}" aria-label="{{ta "layout.profile_aria"}}" title="{{ta "layout.profile_title"}}">{{initialsFor .Author.DisplayName}}</a>
       {{else}}
-      <a class="avatar avatar-signin" href="/login" aria-label="Sign in" title="Sign in">
+      <a class="avatar avatar-signin" href="/login" aria-label="{{ta "layout.signin_aria"}}" title="{{ta "layout.signin_title"}}">
         <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false"><path fill="currentColor" d="M12 12a4 4 0 1 0-4-4 4 4 0 0 0 4 4Zm0 2c-4 0-7 2-7 5v1h14v-1c0-3-3-5-7-5Z"/></svg>
-        <span class="visually-hidden">Sign in</span>
+        <span class="visually-hidden">{{t "layout.signin_hidden"}}</span>
       </a>
       {{end}}
     </div>
@@ -60,17 +61,17 @@
   <footer class="site-footer">
     <div class="footer-inner">
       <div class="footer-brand">
-        <p class="footer-powered">Powered by <a class="external-link" href="https://github.com/worotyns/mobiki" rel="noopener noreferrer">Mobiki</a></p>
+        <p class="footer-powered">{{t "footer.powered_by"}} <a class="external-link" href="https://github.com/worotyns/mobiki" rel="noopener noreferrer">Mobiki</a></p>
       </div>
-      <nav aria-label="Footer navigation">
+      <nav aria-label="{{ta "footer.nav_aria"}}">
         <ul>
-          <li><a href="/index">Index</a></li>
-          <li><a href="/recent">Recent</a></li>
-          <li><a href="/random">Random</a></li>
-          <li><a href="/create">Create page</a></li>
-          <li><a href="/on-this-day">On this day</a></li>
-          <li><a href="/contributions">Contributions</a></li>
-          <li><a href="#top">Back to top</a></li>
+          <li><a href="/index">{{t "footer.index"}}</a></li>
+          <li><a href="/recent">{{t "footer.recent"}}</a></li>
+          <li><a href="/random">{{t "footer.random"}}</a></li>
+          <li><a href="/create">{{t "footer.create"}}</a></li>
+          <li><a href="/on-this-day">{{t "footer.on_this_day"}}</a></li>
+          <li><a href="/contributions">{{t "footer.contributions"}}</a></li>
+          <li><a href="#top">{{t "footer.back_to_top"}}</a></li>
         </ul>
       </nav>
     </div>

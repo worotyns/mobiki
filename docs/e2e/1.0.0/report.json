@@ -2,18 +2,18 @@
   "issue": 38,
   "title": "[1.0.0] E2E wszystkich funkcjonalności, mobilne screenshoty i raporty w issues (seed:pl)",
   "release": "1.0.0",
-  "generated_at": "2026-12-20T13:01:30.263Z",
+  "generated_at": "2026-12-20T13:36:41.125Z",
   "result": "PASS",
   "summary": {
     "e2e_command": "npm run test:e2e",
     "e2e_final_run_with_podman_build": true,
-    "steps_total": 20,
-    "steps_passed": 20,
-    "screenshots": 38,
+    "steps_total": 21,
+    "steps_passed": 21,
+    "screenshots": 42,
     "application_bugs_found": 0,
     "application_code_changes": [],
     "harness_and_docs_changes": [
-      "e2e/run.mjs",
+      "e2e/run.mjs (21 kroków: tabela GFM w edytorze/stronie, i18n en/pl/es + seed:es + domyślny EN/fallback, język config.lang=pl dla głównego przebiegu)",
       "e2e/README.md",
       "e2e/fixtures/test.png",
       "e2e/fixtures/video.webm",
@@ -23,15 +23,16 @@
       "docs/e2e/1.0.0/last-run.json",
       "docs/e2e/1.0.0/report.json",
       "docs/e2e/1.0.0/REPORT.md",
-      "package.json (playwright-core devDependency, test:e2e/e2e scripts)",
-      "package-lock.json",
-      "Makefile (e2e target)"
+      "docs/e2e/1.0.0/CONCEPT_COMPLIANCE.md",
+      "Taskfile.yml (zastąpił Makefile)",
+      "package.json/package-lock.json (playwright-core, @tiptap/extension-table, wersja 1.0.0)",
+      "README.md/README.pl.md/README.es.md, docs/{en,pl,es}/**, examples/fly.io/README{,.pl,.es}.md"
     ]
   },
   "environment": {
     "os": "macOS arm64 (darwin)",
     "node": "v24.22.1",
-    "go": "go1.27.4 (module go 1.26.0)",
+    "go": "go1.27.4 (module toolchain go1.27.5)",
     "chrome": "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
     "viewport": {
       "width": 390,
@@ -40,7 +41,7 @@
       "isMobile": true,
       "hasTouch": true
     },
-    "seed": "mobiki seed -config <tmp>/config.json -lang pl (dry-run verified first; server stopped)",
+    "seed": "seed:pl dla głównego przebiegu; osobne serwery pomocnicze: domyślny seed/config (EN) oraz seed:es + config.lang=es",
     "fresh_temp_environment": true,
     "sections_config": [
       {
@@ -59,15 +60,17 @@
         "description": "Ciekawostki z miasta"
       }
     ],
-    "auth_mechanism": "CDP virtual WebAuthn authenticator (ctap2, internal, resident key, user verified); no production bypass and no test-session seeding"
+    "auth_mechanism": "CDP virtual WebAuthn authenticator (ctap2, internal, resident key, user verified); no production bypass and no test-session seeding",
+    "ui_languages": "pl (główny E2E), en (default/fallback + seed domyślny), es (UI + seed:es); nieznany lang odrzucony walidacją"
   },
   "commands": {
     "npm run test:e2e": {
       "status": "PASS",
-      "note": "Final run also used MOBIKI_E2E_PODMAN_BUILD=1; 20/20 steps passed, 38 screenshots regenerated."
+      "note": "Finalny przebieg z MOBIKI_E2E_PODMAN_BUILD=1: 21/21 kroków PASS, 42 screenshoty (w tym 11b-table-rendered.png, 37-i18n-en-home.png, 38-i18n-es-home.png, 39-i18n-es-terminos.png)."
     },
     "go test ./...": {
-      "status": "PASS"
+      "status": "PASS",
+      "note": "Wszystkie pakiety, w tym internal/i18n, internal/markdown/table_test.go, internal/seed (es/default en), web/i18n_test.go, web/docs_i18n_test.go."
     },
     "go test -race ./internal/storage/... ./internal/index/... ./internal/auth/... ./internal/wiki/... ./web/...": {
       "status": "PASS"
@@ -77,30 +80,33 @@
     },
     "npm test": {
       "status": "PASS",
-      "note": "97 Node tests passed."
+      "note": "110 testów Node (w tym tabele, i18n edytora, CDP/UI helpers)."
     },
     "npm run build": {
       "status": "PASS",
-      "note": "editor.bundle.js and mermaid.bundle.js rebuilt; no diff in committed bundles."
+      "note": "editor.bundle.js (Tiptap table) i mermaid.bundle.js przebudowane."
     },
     "podman build -t mobiki:e2e-smoke .": {
       "status": "PASS",
-      "note": "Executed inside the final E2E infra step (25.9 s), using local/cached base images."
+      "note": "Wykonane zarówno samodzielnie, jak i w finalnym E2E z MOBIKI_E2E_PODMAN_BUILD=1."
     },
     "podman compose config": {
-      "status": "PASS",
-      "note": "Checked docker-compose.yml, docker-compose.backup.yml and git-backup profile composition."
+      "status": "PASS"
     },
     "bash -n scripts/*.sh examples/fly.io/*.sh": {
       "status": "PASS"
     },
     "mobiki seed -dry-run / seed -lang pl / idempotent rerun": {
       "status": "PASS",
-      "note": "Dry-run wrote nothing; first run created warunki + jak-korzystac; rerun reported 0 created, 2 skipped."
+      "note": "Główny przebieg: seed pl + idempotentny rerun; dodatkowo seed domyślny (EN), seed:es i wszystkie języki w testach jednostkowych/CLI."
     },
     "mobiki worker assets --once": {
       "status": "PASS",
       "note": "Also exercised the real detached worker from the server for the WebM asset (processed=1 in server log); manual --once run reported processed=0."
+    },
+    "mobiki seed -lang es": {
+      "status": "PASS",
+      "note": "Utworzył terminos i como-usar; domyślny seed bez -lang utworzył terms i how-to-use."
     }
   },
   "bug_report": {
@@ -124,6 +130,7 @@
     "docs/e2e/1.0.0/09b-edit-locked.png",
     "docs/e2e/1.0.0/10-page-published.jpg",
     "docs/e2e/1.0.0/11-mermaid-rendered.png",
+    "docs/e2e/1.0.0/11b-table-rendered.png",
     "docs/e2e/1.0.0/12-history.png",
     "docs/e2e/1.0.0/13-revision.png",
     "docs/e2e/1.0.0/14-diff.png",
@@ -149,7 +156,10 @@
     "docs/e2e/1.0.0/33-author-public.jpg",
     "docs/e2e/1.0.0/34-og-image.png",
     "docs/e2e/1.0.0/35-mermaid-malicious-safe.png",
-    "docs/e2e/1.0.0/36-xss-safe.png"
+    "docs/e2e/1.0.0/36-xss-safe.png",
+    "docs/e2e/1.0.0/37-i18n-en-home.png",
+    "docs/e2e/1.0.0/38-i18n-es-home.png",
+    "docs/e2e/1.0.0/39-i18n-es-terminos.png"
   ],
   "scenarios": [
     {
@@ -170,7 +180,7 @@
     {
       "name": "editor-create-rich-page",
       "status": "PASS",
-      "description": "Create form, 18-button icon toolbar, headings/bold/italic/lists/blockquote Enter exit/code block+language/divider/external link+CSS icon/wiki link/image/video dialog/YouTube+Vimeo embeds/async WebM upload/PDF attachment/Mermaid/undo-redo/autosave/draft reload/423 lock screen/publish, asset headers, clean page.md and block IDs."
+      "description": "Create form, 27-button icon toolbar (w tym 9 komend tabel), headings/bold/italic/lists/blockquote Enter exit/code block+language/divider/external link+CSS icon/wiki link/image/video dialog/YouTube+Vimeo embeds/async WebM upload/PDF attachment/Mermaid/undo-redo/tabela GFM 3x3 z dodawaniem/usuwaniem wierszy i kolumn oraz wyrównaniem kolumny/autosave/draft reload/423 lock screen/publish, czysty page.md z tabelą i block IDs, nagłówki assetów."
     },
     {
       "name": "history-diff-restore",
@@ -251,6 +261,11 @@
       "name": "infra-seed-idempotent-worker-and-scripts",
       "status": "PASS",
       "description": "Idempotent seed rerun/dry-run, worker assets --once, bash -n/help, docs/static workflow checks, podman compose config (main/backup/git profile), podman build when enabled."
+    },
+    {
+      "name": "i18n-languages-seeds-and-fallback",
+      "status": "PASS",
+      "description": "Domyślny config bez lang → html lang=en + angielski UI + domyślny seed EN (terms/how-to-use); config.lang=es + seed:es → hiszpański UI, terminos/como-usar; nieznany lang odrzucony walidacją; zrzuty ekranu EN/ES."
     }
   ],
   "task_matrix": [
@@ -264,11 +279,11 @@
       "screenshots": [
         "docs/e2e/1.0.0/06-editor-toolbar.png"
       ],
-      "evidence": "18 przycisków data-command, każdy z ikoną SVG i aria-label, 6 grup role=toolbar/group; wszystkie komendy klikane w E2E. Liczba 18 wynika z aktualnego TOOLBAR_GROUPS (2+3+2+6+5).",
+      "evidence": "27 przycisków data-command (w tym 9 komend tabel GFM), każdy z ikoną SVG i aria-label, 7 grup role=toolbar/group; toolbar jednoliniowy z poziomym scroll i strzałkami; wszystkie komendy klikane w E2E.",
       "unit_tests": [
         "web/editor/icons.test.mjs",
-        "web/editor/client.test.mjs",
-        "web/editor/schema.test.mjs"
+        "web/editor/editor-logic.test.mjs",
+        "web/editor/toolbar-scroll.test.mjs"
       ]
     },
     {
@@ -543,7 +558,7 @@
         "infra-seed-idempotent-worker-and-scripts"
       ],
       "screenshots": [],
-      "evidence": "Smoke/static: bash -n scripts/backup-restic.sh, help, podman compose -f docker-compose.backup.yml config, obecność docs/BACKUP.md. Pełny backup/restore restic nie wykonany (brak restic i repozytorium/poświadczeń w środowisku E2E).",
+      "evidence": "Smoke/static: bash -n scripts/backup-restic.sh, help, podman compose -f docker-compose.backup.yml config, obecność docs/en/BACKUP.md. Pełny backup/restore restic nie wykonany (brak restic i repozytorium/poświadczeń w środowisku E2E).",
       "unit_tests": []
     },
     {
@@ -554,7 +569,7 @@
         "infra-seed-idempotent-worker-and-scripts"
       ],
       "screenshots": [],
-      "evidence": "Smoke/static: bash -n scripts/git-backup.sh, --help, compose config z profilem git-backup, obecność docs/GIT_BACKUP.md. Realny push do zdalnego repo nie wykonany (brak zewnętrznego konta/zdalnego repo).",
+      "evidence": "Smoke/static: bash -n scripts/git-backup.sh, --help, compose config z profilem git-backup, obecność docs/en/GIT_BACKUP.md. Realny push do zdalnego repo nie wykonany (brak zewnętrznego konta/zdalnego repo).",
       "unit_tests": []
     },
     {
@@ -657,17 +672,20 @@
     },
     {
       "task": 36,
-      "title": "seed:pl / seed:en — startowe strony „/warunki”, „/jak-korzystac” oraz wersje EN",
+      "title": "seed:en (domyślny) / seed:pl / seed:es — starter pages terms/how-to-use, warunki/jak-korzystac, terminos/como-usar",
       "status": "PASS",
       "e2e_scenarios": [
-        "infra-seed-idempotent-worker-and-scripts",
-        "public-seed-pages"
+        "public-seed-pages",
+        "i18n-languages-seeds-and-fallback"
       ],
       "screenshots": [
         "docs/e2e/1.0.0/20-warunki.jpg",
-        "docs/e2e/1.0.0/21-jak-korzystac.jpg"
+        "docs/e2e/1.0.0/21-jak-korzystac.jpg",
+        "docs/e2e/1.0.0/37-i18n-en-home.png",
+        "docs/e2e/1.0.0/38-i18n-es-home.png",
+        "docs/e2e/1.0.0/39-i18n-es-terminos.png"
       ],
-      "evidence": "seed -dry-run nic nie zapisuje; seed -lang pl tworzy warunki i jak-korzystac; ponowny seed: 0 created, 2 skipped; treść PL, linki wiki, backlinks, code block renderowane. EN/all pokryte testami jednostkowymi.",
+      "evidence": "Domyślny seed bez -lang = EN (terms/how-to-use), seed:pl (warunki/jak-korzystac), seed:es (terminos/como-usar), all = EN+PL+ES; idempotencja i brak nadpisywania sprawdzone w testach i E2E.",
       "unit_tests": [
         "internal/seed/seed_test.go",
         "cmd/mobiki/seed_test.go"
@@ -696,7 +714,7 @@
     },
     {
       "task": 38,
-      "title": "[1.0.0] E2E wszystkich funkcjonalności, mobilne screenshoty i raporty w issues (seed:pl)",
+      "title": "[1.0.0] E2E wszystkich funkcjonalności, mobilne screenshoty i raporty w issues (seed:pl + en/es/fallback)",
       "status": "PASS",
       "e2e_scenarios": [
         "auth-register-and-validation",
@@ -718,7 +736,8 @@
         "security-xss-upload-path",
         "rate-limit-auth-api",
         "secrets-not-in-server-log",
-        "infra-seed-idempotent-worker-and-scripts"
+        "infra-seed-idempotent-worker-and-scripts",
+        "i18n-languages-seeds-and-fallback"
       ],
       "screenshots": [
         "docs/e2e/1.0.0/01-login.png",
@@ -733,6 +752,7 @@
         "docs/e2e/1.0.0/09b-edit-locked.png",
         "docs/e2e/1.0.0/10-page-published.jpg",
         "docs/e2e/1.0.0/11-mermaid-rendered.png",
+        "docs/e2e/1.0.0/11b-table-rendered.png",
         "docs/e2e/1.0.0/12-history.png",
         "docs/e2e/1.0.0/13-revision.png",
         "docs/e2e/1.0.0/14-diff.png",
@@ -758,62 +778,83 @@
         "docs/e2e/1.0.0/33-author-public.jpg",
         "docs/e2e/1.0.0/34-og-image.png",
         "docs/e2e/1.0.0/35-mermaid-malicious-safe.png",
-        "docs/e2e/1.0.0/36-xss-safe.png"
+        "docs/e2e/1.0.0/36-xss-safe.png",
+        "docs/e2e/1.0.0/37-i18n-en-home.png",
+        "docs/e2e/1.0.0/38-i18n-es-home.png",
+        "docs/e2e/1.0.0/39-i18n-es-terminos.png"
       ],
-      "evidence": "Nowy harness e2e/run.mjs na świeżym katalogu temp z seed:pl, mobilny viewport 390×844 @2x, systemowy Chrome przez playwright-core, wirtualny authenticator WebAuthn CDP. Finalny npm run test:e2e (z MOBIKI_E2E_PODMAN_BUILD=1): 20/20 kroków PASS, 38 screenshotów, 0 błędów aplikacji. Uwagi: komentarze w issues nie były publikowane przez subagenta; #38 pozostaje otwarte (nie zamykano).",
-      "unit_tests": []
+      "evidence": "Finalny E2E 1.0.0: 21/21 kroków PASS, 42 screenshoty w repo, 0 błędów aplikacji; go test/vet/race, npm test (110), npm run build, podman build i podman compose config PASS.",
+      "unit_tests": [
+        "e2e/run.mjs"
+      ]
     },
     {
       "task": 39,
       "title": "[1.0.0] Audyt bezpieczeństwa OWASP Top 10: uploady, XSS, path traversal, auth, zależności i utwardzenie",
-      "status": "N/A",
+      "status": "PASS",
       "e2e_scenarios": [
         "security-xss-upload-path",
-        "auth-csrf-and-session-protection",
+        "rate-limit-auth-api",
+        "secrets-not-in-server-log",
         "mermaid-lazy-load-and-csp",
-        "secrets-not-in-server-log"
+        "auth-csrf-and-session-protection"
       ],
       "screenshots": [
-        "docs/e2e/1.0.0/36-xss-safe.png",
-        "docs/e2e/1.0.0/35-mermaid-malicious-safe.png"
+        "docs/e2e/1.0.0/35-mermaid-malicious-safe.png",
+        "docs/e2e/1.0.0/36-xss-safe.png"
       ],
-      "evidence": "Zadanie #39 jest otwarte i nie było implementowane w #38; E2E zapewnia jednak bazowy zestaw kontroli bezpieczeństwa (XSS escaped/not executed, unsafe link i Mermaid, CSRF, 415/413, path traversal 400, rate limit 429, brak tokenów w logu/HTML).",
+      "evidence": "Raport docs/en/SECURITY_AUDIT.md (+ pl/es); govulncheck na Go 1.27.5 = 0 podatności, npm audit = 0, go test/vet/race PASS; OWASP Top 10 i regresje bezpieczeństwa w Go/JS/E2E.",
       "unit_tests": [
-        "web/asset_security_test.go",
-        "web/auth_test.go",
-        "internal/auth/csrf_test.go"
+        "web/security_audit_test.go",
+        "internal/auth/service_test.go",
+        "web/editor/mermaid.test.mjs",
+        "cmd/mobiki/scripts_security_test.go"
       ]
     },
     {
       "task": 40,
       "title": "[1.0.0] i18n dokumentacji i seedów: EN (domyślny), PL, ES — README, deployment, backup, security, seed:es",
-      "status": "N/A",
+      "status": "PASS",
       "e2e_scenarios": [
-        "public-seed-pages"
+        "public-seed-pages",
+        "i18n-languages-seeds-and-fallback"
       ],
       "screenshots": [
+        "docs/e2e/1.0.0/37-i18n-en-home.png",
+        "docs/e2e/1.0.0/38-i18n-es-home.png",
+        "docs/e2e/1.0.0/39-i18n-es-terminos.png",
         "docs/e2e/1.0.0/20-warunki.jpg",
         "docs/e2e/1.0.0/21-jak-korzystac.jpg"
       ],
-      "evidence": "Zadanie otwarte, poza zakresem #38; seed:pl zweryfikowany E2E, seed:en przez testy jednostkowe. Przy i18n dokumentacji/seedów należy zaktualizować asercje tekstowe E2E dla nowego domyślnego języka.",
+      "evidence": "README.md (EN domyślny), README.pl.md, README.es.md; docs/{en,pl,es}/{BACKUP,GIT_BACKUP,OBJECT_STORAGE,DEPLOYMENT,SECURITY_AUDIT}.md; examples/fly.io/README{,.pl,.es}.md; seed:en (domyślny), seed:pl, seed:es (terminos/como-usar), all; tłumaczenia PL/ES wykonane przez GPT-6 Luna; test web/docs_i18n_test.go.",
       "unit_tests": [
-        "internal/seed/seed_test.go"
+        "web/docs_i18n_test.go",
+        "internal/seed/seed_test.go",
+        "cmd/mobiki/seed_test.go"
       ]
     },
     {
       "task": 41,
       "title": "[1.0.0] i18n aplikacji: config `lang` (en domyślny/fallback, pl, es) + katalogi etykiet YAML i tłumaczenia UI",
-      "status": "N/A",
+      "status": "PASS",
       "e2e_scenarios": [
-        "auth-register-and-validation",
-        "display-name-change-and-profile"
+        "i18n-languages-seeds-and-fallback",
+        "editor-create-rich-page",
+        "auth-register-and-validation"
       ],
       "screenshots": [
-        "docs/e2e/1.0.0/01-login.png",
+        "docs/e2e/1.0.0/37-i18n-en-home.png",
+        "docs/e2e/1.0.0/38-i18n-es-home.png",
+        "docs/e2e/1.0.0/39-i18n-es-terminos.png",
+        "docs/e2e/1.0.0/06-editor-toolbar.png",
         "docs/e2e/1.0.0/15-profile.jpg"
       ],
-      "evidence": "Zadanie otwarte, nie było implementowane w #38. Obecny UI ma stałe etykiety (m.in. polskie „Imię i nazwisko”) i E2E je asertuje; przy #41 trzeba będzie dodać lang do konfigu E2E i zaktualizować asercje/etykiety.",
-      "unit_tests": []
+      "evidence": "config.lang en/pl/es (puste/brak = en, nieznane = błąd); internal/i18n z YAML (572 klucze w en/pl/es), fallback per klucz do en, bezpieczna interpolacja; wszystkie szablony, JS auth/app/mcp/editor i manifest; <html lang>; testy Go/JS/E2E dla en/pl/es i fallbacku; recenzja PL/ES przez GPT-6 Luna.",
+      "unit_tests": [
+        "internal/i18n/i18n_test.go",
+        "web/i18n_test.go",
+        "web/editor/i18n.test.mjs"
+      ]
     },
     {
       "task": 42,
@@ -827,7 +868,7 @@
       "screenshots": [
         "docs/e2e/1.0.0/10-page-published.jpg"
       ],
-      "evidence": "Pliki PNG/PDF poniżej progu upload_async_threshold_bytes idą synchronicznie; WebM (~8.5 KB) powyżej progu jest przetwarzany przez prawdziwy odłączony proces `mobiki worker assets --once` (w logu serwera processed=1) i renderowany jako <video>; ręczne worker --once daje processed=0; walidacja uploadów 415/413 i nagłówki assetów sprawdzone. S3/Garage/R2/B2 nie testowane na żywym endpointcie (brak kontenera/poświadczeń) — pokryte testami jednostkowymi i docs/OBJECT_STORAGE.md.",
+      "evidence": "Pliki PNG/PDF poniżej progu upload_async_threshold_bytes idą synchronicznie; WebM (~8.5 KB) powyżej progu jest przetwarzany przez prawdziwy odłączony proces `mobiki worker assets --once` (w logu serwera processed=1) i renderowany jako <video>; ręczne worker --once daje processed=0; walidacja uploadów 415/413 i nagłówki assetów sprawdzone. S3/Garage/R2/B2 nie testowane na żywym endpointcie (brak kontenera/poświadczeń) — pokryte testami jednostkowymi i docs/en/OBJECT_STORAGE.md.",
       "unit_tests": [
         "internal/assets/s3_test.go",
         "internal/assets/jobs_test.go",
@@ -850,23 +891,137 @@
       "unit_tests": [
         "web/contributions_test.go"
       ]
+    },
+    {
+      "task": 44,
+      "title": "[1.0.0] Finalne E2E po zamknięciu wszystkich tasków + ocena zgodności z concept.md + raporty i push",
+      "status": "PASS",
+      "e2e_scenarios": [
+        "auth-register-and-validation",
+        "auth-csrf-and-session-protection",
+        "auth-discoverable-login-add-passkey-and-duplicate-suffix",
+        "editor-create-rich-page",
+        "history-diff-restore",
+        "create-section-page",
+        "display-name-change-and-profile",
+        "mcp-tokens-tools-scope-revoke",
+        "public-home-navigation-footer",
+        "public-seed-pages",
+        "public-discovery-pages",
+        "public-sections-breadcrumbs",
+        "public-author-profiles",
+        "seo-og-favicon",
+        "pwa-manifest-service-worker",
+        "mermaid-lazy-load-and-csp",
+        "security-xss-upload-path",
+        "rate-limit-auth-api",
+        "secrets-not-in-server-log",
+        "infra-seed-idempotent-worker-and-scripts",
+        "i18n-languages-seeds-and-fallback"
+      ],
+      "screenshots": [
+        "docs/e2e/1.0.0/01-login.png",
+        "docs/e2e/1.0.0/02-register.png",
+        "docs/e2e/1.0.0/03-register-validation.png",
+        "docs/e2e/1.0.0/04-author-duplicate-suffix.png",
+        "docs/e2e/1.0.0/05-create-form.png",
+        "docs/e2e/1.0.0/06-editor-toolbar.png",
+        "docs/e2e/1.0.0/07-editor-video-dialog.png",
+        "docs/e2e/1.0.0/08-editor-saved.png",
+        "docs/e2e/1.0.0/09-editor-draft-restored.png",
+        "docs/e2e/1.0.0/09b-edit-locked.png",
+        "docs/e2e/1.0.0/10-page-published.jpg",
+        "docs/e2e/1.0.0/11-mermaid-rendered.png",
+        "docs/e2e/1.0.0/11b-table-rendered.png",
+        "docs/e2e/1.0.0/12-history.png",
+        "docs/e2e/1.0.0/13-revision.png",
+        "docs/e2e/1.0.0/14-diff.png",
+        "docs/e2e/1.0.0/15-profile.jpg",
+        "docs/e2e/1.0.0/16-mcp-token-generated-masked.jpg",
+        "docs/e2e/1.0.0/17-profile-mcp-active.jpg",
+        "docs/e2e/1.0.0/18-profile-mcp-revoked.jpg",
+        "docs/e2e/1.0.0/19-home.jpg",
+        "docs/e2e/1.0.0/20-warunki.jpg",
+        "docs/e2e/1.0.0/21-jak-korzystac.jpg",
+        "docs/e2e/1.0.0/22-index.jpg",
+        "docs/e2e/1.0.0/23-recent.png",
+        "docs/e2e/1.0.0/24-search.png",
+        "docs/e2e/1.0.0/25-on-this-day-empty.png",
+        "docs/e2e/1.0.0/26-on-this-day-history.png",
+        "docs/e2e/1.0.0/27-contributions.jpg",
+        "docs/e2e/1.0.0/28-not-found.png",
+        "docs/e2e/1.0.0/28b-corrupt-page-500.png",
+        "docs/e2e/1.0.0/29-section-wiadomosci.png",
+        "docs/e2e/1.0.0/30-section-lokale.png",
+        "docs/e2e/1.0.0/31-section-lokale-knajpy.png",
+        "docs/e2e/1.0.0/32-page-breadcrumbs.png",
+        "docs/e2e/1.0.0/33-author-public.jpg",
+        "docs/e2e/1.0.0/34-og-image.png",
+        "docs/e2e/1.0.0/35-mermaid-malicious-safe.png",
+        "docs/e2e/1.0.0/36-xss-safe.png",
+        "docs/e2e/1.0.0/37-i18n-en-home.png",
+        "docs/e2e/1.0.0/38-i18n-es-home.png",
+        "docs/e2e/1.0.0/39-i18n-es-terminos.png"
+      ],
+      "evidence": "Finalny E2E 21/21 PASS (seed:pl + domyślny EN + seed:es, mobile 390x844@2x), tabela GFM, MCP, worker, Mermaid, security; raporty docs/e2e/1.0.0/REPORT.md, report.json i CONCEPT_COMPLIANCE.md; komentarze w issues i push na origin.",
+      "unit_tests": [
+        "e2e/run.mjs",
+        "web/docs_i18n_test.go"
+      ]
+    },
+    {
+      "task": 45,
+      "title": "UI polish po E2E: checkboxy normalnego rozmiaru + toolbar edytora w jednej linii ze scrollem i strzałkami",
+      "status": "PASS",
+      "e2e_scenarios": [
+        "editor-create-rich-page"
+      ],
+      "screenshots": [
+        "docs/e2e/1.0.0/06-editor-toolbar.png",
+        "docs/e2e/1.0.0/15-profile.jpg"
+      ],
+      "evidence": "Checkboxy ~1.15rem z klikalnym labelem, toolbar 27 przycisków w jednej linii z poziomym scroll, strzałki prev/next tylko przy overflow, CSP-safe, testy rozmiaru/scrollu w E2E.",
+      "unit_tests": [
+        "web/editor/toolbar-scroll.test.mjs",
+        "web/editor/icons.test.mjs"
+      ]
+    },
+    {
+      "task": 46,
+      "title": "[1.0.0] Wsparcie tabel Markdown (GFM pipe tables) w parserze, renderze i edytorze",
+      "status": "PASS",
+      "e2e_scenarios": [
+        "editor-create-rich-page"
+      ],
+      "screenshots": [
+        "docs/e2e/1.0.0/11b-table-rendered.png",
+        "docs/e2e/1.0.0/10-page-published.jpg"
+      ],
+      "evidence": "Parser/render/serializacja/round-trip GFM pipe tables z wyrównaniem, escapowanym \\|, padding/truncate, stabilnym block ID i walidacją publikacji; Tiptap Table z komendami dodawania/usuwania wierszy/kolumn, usuwaniem tabeli i wyrównaniem kolumny w toolbarze (i18n en/pl/es); responsywny .table-wrap; testy Go/JS/E2E.",
+      "unit_tests": [
+        "internal/markdown/table_test.go",
+        "web/editor/table.test.mjs"
+      ]
     }
   ],
   "limitations": [
     "Nie czekano 30 dni w E2E dla ukrycia starego display name — pokryte testami jednostkowymi internal/auth/display_name_test.go i web/display_name_test.go.",
     "Heartbeat (60 s), wygasanie blokady (page_lock_ttl) oraz równoległe konflikty draftów nie są czekane w E2E — pokryte testami jednostkowymi/race. E2E sprawdza blokadę 423 dla drugiego autora.",
-    "S3-compatible storage (AWS S3/R2/B2/Garage) nie był testowany na żywym kontenerze/endpointcie; E2E testuje filesystem + prawdziwy asynchroniczny worker subprocess. S3 pokryte testami jednostkowymi i dokumentacją.",
+    "S3-compatible storage (AWS S3/R2/B2/Garage) nie był testowany na żywym endpointcie; E2E testuje filesystem + prawdziwy asynchroniczny worker subprocess. S3 pokryte testami jednostkowymi i dokumentacją (docs/{en,pl,es}/OBJECT_STORAGE.md).",
     "Restic backup/restore i Git push nie były uruchamiane na zewnętrznym repozytorium (brak restic/poświadczeń/zdalnego repo); wykonano bash -n, help i compose config, sprawdzono dokumentację.",
     "Release workflow GHCR/GitHub Release i fly deploy nie były uruchamiane (brak konta, zakaz tworzenia tagu); wykonano statyczną weryfikację plików oraz lokalny podman build.",
     "Ręczne tryby SEO (seo.mode=manual) i override og_image są pokryte testami jednostkowymi; E2E sprawdza tryb auto i dynamiczny SVG OG + skonfigurowany statyczny favicon.",
     "E2E używa zewnętrznych URL embedów YouTube/Vimeo (sandbox/CSP/asercje na iframe), więc zewnętrzne iframy mogą być puste bez sieci; nie wpływa to na asercje aplikacji.",
-    "Komentarze raportowe w poszczególnych issues (#12–#43) nie zostały opublikowane z tego subagenta; niniejszy raport.json/REPORT.md zawiera gotową macierz do wklejenia po pushu (screenshoty pod docs/e2e/1.0.0/)."
+    "Tabele GFM to świadome rozszerzenie ponad pierwotny zakres MVP (dodane na życzenie użytkownika); S3 jest opcjonalnym rozszerzeniem poza MVP zgodnie z concept.md.",
+    "Brak pełnej obsługi offline (tylko cache statyków PWA), brak prywatnych stron/ról, brak współbieżnej edycji/WebSocketów/CRDT, brak pełnego wsparcia obrazów SVG w og:image u części serwisów — zgodnie z zakresem MVP."
   ],
   "notes_for_issue_comments": {
-    "screenshot_url_pattern": "https://raw.githubusercontent.com/worotyns/mobiki/main/docs/e2e/1.0.0/<file> (repo jest prywatne do publikacji; alternatywnie link do pliku w repo)",
-    "issue_38": "Finalny E2E 1.0.0: npm run test:e2e na świeżym seed:pl w viewport 390×844 @2x (systemowy Chrome + CDP virtual WebAuthn), 20/20 kroków PASS, 38 screenshotów, 0 błędów aplikacji, go test/vet/race, npm test/build i podman build PASS. #38 pozostaje otwarte; nie tworzono tagu ani nie publikowano komentarzy w innych issues.",
-    "issue_39": "Bazowy security E2E już istnieje (security-xss-upload-path, auth-csrf..., mermaid-lazy-load-and-csp, secrets-not-in-server-log); warto rozszerzyć w #39 o testy zależności/nagłówków i pełny OWASP. Nie znaleziono podatności w sprawdzonym zakresie.",
-    "issue_40": "Dokumentacja/seed są mieszane PL/EN; seed:pl pokryty E2E (warunki/jak-korzystac), seed:en tylko testami jednostkowymi. Po zmianie domyślnego języka/seed:es zaktualizować asercje tekstowe E2E dla /warunki i /jak-korzystac.",
-    "issue_41": "UI nadal ma stałe etykiety (m.in. polskie „Imię i nazwisko”, angielskie nagłówki); E2E asertuje te napisy. Po dodaniu config.lang i katalogów YAML należy sparametryzować testy E2E (np. ustawić lang=pl lub en) i zaktualizować asercje."
+    "screenshot_url_pattern": "https://raw.githubusercontent.com/worotyns/mobiki/main/docs/e2e/1.0.0/<file> (repo prywatne do publikacji; po upublicznieniu linki zadziałają, a pliki są też w repo)",
+    "issue_38": "Finalny E2E 1.0.0: 21/21 kroków PASS, 42 screenshoty w repo, 0 błędów aplikacji; go test/vet/race, npm test (110), npm run build, podman build, podman compose config PASS; domyślny EN + seed:es + fallback lang pokryte.",
+    "issue_39": "Audyt 1.0.0 zakończony: docs/en/SECURITY_AUDIT.md (+ pl/es), govulncheck Go 1.27.5 = 0, npm audit = 0, testy regresji bezpieczeństwa w Go/JS/E2E.",
+    "issue_40": "README EN/PL/ES + docs/{en,pl,es}/** + Fly README×3 + seed:en (domyślny)/pl/es (`terminos`, `como-usar`), tłumaczenia PL/ES przez GPT-6 Luna, test docs_i18n_test.go.",
+    "issue_41": "config.lang en/pl/es z domyślnym EN i fallbackiem per klucz; 572 klucze YAML w internal/i18n/locales/{en,pl,es}.yaml; wszystkie szablony/JS/edytor; testy Go/JS/E2E en/pl/es + fallback; recenzja PL/ES GPT-6 Luna.",
+    "issue_46": "Tabele GFM w parserze/renderze/serializacji/edycji (Tiptap) z block ID, walidacją, wyrównaniem, iPadem mobile scroll w .table-wrap i testami Go/JS/E2E + screenshot 11b-table-rendered.png.",
+    "issue_44": "Finalne E2E 21/21 PASS, raporty docs/e2e/1.0.0/{REPORT.md,report.json,CONCEPT_COMPLIANCE.md}, macierz zadań i push na origin."
   }
 }

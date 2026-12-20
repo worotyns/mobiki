@@ -15,6 +15,7 @@ const (
 	BlockHorizontalRule = "horizontalRule"
 	BlockImage          = "image"
 	BlockVideo          = "video"
+	BlockTable          = "table"
 )
 
 const (
@@ -96,6 +97,12 @@ type Block struct {
 	Code     string     `json:"code,omitempty"`
 	Src      string     `json:"src,omitempty"`
 	Alt      string     `json:"alt,omitempty"`
+	// Table fields: Header holds one cell per column (each cell is inline
+	// content); Rows holds body rows of cells; Align holds one optional
+	// alignment ("left", "center", "right", or "") per header column.
+	Header [][]Inline   `json:"header,omitempty"`
+	Rows   [][][]Inline `json:"rows,omitempty"`
+	Align  []string     `json:"align,omitempty"`
 }
 
 // Document is the parsed representation of a page's Markdown content.

@@ -2,6 +2,36 @@
 (function () {
   'use strict';
 
+  var I18N = null;
+  function i18nDict() {
+    if (I18N) return I18N;
+    I18N = {};
+    try {
+      if (typeof document !== 'undefined' && typeof document.getElementById === 'function') {
+        var el = document.getElementById('i18n');
+        if (el && el.textContent) {
+          var parsed = JSON.parse(el.textContent);
+          if (parsed && typeof parsed === 'object') I18N = parsed;
+        }
+      }
+    } catch (err) {
+      I18N = {};
+    }
+    return I18N;
+  }
+  function t(key, fallback, vars) {
+    var dict = i18nDict();
+    var text = Object.prototype.hasOwnProperty.call(dict, key) && typeof dict[key] === 'string'
+      ? dict[key]
+      : (fallback || key);
+    if (vars) {
+      text = text.replace(/\{(\w+)\}/g, function (match, name) {
+        return Object.prototype.hasOwnProperty.call(vars, name) ? String(vars[name]) : match;
+      });
+    }
+    return text;
+  }
+
   var CEREMONY_COOKIE_PATH = '/api/auth';
 
   function csrfToken() {
@@ -38,7 +68,7 @@
 
   function prepareCreationOptions(options) {
     var publicKey = options && options.publicKey ? options.publicKey : options;
-    if (!publicKey) throw new Error('Invalid passkey options');
+    if (!publicKey) throw new Error(t('js.auth.invalid_options', 'Invalid passkey options'));
     if (window.PublicKeyCredential && typeof window.PublicKeyCredential.parseCreationOptionsFromJSON === 'function') {
       return window.PublicKeyCredential.parseCreationOptionsFromJSON(publicKey);
     }
@@ -59,7 +89,7 @@
 
   function prepareRequestOptions(options) {
     var publicKey = options && options.publicKey ? options.publicKey : options;
-    if (!publicKey) throw new Error('Invalid passkey options');
+    if (!publicKey) throw new Error(t('js.auth.invalid_options', 'Invalid passkey options'));
     if (window.PublicKeyCredential && typeof window.PublicKeyCredential.parseRequestOptionsFromJSON === 'function') {
       return window.PublicKeyCredential.parseRequestOptionsFromJSON(publicKey);
     }
@@ -146,7 +176,7 @@
     return fetch(url, init).then(function (response) {
       return parseJsonSafe(response).then(function (body) {
         if (!response.ok) {
-          var message = body && body.error ? body.error : 'Request failed (HTTP ' + response.status + ')';
+          var message = body && body.error ? body.error : t('js.auth.request_failed', 'Request failed (HTTP {status})', { status: response.status });
           var error = new Error(message);
           error.status = response.status;
           error.code = body && body.code ? body.code : '';
@@ -158,12 +188,12 @@
   }
 
   function fullErrorText(error) {
-    if (!error) return 'Passkey request failed.';
-    if (error.name === 'NotAllowedError') return 'Passkey request was cancelled or timed out.';
-    if (error.name === 'InvalidStateError') return 'A passkey is already registered on this device.';
-    if (error.name === 'SecurityError') return 'Passkey is not allowed for this site.';
-    if (error.name === 'NotSupportedError') return 'Passkeys are not supported in this browser.';
-    return error.message || 'Passkey request failed.';
+    if (!error) return t('js.auth.passkey_request_failed', 'Passkey request failed.');
+    if (error.name === 'NotAllowedError') return t('js.auth.cancelled', 'Passkey request was cancelled or timed out.');
+    if (error.name === 'InvalidStateError') return t('js.auth.already_registered', 'A passkey is already registered on this device.');
+    if (error.name === 'SecurityError') return t('js.auth.not_allowed', 'Passkey is not allowed for this site.');
+    if (error.name === 'NotSupportedError') return t('js.auth.not_supported', 'Passkeys are not supported in this browser.');
+    return error.message || t('js.auth.passkey_request_failed', 'Passkey request failed.');
   }
 
   function setStatus(text, isError) {
@@ -184,7 +214,7 @@
 
   function ensureSupported() {
     if (!window.PublicKeyCredential || !navigator.credentials || typeof navigator.credentials.create !== 'function' || typeof navigator.credentials.get !== 'function') {
-      throw new Error('Passkeys are not supported in this browser.');
+      throw new Error(t('js.auth.not_supported', 'Passkeys are not supported in this browser.'));
     }
   }
 
@@ -215,19 +245,19 @@
   function validateDisplayName(value) {
     var raw = String(value || '');
     if (/[\u0000-\u001f\u007f-\u009f]/.test(raw)) {
-      return 'Name must not contain control characters.';
+      return t('js.auth.name_control', 'Name must not contain control characters.');
     }
     var name = normalizeDisplayNameInput(raw);
-    if (!name) return 'Enter your first and last name.';
-    if (Array.from(name).length > 80) return 'Name must be at most 80 characters.';
-    if (name.indexOf('#') !== -1) return 'Do not include # in the name; a number is added automatically when needed.';
-    if (/\d/.test(name)) return 'Name must not contain digits.';
+    if (!name) return t('js.auth.name_required', 'Enter your first and last name.');
+    if (Array.from(name).length > 80) return t('js.auth.name_too_long', 'Name must be at most 80 characters.');
+    if (name.indexOf('#') !== -1) return t('js.auth.name_hash', 'Do not include # in the name; a number is added automatically when needed.');
+    if (/\d/.test(name)) return t('js.auth.name_digits', 'Name must not contain digits.');
     var words = name.split(' ');
-    if (words.length < 2) return 'Enter your first and last name (at least two words).';
+    if (words.length < 2) return t('js.auth.name_two_words', 'Enter your first and last name (at least two words).');
     var wordPattern = /^[\p{L}\p{M}]+(?:[-'’\u2010\u2011][\p{L}\p{M}]+)*$/u;
     for (var i = 0; i < words.length; i += 1) {
       if (!wordPattern.test(words[i])) {
-        return 'Use letters, hyphens and apostrophes only in each name.';
+        return t('js.auth.name_letters', 'Use letters, hyphens and apostrophes only in each name.');
       }
     }
     return '';
@@ -277,7 +307,7 @@
 
   function runAction(fn) {
     setButtonsBusy(true);
-    setStatus('Waiting for passkey…', false);
+    setStatus(t('js.auth.waiting', 'Waiting for passkey…'), false);
     Promise.resolve()
       .then(function () {
         ensureSupported();
@@ -316,7 +346,7 @@
       event.preventDefault();
       runAction(function () {
         return addPasskey().then(function () {
-          setStatus('Passkey added.', false);
+          setStatus(t('js.auth.passkey_added', 'Passkey added.'), false);
         });
       });
     }

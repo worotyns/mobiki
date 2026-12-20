@@ -21,6 +21,7 @@ import (
 	"github.com/worotyns/mobiki/internal/assets"
 	"github.com/worotyns/mobiki/internal/auth"
 	"github.com/worotyns/mobiki/internal/config"
+	"github.com/worotyns/mobiki/internal/i18n"
 	"github.com/worotyns/mobiki/internal/storage"
 	"github.com/worotyns/mobiki/internal/wiki"
 )
@@ -57,6 +58,8 @@ type envConfig struct {
 	uploadThreshold int64
 	assetBackend    assets.Backend
 	workerLauncher  func(jobID string) error
+	lang            string
+	bundle          *i18n.Bundle
 }
 
 type testEnv struct {
@@ -87,6 +90,9 @@ func newTestEnv(t *testing.T, opts ...func(*envConfig)) *testEnv {
 	cfg := config.Default()
 	cfg.DataDir = dir
 	cfg.SiteName = ec.siteName
+	if ec.lang != "" {
+		cfg.Lang = ec.lang
+	}
 	cfg.Favicon = ec.favicon
 	cfg.OGImage = ec.ogImage
 	cfg.SEO = ec.seo
@@ -160,6 +166,9 @@ func newTestEnv(t *testing.T, opts ...func(*envConfig)) *testEnv {
 	}
 	if ec.workerLauncher != nil {
 		serverOpts = append(serverOpts, WithWorkerLauncher(ec.workerLauncher))
+	}
+	if ec.bundle != nil {
+		serverOpts = append(serverOpts, WithI18nBundle(ec.bundle))
 	}
 	srv, err := New(cfg, wikiSvc, authSvc, assetStore, serverOpts...)
 	if err != nil {
@@ -366,7 +375,8 @@ func assertScriptsExternalOrJSON(t *testing.T, body []byte) {
 		if strings.Contains(attrs, `src="/static/`) || strings.Contains(attrs, `src='/static/`) {
 			continue
 		}
-		if strings.Contains(attrs, `type="application/json"`) && strings.Contains(attrs, `id="editor-config"`) {
+		if strings.Contains(attrs, `type="application/json"`) &&
+			(strings.Contains(attrs, `id="editor-config"`) || strings.Contains(attrs, `id="i18n"`)) {
 			continue
 		}
 		t.Errorf("inline or unexpected script tag found: <script%s>", m[1])

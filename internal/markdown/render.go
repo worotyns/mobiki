@@ -114,6 +114,10 @@ func ValidateForPublish(doc model.Document) error {
 			if !ValidateVideoSrc(block.Src) {
 				return fmt.Errorf("block %s: invalid video source %q", block.ID, block.Src)
 			}
+		case model.BlockTable:
+			if err := validateTableBlock(block); err != nil {
+				return fmt.Errorf("block %s: %w", block.ID, err)
+			}
 		default:
 			return fmt.Errorf("block %s: unsupported type %q", block.ID, block.Type)
 		}
@@ -235,6 +239,39 @@ func Render(doc model.Document) (template.HTML, error) {
 				}
 				b.WriteString(`<div class="wiki-video wiki-video-embed"` + idAttr + ` data-provider="` + info.Provider + `"><iframe src="` + html.EscapeString(info.Src) + `" title="` + title + `" loading="lazy" referrerpolicy="strict-origin-when-cross-origin" sandbox="` + videoEmbedSandbox + `" allowfullscreen></iframe></div>` + "\n")
 			}
+		case model.BlockTable:
+			b.WriteString(`<div class="table-wrap"` + idAttr + `><table>` + "\n")
+			writeTableRow := func(tag string, cells [][]model.Inline) error {
+				b.WriteString("<tr>")
+				for col, cell := range cells {
+					inline, err := renderInlines(cell)
+					if err != nil {
+						return err
+					}
+					class := ""
+					if align := tableCellAlign(block.Align, col); align != "" {
+						class = ` class="align-` + align + `"`
+					}
+					b.WriteString("<" + tag + class + ">" + inline + "</" + tag + ">")
+				}
+				b.WriteString("</tr>\n")
+				return nil
+			}
+			b.WriteString("<thead>\n")
+			if err := writeTableRow("th", block.Header); err != nil {
+				return "", err
+			}
+			b.WriteString("</thead>\n")
+			if len(block.Rows) > 0 {
+				b.WriteString("<tbody>\n")
+				for _, row := range block.Rows {
+					if err := writeTableRow("td", row); err != nil {
+						return "", err
+					}
+				}
+				b.WriteString("</tbody>\n")
+			}
+			b.WriteString("</table></div>\n")
 		default:
 			return "", fmt.Errorf("unsupported block type %q", block.Type)
 		}
@@ -354,6 +391,9 @@ func OutgoingLinks(doc model.Document) []string {
 		for _, item := range block.Items {
 			scan(item)
 		}
+		if block.Type == model.BlockTable {
+			scanTableInlines(block, scan)
+		}
 	}
 	out := make([]string, 0, len(set))
 	for p := range set {
@@ -415,6 +455,8 @@ func IsSubstantive(block model.Block) bool {
 		return false
 	case model.BlockCodeBlock:
 		return strings.TrimSpace(block.Code) != ""
+	case model.BlockTable:
+		return tableIsSubstantive(block)
 	case model.BlockHorizontalRule, model.BlockImage, model.BlockVideo:
 		return true
 	default:

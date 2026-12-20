@@ -299,7 +299,7 @@ Backup implications:
   is excluded from `restic` and Git backups. A pending upload can be retried by
   the user after a restore; assets already marked `ready` are in the configured
   asset backend.
-- See `docs/BACKUP.md` for the restic standard and restore procedure.
+- See `BACKUP.md` for the restic standard and restore procedure.
 
 ## Limits and caveats
 

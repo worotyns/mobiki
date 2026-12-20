@@ -71,4 +71,4 @@ Więcej o zasadach i zmianie nicku przeczytasz w [[warunki]].
 
 Każda publikacja to niezmienna rewizja z zachowanym autorstwem i stabilnymi identyfikatorami bloków. Starsze wersje można oglądać, porównywać (diff) i przywracać; przywrócenie tworzy nową rewizję, dzięki czemu nic nie znika z historii.
 
-Opcjonalnie administrator może prowadzić kopie zapasowe danych, np. przez Git lub restic. Szczegóły opisuje dokumentacja w repozytorium: [backup](https://github.com/worotyns/mobiki/blob/main/docs/BACKUP.md) oraz [Git backup](https://github.com/worotyns/mobiki/blob/main/docs/GIT_BACKUP.md). Pamiętaj, że kopie zapasowe i logi mogą przechowywać starsze wersje treści i nazw.
+Opcjonalnie administrator może prowadzić kopie zapasowe danych, np. przez Git lub restic. Szczegóły opisuje dokumentacja w repozytorium: [backup](https://github.com/worotyns/mobiki/blob/main/docs/pl/BACKUP.md) oraz [Git backup](https://github.com/worotyns/mobiki/blob/main/docs/pl/GIT_BACKUP.md). Pamiętaj, że kopie zapasowe i logi mogą przechowywać starsze wersje treści i nazw.

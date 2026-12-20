@@ -57,16 +57,16 @@ func (s *Server) handleAPIMCPTokenCreate(w http.ResponseWriter, r *http.Request)
 	if err != nil {
 		switch {
 		case errors.Is(err, auth.ErrInvalidMCPScopes):
-			writeJSONError(w, http.StatusBadRequest, "Select at least one valid scope: search or edit.", "invalid_scopes")
+			writeJSONError(w, http.StatusBadRequest, s.translate("errors.api_mcp_scopes"), "invalid_scopes")
 		case errors.Is(err, auth.ErrInvalidMCPTokenName):
-			writeJSONError(w, http.StatusBadRequest, "Token label must be at most 60 characters and contain no control characters.", "invalid_token_name")
+			writeJSONError(w, http.StatusBadRequest, s.translate("errors.api_mcp_name"), "invalid_token_name")
 		case errors.Is(err, auth.ErrInvalidAuthorID):
-			writeJSONError(w, http.StatusBadRequest, "Invalid author ID", "invalid_author_id")
+			writeJSONError(w, http.StatusBadRequest, s.translate("errors.invalid_author_id"), "invalid_author_id")
 		case errors.Is(err, auth.ErrNotFound):
-			writeJSONError(w, http.StatusNotFound, "Author not found", "not_found")
+			writeJSONError(w, http.StatusNotFound, s.translate("errors.api_author_not_found"), "not_found")
 		default:
 			s.logger.Error("web: create MCP token failed", "author_id", author.AuthorID, "error", err)
-			writeJSONError(w, http.StatusInternalServerError, "Internal server error", "internal_error")
+			writeJSONError(w, http.StatusInternalServerError, s.translate("errors.api_internal_error"), "internal_error")
 		}
 		return
 	}
@@ -98,12 +98,12 @@ func (s *Server) handleAPIMCPTokenRevoke(w http.ResponseWriter, r *http.Request,
 	if err := s.auth.RevokeMCPToken(author.AuthorID, tokenID); err != nil {
 		switch {
 		case errors.Is(err, auth.ErrMCPTokenNotFound), errors.Is(err, auth.ErrNotFound):
-			writeJSONError(w, http.StatusNotFound, "MCP token not found", "not_found")
+			writeJSONError(w, http.StatusNotFound, s.translate("errors.api_mcp_token_not_found"), "not_found")
 		case errors.Is(err, auth.ErrInvalidAuthorID):
-			writeJSONError(w, http.StatusBadRequest, "Invalid author ID", "invalid_author_id")
+			writeJSONError(w, http.StatusBadRequest, s.translate("errors.invalid_author_id"), "invalid_author_id")
 		default:
 			s.logger.Error("web: revoke MCP token failed", "author_id", author.AuthorID, "error", err)
-			writeJSONError(w, http.StatusInternalServerError, "Internal server error", "internal_error")
+			writeJSONError(w, http.StatusInternalServerError, s.translate("errors.api_internal_error"), "internal_error")
 		}
 		return
 	}

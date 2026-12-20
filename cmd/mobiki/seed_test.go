@@ -146,6 +146,23 @@ func TestSeedCLIPolishAndIdempotent(t *testing.T) {
 func TestSeedCLIEnglishAndAllWithDataOverride(t *testing.T) {
 	dir := t.TempDir()
 	missingCfg := filepath.Join(dir, "missing.json")
+	defaultDataDir := filepath.Join(dir, "data-default")
+	outDefault, err := captureStdout(t, func() error {
+		return run([]string{"seed", "-config", missingCfg, "-data", defaultDataDir})
+	})
+	if err != nil {
+		t.Fatalf("seed default: %v", err)
+	}
+	if !strings.Contains(outDefault, "seed en") || !strings.Contains(outDefault, "created  terms") ||
+		!strings.Contains(outDefault, "created  how-to-use") {
+		t.Fatalf("default seed output:\n%s", outDefault)
+	}
+	for _, path := range []string{"terms", "how-to-use"} {
+		if _, err := os.Stat(filepath.Join(defaultDataDir, "pages", path, "revisions", "000001", "page.md")); err != nil {
+			t.Errorf("missing default English page %s: %v", path, err)
+		}
+	}
+
 	dataDir := filepath.Join(dir, "data-en")
 	out, err := captureStdout(t, func() error {
 		return run([]string{"seed", "-config", missingCfg, "-data", dataDir, "-lang", "en"})
@@ -162,6 +179,22 @@ func TestSeedCLIEnglishAndAllWithDataOverride(t *testing.T) {
 		}
 	}
 
+	dataDirES := filepath.Join(dir, "data-es")
+	outES, err := captureStdout(t, func() error {
+		return run([]string{"seed", "-lang", "es", "-config", missingCfg, "-data", dataDirES})
+	})
+	if err != nil {
+		t.Fatalf("seed es: %v", err)
+	}
+	if !strings.Contains(outES, "created  terminos") || !strings.Contains(outES, "created  como-usar") {
+		t.Fatalf("seed es output:\n%s", outES)
+	}
+	for _, path := range []string{"terminos", "como-usar"} {
+		if _, err := os.Stat(filepath.Join(dataDirES, "pages", path, "revisions", "000001", "page.md")); err != nil {
+			t.Errorf("missing Spanish page %s: %v", path, err)
+		}
+	}
+
 	dataDirAll := filepath.Join(dir, "data-all")
 	outAll, err := captureStdout(t, func() error {
 		return run([]string{"seed", "-lang", "all", "-config", missingCfg, "-data", dataDirAll})
@@ -169,10 +202,10 @@ func TestSeedCLIEnglishAndAllWithDataOverride(t *testing.T) {
 	if err != nil {
 		t.Fatalf("seed all: %v", err)
 	}
-	if strings.Count(outAll, "summary: 2 created, 0 skipped") != 2 {
+	if strings.Count(outAll, "summary: 2 created, 0 skipped") != 3 {
 		t.Fatalf("seed all output:\n%s", outAll)
 	}
-	for _, path := range []string{"warunki", "jak-korzystac", "terms", "how-to-use"} {
+	for _, path := range []string{"terms", "how-to-use", "warunki", "jak-korzystac", "terminos", "como-usar"} {
 		if _, err := os.Stat(filepath.Join(dataDirAll, "pages", path, "revisions", "000001", "page.md")); err != nil {
 			t.Errorf("missing page %s: %v", path, err)
 		}
@@ -220,7 +253,7 @@ func TestSeedCLIDryRunAndHelp(t *testing.T) {
 	if err != nil {
 		t.Fatalf("seed -h: %v", err)
 	}
-	for _, needle := range []string{"Usage: mobiki seed", "-lang", "-config", "-data", "-dry-run", seed.SystemAuthorID, "stopped"} {
+	for _, needle := range []string{"Usage: mobiki seed", "-lang", "en (default)", "pl", "es", "all", "-config", "-data", "-dry-run", seed.SystemAuthorID, "stopped"} {
 		if !strings.Contains(helpOut, needle) {
 			t.Errorf("seed help missing %q:\n%s", needle, helpOut)
 		}
@@ -282,10 +315,12 @@ func TestSeedCLIServerServesSeededPagesAndAuthor(t *testing.T) {
 		url  string
 		want string
 	}{
-		{"/warunki", "Warunki i zasady"},
-		{"/jak-korzystac", "Jak korzystać z wiki"},
 		{"/terms", "Terms and rules"},
 		{"/how-to-use", "How to use the wiki"},
+		{"/warunki", "Warunki i zasady"},
+		{"/jak-korzystac", "Jak korzystać z wiki"},
+		{"/terminos", "Términos y normas"},
+		{"/como-usar", "Cómo usar la wiki"},
 		{"/author/" + seed.SystemAuthorID, "Mobiki Team"},
 	} {
 		req := httptest.NewRequest(http.MethodGet, tc.url, nil)

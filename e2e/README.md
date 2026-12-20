@@ -68,12 +68,15 @@ old credential), then logs out and logs in with the newly created credential.
 - Auth: `/login`, `/register`, full-name validation, registration, logout,
   discoverable login, add passkey, duplicate `#2` suffix, session protection
   for `/create` and `/edit`, CSRF rejection, rate limit (last step).
-- Editor: toolbar icons/aria (18 buttons), H1–H3, bold/italic, lists,
+- Editor: toolbar icons/aria (27 buttons, incl. 9 table commands; single
+  scrollable row with arrow controls), H1–H3, bold/italic, lists,
   blockquote Enter behavior, code block + language, divider, external link
   (CSS icon), wiki link, image/PDF/video uploads, video dialog (YouTube/Vimeo
-  embeds + local WebM), Mermaid source, undo/redo, autosave + draft reload,
-  publish, edit lock 423, v2 edit, history, revision, diff, restore v1 → v3,
-  clean `page.md` without block markers and block IDs in `page.json`.
+  embeds + local WebM), Mermaid source, GFM table insert/fill/add-delete rows
+  and columns/column alignment, undo/redo, autosave + draft reload, publish,
+  edit lock 423, v2 edit, history, revision, diff, restore v1 → v3, clean
+  `page.md` (including table Markdown) without block markers and block IDs in
+  `page.json` (including `table`).
 - Display name: validation, change to `Kowal Testowy`, transitional
   `Kowal Testowy (Jan Kowalski)` rendering, `KT` initials, public profile
   without self controls.
@@ -96,8 +99,12 @@ old credential), then logs out and logs in with the newly created credential.
   `click ... javascript:`) does not execute or inject elements, HTML/SVG/disguised
   PNG/JS uploads return 415, oversized upload returns 413, Mermaid lazy-load/CSP
   without console errors.
+- i18n: default config without `lang` renders English UI + default English seed
+  (`terms`, `how-to-use`); `lang=es` with `seed:es` renders Spanish UI and
+  `terminos`/`como-usar`; unknown `lang` is rejected by config validation.
 - Infrastructure smoke: idempotent seed rerun/dry-run, `worker assets --once`,
-  `bash -n` on backup/Fly scripts, `podman compose config`.
+  `bash -n` on backup/Fly scripts, `podman compose config`, documentation
+  presence checks and optional `podman build`.
 
 Unit/integration tests still cover timing-dependent aspects not waited for in
 this mobile suite (30-day display-name retention, heartbeat interval/expiry,

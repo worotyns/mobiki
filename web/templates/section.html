@@ -4,34 +4,34 @@
   <header class="page-header">
     <h1>{{.Data.Title}}</h1>
     {{if .Data.Description}}<p class="page-meta">{{.Data.Description}}</p>{{end}}
-    <p class="page-meta">{{.Data.TotalPages}} {{if eq .Data.TotalPages 1}}page{{else}}pages{{end}} in this section</p>
+    <p class="page-meta">{{t "section.total" (pagesCount .Data.TotalPages)}}</p>
   </header>
   <div class="action-bar">
     {{if .Author}}
-    <a class="button button-primary" href="{{.Data.EditURL}}">Create this page</a>
+    <a class="button button-primary" href="{{.Data.EditURL}}">{{t "section.create_page"}}</a>
     {{else}}
-    <a class="button button-primary" href="{{.Data.LoginURL}}">Create this page</a>
+    <a class="button button-primary" href="{{.Data.LoginURL}}">{{t "section.create_page"}}</a>
     {{end}}
-    <a class="button" href="/index">Index</a>
+    <a class="button" href="/index">{{t "section.index"}}</a>
   </div>
-  <p class="field-hint">This is an automatic section index generated from published page paths. GET requests never create pages.</p>
+  <p class="field-hint">{{t "section.hint"}}</p>
 
   {{if .Data.Children}}
   <section class="section-block" aria-labelledby="section-pages-heading">
-    <h2 id="section-pages-heading">Pages</h2>
+    <h2 id="section-pages-heading">{{t "section.pages"}}</h2>
     {{template "child-page-list" .Data.Children}}
   </section>
   {{end}}
 
   {{if .Data.ChildSections}}
   <section class="section-block" aria-labelledby="section-subsections-heading">
-    <h2 id="section-subsections-heading">Subsections</h2>
+    <h2 id="section-subsections-heading">{{t "section.subsections"}}</h2>
     {{template "section-cards" .Data.ChildSections}}
   </section>
   {{end}}
 
   {{if and (not .Data.Children) (not .Data.ChildSections)}}
-  <p class="empty-state">No pages in this section yet.</p>
+  <p class="empty-state">{{t "section.no_pages"}}</p>
   {{end}}
 </div>
 {{end}}

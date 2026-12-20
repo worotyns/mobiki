@@ -133,6 +133,15 @@ test('toolbar contains all required commands with accessible metadata', () => {
     'image',
     'video',
     'attachment',
+    'table',
+    'table-add-row',
+    'table-del-row',
+    'table-add-col',
+    'table-del-col',
+    'table-del',
+    'table-align-left',
+    'table-align-center',
+    'table-align-right',
   ];
   for (const command of required) {
     assert.ok(TOOLBAR_COMMANDS.includes(command), `missing toolbar command ${command}`);

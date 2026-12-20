@@ -1,4 +1,4 @@
-# Optional Git backup sidecar for Mobiki (#29).
+# Optional Git backup sidecar for Mobiki.
 #
 # Run manually or from a host cron/systemd timer, e.g.:
 #   docker compose -f docker-compose.yml -f docker-compose.git-backup.yml \
@@ -10,7 +10,7 @@
 # Put SSH key/known_hosts in ./secrets/git-backup/ (ignored by .gitignore,
 # never commit them). For HTTPS remotes set GIT_REMOTE_URL and provide
 # credentials via GIT_ASKPASS/credential helper outside this file.
-# See docs/GIT_BACKUP.md.
+# See docs/en/GIT_BACKUP.md.
 services:
   git-backup:
     image: alpine/git:2.56.1

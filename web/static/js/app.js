@@ -2,6 +2,36 @@
 (function () {
   'use strict';
 
+  var I18N = null;
+  function i18nDict() {
+    if (I18N) return I18N;
+    I18N = {};
+    try {
+      if (typeof document !== 'undefined' && typeof document.getElementById === 'function') {
+        var el = document.getElementById('i18n');
+        if (el && el.textContent) {
+          var parsed = JSON.parse(el.textContent);
+          if (parsed && typeof parsed === 'object') I18N = parsed;
+        }
+      }
+    } catch (err) {
+      I18N = {};
+    }
+    return I18N;
+  }
+  function t(key, fallback, vars) {
+    var dict = i18nDict();
+    var text = Object.prototype.hasOwnProperty.call(dict, key) && typeof dict[key] === 'string'
+      ? dict[key]
+      : (fallback || key);
+    if (vars) {
+      text = text.replace(/\{(\w+)\}/g, function (match, name) {
+        return Object.prototype.hasOwnProperty.call(vars, name) ? String(vars[name]) : match;
+      });
+    }
+    return text;
+  }
+
   function registerAlpineComponents() {
     if (!window.Alpine || typeof window.Alpine.data !== 'function') return;
 
@@ -60,7 +90,7 @@
   function showMermaidLoadError(blocks, error) {
     var message = error && typeof error.message === 'string' && error.message.trim() !== ''
       ? error.message.trim().slice(0, 300)
-      : 'Mermaid renderer could not be loaded';
+      : t('js.app.mermaid_load_error', 'Mermaid renderer could not be loaded');
     for (var i = 0; i < blocks.length; i += 1) {
       var block = blocks[i];
       if (!block || (block.dataset && block.dataset.mermaidRendered === 'true')) continue;
@@ -68,7 +98,7 @@
       var output = block.querySelector ? block.querySelector('.mermaid-output') : null;
       if (output) {
         output.hidden = false;
-        output.textContent = 'Could not render Mermaid diagram: ' + message;
+        output.textContent = t('js.app.mermaid_render_error', 'Could not render Mermaid diagram: {message}', { message: message });
         if (output.classList && typeof output.classList.add === 'function') {
           output.classList.add('mermaid-error');
         }
@@ -88,7 +118,7 @@
     }
     if (win && win.__mobikiMermaidLoadPromise) return win.__mobikiMermaidLoadPromise;
     if (!doc || typeof doc.createElement !== 'function') {
-      return Promise.reject(new Error('Document is not available'));
+      return Promise.reject(new Error(t('js.app.document_not_available', 'Document is not available')));
     }
     var promise = new Promise(function (resolve, reject) {
       var script = doc.createElement('script');
@@ -103,15 +133,15 @@
         ) {
           resolve(win.MobikiMermaid);
         } else {
-          reject(new Error('Mermaid bundle did not initialize'));
+          reject(new Error(t('js.app.mermaid_bundle_not_initialized', 'Mermaid bundle did not initialize')));
         }
       };
       script.onerror = function () {
-        reject(new Error('Could not load Mermaid renderer'));
+        reject(new Error(t('js.app.mermaid_load_failed', 'Could not load Mermaid renderer')));
       };
       var parent = doc.head || doc.body || doc.documentElement;
       if (!parent || typeof parent.appendChild !== 'function') {
-        reject(new Error('Document is not ready'));
+        reject(new Error(t('js.app.document_not_ready', 'Document is not ready')));
         return;
       }
       parent.appendChild(script);
@@ -128,7 +158,7 @@
     return loadMermaidScript(win, doc)
       .then(function (lib) {
         if (!lib || typeof lib.renderAll !== 'function') {
-          throw new Error('Mermaid renderer is unavailable');
+          throw new Error(t('js.app.mermaid_unavailable', 'Mermaid renderer is unavailable'));
         }
         return lib.renderAll(root);
       })
@@ -176,7 +206,7 @@
         button.addEventListener('click', function () {
           var status = document.querySelector('[data-reindex-status]');
           button.disabled = true;
-          if (status) status.textContent = 'Rebuilding indexes…';
+          if (status) status.textContent = t('js.app.reindex_rebuilding', 'Rebuilding indexes…');
           fetch('/api/reindex', {
             method: 'POST',
             credentials: 'same-origin',
@@ -188,16 +218,16 @@
             .then(function (response) {
               return response.json().catch(function () { return {}; }).then(function (body) {
                 if (!response.ok) {
-                  throw new Error((body && body.error) || 'Reindex failed');
+                  throw new Error((body && body.error) || t('js.app.reindex_failed', 'Reindex failed'));
                 }
                 return body;
               });
             })
             .then(function () {
-              if (status) status.textContent = 'Indexes rebuilt.';
+              if (status) status.textContent = t('js.app.reindex_done', 'Indexes rebuilt.');
             })
             .catch(function (error) {
-              if (status) status.textContent = error && error.message ? error.message : 'Reindex failed';
+              if (status) status.textContent = error && error.message ? error.message : t('js.app.reindex_failed', 'Reindex failed');
             })
             .then(function () {
               button.disabled = false;

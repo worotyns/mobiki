@@ -21,15 +21,15 @@ func runSeed(args []string) error {
 	var (
 		configPath = fs.String("config", "config.json", "path to JSON configuration file (defaults are used if missing)")
 		dataFlag   = fs.String("data", "", "override data_dir from config")
-		langFlag   = fs.String("lang", seed.LangPL, "seed language: pl, en, or all")
+		langFlag   = fs.String("lang", seed.DefaultLanguage(), "seed language: en (default), pl, es, or all")
 		dryRun     = fs.Bool("dry-run", false, "report what would be created without writing anything")
 	)
 	fs.Usage = func() {
 		out := fs.Output()
 		fmt.Fprintln(out, "Usage: mobiki seed [flags]")
 		fmt.Fprintln(out)
-		fmt.Fprintf(out, "Publish built-in starter pages (%s) as the system author %s (%s).\n",
-			strings.Join(seed.SupportedLanguages(), ", "), seed.SystemAuthorID, seed.SystemAuthorName)
+		fmt.Fprintf(out, "Publish built-in starter pages (%s; default: %s) as the system author %s (%s).\n",
+			strings.Join(seed.SupportedLanguages(), ", "), seed.DefaultLanguage(), seed.SystemAuthorID, seed.SystemAuthorName)
 		fmt.Fprintln(out, "Run this while the Mobiki server is stopped: edit locks live in memory and")
 		fmt.Fprintln(out, "seed writes directly to the same data_dir as the server.")
 		fmt.Fprintln(out, "Existing pages and user drafts are skipped and never overwritten; rerunning is safe.")

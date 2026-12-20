@@ -1,75 +1,72 @@
 {{define "content"}}
 <div class="page-shell contributions-shell">
   <header class="page-header">
-    <h1>Contributions</h1>
-    <p class="page-lead">Mobiki is developed by its maintainer with the help of AI agents. We do not accept external code contributions or pull requests.</p>
+    <h1>{{t "contributions.heading"}}</h1>
+    <p class="page-lead">{{t "contributions.lead"}}</p>
   </header>
 
   <section class="card contributions-section" aria-labelledby="request-task-heading">
-    <h2 id="request-task-heading">How to request a task</h2>
-    <p>Task requests are handled through GitHub Issues. You do not need to write code or open a pull request.</p>
+    <h2 id="request-task-heading">{{t "contributions.request_heading"}}</h2>
+    <p>{{t "contributions.request_intro"}}</p>
     <ol class="contributions-steps">
       <li>
-        Open the <a class="external-link" href="https://github.com/worotyns/mobiki/issues/new/choose" rel="noopener noreferrer">GitHub issue form</a>
-        and choose the template that fits your request. You can also browse
-        <a class="external-link" href="https://github.com/worotyns/mobiki/issues" rel="noopener noreferrer">existing issues</a>
-        to see how requests are discussed and tracked.
+        {{t "contributions.step1_open"}} <a class="external-link" href="https://github.com/worotyns/mobiki/issues/new/choose" rel="noopener noreferrer">{{t "contributions.github_issue_form"}}</a>
+        {{t "contributions.step1_choose"}}
+        <a class="external-link" href="https://github.com/worotyns/mobiki/issues" rel="noopener noreferrer">{{t "contributions.existing_issues"}}</a>
+        {{t "contributions.step1_see"}}
       </li>
       <li>
-        Pick the right template: <strong>Task / feature request</strong> for new behavior or improvements,
-        <strong>Bug report</strong> for something that is broken, or <strong>Content / docs</strong> for wiki content,
-        documentation, or translation requests.
+        {{t "contributions.step2_prefix"}} <strong>{{t "contributions.template_task"}}</strong> {{t "contributions.step2_after_task"}}
+        <strong>{{t "contributions.template_bug"}}</strong> {{t "contributions.step2_after_bug"}} <strong>{{t "contributions.template_content"}}</strong>
+        {{t "contributions.step2_after_content"}}
       </li>
       <li>
-        Describe the goal and context, the expected behavior or acceptance criteria, and any examples or screenshots
-        that help explain the request. Clear, focused requests are easier to triage and verify.
+        {{t "contributions.step3"}}
       </li>
       <li>
-        Do not paste secrets, tokens, passwords, cookies, private keys, personal data, or other sensitive information.
-        Issue content is public.
+        {{t "contributions.step4"}}
       </li>
     </ol>
   </section>
 
   <section class="card contributions-section" aria-labelledby="what-next-heading">
-    <h2 id="what-next-heading">What happens next</h2>
+    <h2 id="what-next-heading">{{t "contributions.next_heading"}}</h2>
     <ol class="contributions-steps">
-      <li>The maintainer triages the issue and decides whether it is in scope and what priority it gets.</li>
-      <li>The maintainer implements accepted tasks with AI agents and subagents.</li>
-      <li>Changes are tested, reviewed by the maintainer, and committed to the repository.</li>
-      <li>The issue is updated with progress, questions, decisions, and the outcome.</li>
-      <li>Released changes ship as a tagged release and container image published to GHCR.</li>
+      <li>{{t "contributions.next1"}}</li>
+      <li>{{t "contributions.next2"}}</li>
+      <li>{{t "contributions.next3"}}</li>
+      <li>{{t "contributions.next4"}}</li>
+      <li>{{t "contributions.next5"}}</li>
     </ol>
-    <p>You can follow the workflow in the <a class="external-link" href="https://github.com/worotyns/mobiki/issues" rel="noopener noreferrer">GitHub issue tracker</a>.</p>
+    <p>{{t "contributions.follow_prefix"}} <a class="external-link" href="https://github.com/worotyns/mobiki/issues" rel="noopener noreferrer">{{t "contributions.github_issue_tracker"}}</a>.</p>
   </section>
 
   <section class="card contributions-section contributions-not-accepted" aria-labelledby="not-accepted-heading">
-    <h2 id="not-accepted-heading">What we do not accept</h2>
-    <p><strong>We do not accept external contributions or pull requests.</strong> Pull requests will be closed without being merged.</p>
+    <h2 id="not-accepted-heading">{{t "contributions.not_accepted_heading"}}</h2>
+    <p><strong>{{t "contributions.not_accepted_lead"}}</strong></p>
     <ul>
-      <li>There is no invitation to co-develop code or join the project as an external code contributor.</li>
-      <li>The maintainer decides the scope, design, and priorities of the project.</li>
-      <li>Submitting an issue does not guarantee that it will be implemented.</li>
-      <li>We do not provide private support contacts; keep requests in public GitHub Issues.</li>
+      <li>{{t "contributions.not_accepted1"}}</li>
+      <li>{{t "contributions.not_accepted2"}}</li>
+      <li>{{t "contributions.not_accepted3"}}</li>
+      <li>{{t "contributions.not_accepted4"}}</li>
     </ul>
   </section>
 
   <section class="card contributions-section" aria-labelledby="wiki-content-heading">
-    <h2 id="wiki-content-heading">Wiki content vs software</h2>
+    <h2 id="wiki-content-heading">{{t "contributions.wiki_heading"}}</h2>
     <p>
-      Editing wiki pages is separate from contributing to Mobiki software. Signed-in authors can create and edit wiki
-      pages after signing in with a passkey: <a href="/login">log in</a> or <a href="/create">create a page</a>.
-      Editing wiki content is not a code contribution; software features and fixes are requested only through GitHub Issues.
+      {{t "contributions.wiki_p1_prefix"}} <a href="/login">{{t "contributions.log_in"}}</a> {{t "contributions.or"}} <a href="/create">{{t "contributions.create_a_page"}}</a>.
+      {{t "contributions.wiki_p1_suffix"}}
     </p>
   </section>
 
   <section class="card contributions-section" aria-labelledby="project-license-heading">
-    <h2 id="project-license-heading">Project and license</h2>
+    <h2 id="project-license-heading">{{t "contributions.license_heading"}}</h2>
     <p>
-      Mobiki source code is hosted in the
-      <a class="external-link" href="https://github.com/worotyns/mobiki" rel="noopener noreferrer">worotyns/mobiki</a>
-      repository and released under the
-      <a class="external-link" href="https://github.com/worotyns/mobiki/blob/main/LICENSE" rel="noopener noreferrer">MIT License</a>.
+      {{t "contributions.license_hosted"}}
+      <a class="external-link" href="https://github.com/worotyns/mobiki" rel="noopener noreferrer">{{t "contributions.license_repo"}}</a>
+      {{t "contributions.license_released"}}
+      <a class="external-link" href="https://github.com/worotyns/mobiki/blob/main/LICENSE" rel="noopener noreferrer">{{t "contributions.license_mit"}}</a>.
     </p>
   </section>
 </div>

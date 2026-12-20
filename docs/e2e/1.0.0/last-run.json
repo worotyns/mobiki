@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-20T13:01:30.263Z",
+  "generated_at": "2026-12-20T13:36:41.125Z",
   "status": "pass",
   "environment": {
     "node": "v24.22.1",
@@ -20,102 +20,107 @@
     {
       "name": "auth-register-and-validation",
       "status": "pass",
-      "durationMs": 1376
+      "durationMs": 1595
     },
     {
       "name": "auth-csrf-and-session-protection",
       "status": "pass",
-      "durationMs": 898
+      "durationMs": 907
     },
     {
       "name": "auth-discoverable-login-add-passkey-and-duplicate-suffix",
       "status": "pass",
-      "durationMs": 1496
+      "durationMs": 1668
     },
     {
       "name": "editor-create-rich-page",
       "status": "pass",
-      "durationMs": 10296
+      "durationMs": 12231
     },
     {
       "name": "history-diff-restore",
       "status": "pass",
-      "durationMs": 4289
+      "durationMs": 4348
     },
     {
       "name": "create-section-page",
       "status": "pass",
-      "durationMs": 1999
+      "durationMs": 2000
     },
     {
       "name": "display-name-change-and-profile",
       "status": "pass",
-      "durationMs": 1335
+      "durationMs": 1305
     },
     {
       "name": "mcp-tokens-tools-scope-revoke",
       "status": "pass",
-      "durationMs": 2611
+      "durationMs": 2911
     },
     {
       "name": "public-home-navigation-footer",
       "status": "pass",
-      "durationMs": 416
+      "durationMs": 435
     },
     {
       "name": "public-seed-pages",
       "status": "pass",
-      "durationMs": 664
+      "durationMs": 649
     },
     {
       "name": "public-discovery-pages",
       "status": "pass",
-      "durationMs": 2896
+      "durationMs": 2971
     },
     {
       "name": "public-sections-breadcrumbs",
       "status": "pass",
-      "durationMs": 1330
+      "durationMs": 1365
     },
     {
       "name": "public-author-profiles",
       "status": "pass",
-      "durationMs": 565
+      "durationMs": 595
     },
     {
       "name": "seo-og-favicon",
       "status": "pass",
-      "durationMs": 888
+      "durationMs": 905
     },
     {
       "name": "pwa-manifest-service-worker",
       "status": "pass",
-      "durationMs": 266
+      "durationMs": 261
     },
     {
       "name": "mermaid-lazy-load-and-csp",
       "status": "pass",
-      "durationMs": 2247
+      "durationMs": 2342
     },
     {
       "name": "security-xss-upload-path",
       "status": "pass",
-      "durationMs": 349
+      "durationMs": 394
     },
     {
       "name": "rate-limit-auth-api",
       "status": "pass",
-      "durationMs": 157
+      "durationMs": 164
     },
     {
       "name": "secrets-not-in-server-log",
       "status": "pass",
-      "durationMs": 1
+      "durationMs": 0
+    },
+    {
+      "name": "i18n-languages-seeds-and-fallback",
+      "status": "pass",
+      "durationMs": 1547
     },
     {
       "name": "infra-seed-idempotent-worker-and-scripts",
       "status": "pass",
-      "durationMs": 815
+      "durationMs": 5160
     }
   ]
 }

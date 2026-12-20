@@ -3,7 +3,8 @@
 // Enabled nodes/marks: doc, paragraph, text, heading (1-3), bold, italic,
 // link, wikiLink, bulletList, orderedList, listItem (single paragraph),
 // blockquote (single paragraph), codeBlock, horizontalRule, image (block),
-// video (block atom), plus undo/redo and a blockId plugin.
+// video (block atom), table (rows/cells, single paragraph per cell), plus
+// undo/redo and a blockId plugin.
 //
 // Disabled from StarterKit: strike, underline, inline code, hardBreak, link
 // (replaced by our validating Link), blockquote/list defaults (replaced by
@@ -15,6 +16,7 @@ import Link from '@tiptap/extension-link';
 import Image from '@tiptap/extension-image';
 import { BulletList, OrderedList, ListItem } from '@tiptap/extension-list';
 import Blockquote from '@tiptap/extension-blockquote';
+import { Table, TableRow, TableCell, TableHeader } from '@tiptap/extension-table';
 import { Plugin, PluginKey, TextSelection } from '@tiptap/pm/state';
 
 import {
@@ -38,6 +40,7 @@ export const BLOCK_ID_TYPES = [
   'horizontalRule',
   'image',
   'video',
+  'table',
 ];
 
 export const WikiLink = Mark.create({
@@ -426,6 +429,15 @@ export function createEditorExtensions() {
     AssetImage,
     WikiLink,
     Video,
+    Table.configure({
+      resizable: false,
+      renderWrapper: true,
+      lastColumnResizable: false,
+      allowTableNodeSelection: true,
+    }),
+    TableRow,
+    TableCell,
+    TableHeader,
     BlockId,
   ];
 }

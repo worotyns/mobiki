@@ -2,14 +2,14 @@
 <div class="page-shell index-shell">
   {{template "breadcrumbs" .Data.Breadcrumbs}}
   <header class="page-header">
-    <h1>Index</h1>
-    <p class="page-meta">All published pages on {{.SiteName}}.</p>
-    {{if .Data.TotalPages}}<p class="page-meta">{{.Data.TotalPages}} {{if eq .Data.TotalPages 1}}page{{else}}pages{{end}} total</p>{{end}}
+    <h1>{{t "index.heading"}}</h1>
+    <p class="page-meta">{{t "index.meta" .SiteName}}</p>
+    {{if .Data.TotalPages}}<p class="page-meta">{{t "index.total" (pagesCount .Data.TotalPages)}}</p>{{end}}
   </header>
   {{if .Data.Sections}}
     {{range .Data.Sections}}
     <section class="card index-section" aria-label="{{.Title}}">
-      <h2 class="index-section-title"><a href="{{pageURL .Path}}">{{.Title}}</a> <span class="section-count">{{.PageCount}} {{if eq .PageCount 1}}page{{else}}pages{{end}}</span></h2>
+      <h2 class="index-section-title"><a href="{{pageURL .Path}}">{{.Title}}</a> <span class="section-count">{{pagesCount .PageCount}}</span></h2>
       {{if .Description}}<p class="section-card-desc">{{.Description}}</p>{{end}}
       <ul class="list-reset index-page-list">
         {{range .Pages}}
@@ -22,7 +22,7 @@
     </section>
     {{end}}
   {{else}}
-    <p class="empty-state">No pages yet.</p>
+    <p class="empty-state">{{t "index.no_pages"}}</p>
   {{end}}
 </div>
 {{end}}

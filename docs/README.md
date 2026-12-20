@@ -1,12 +1,11 @@
-# Documentation
+# Mobiki documentation
 
-- [Backup and restore](BACKUP.md) — restic standard, retention, verification, full and single-page restore (currently in Polish).
-- [Optional Git backup](GIT_BACKUP.md) — auto-commit/push of wiki text data, security notes, scheduling (currently in Polish).
-- [Optional S3-compatible object storage and async uploads](OBJECT_STORAGE.md) — asset storage backends, credentials, worker, migration (English).
-- [Security audit — OWASP Top 10 (1.0.0)](SECURITY_AUDIT.md) — scope, tools/results, findings, fixes, regression tests and accepted risks (English).
-- [Fly.io deployment example](../examples/fly.io/README.md) — one Machine, one volume, HTTPS, backups (currently in Polish).
-- [Contributing guide](../CONTRIBUTING.md) — issues yes, external pull requests no.
-- [Project README](../README.md) — features, configuration, security, MCP, development.
-- [MIT License](../LICENSE).
+Choose a language. English is the default.
 
-Translations of the Polish guides are planned.
+- **English:** [Deployment](en/DEPLOYMENT.md) · [Backup and restore](en/BACKUP.md) · [Git backup](en/GIT_BACKUP.md) · [Object storage](en/OBJECT_STORAGE.md) · [Security audit](en/SECURITY_AUDIT.md)
+- **Polski:** [Wdrożenie](pl/DEPLOYMENT.md) · [Kopie zapasowe i odtwarzanie](pl/BACKUP.md) · [Backup Git](pl/GIT_BACKUP.md) · [Object storage](pl/OBJECT_STORAGE.md) · [Audyt bezpieczeństwa](pl/SECURITY_AUDIT.md)
+- **Español:** [Despliegue](es/DEPLOYMENT.md) · [Copias de seguridad y restauración](es/BACKUP.md) · [Copia Git](es/GIT_BACKUP.md) · [Almacenamiento de objetos](es/OBJECT_STORAGE.md) · [Auditoría de seguridad](es/SECURITY_AUDIT.md)
+
+Other project resources: [README](../README.md) · [Fly.io example](../examples/fly.io/README.md) · [Contributing](../CONTRIBUTING.md) · [MIT License](../LICENSE).
+
+`concept.md` is a historical Polish concept document and is not part of the translated operational documentation.

@@ -1,8 +1,8 @@
 # Opcjonalny backup Git
 
-Git jest **opcjonalnym** mechanizmem backupu i wersjonowania danych Mobiki. Nie jest wymagany do działania aplikacji, a historia rewizji Mobiki działa niezależnie od Git. Standardowym, pełnym backupem (w tym dużych assetów i odtwarzania po awarii) pozostaje backup restic opisany w [`docs/BACKUP.md`](BACKUP.md) — Git go nie zastępuje.
+Git jest **opcjonalnym** mechanizmem backupu i wersjonowania danych Mobiki. Nie jest wymagany do działania aplikacji, a historia rewizji Mobiki działa niezależnie od Git. Standardowym, pełnym backupem (w tym dużych assetów i odtwarzania po awarii) pozostaje backup restic opisany w [`BACKUP.md`](BACKUP.md) — Git go nie zastępuje.
 
-Skrypt [`scripts/git-backup.sh`](../scripts/git-backup.sh) inicjuje repozytorium w katalogu danych (jeśli go nie ma), commituje zmiany z datą i wypycha branch do skonfigurowanego remote'u. Nie wymaga zmian w runtime ani w `config.json`.
+Skrypt [`scripts/git-backup.sh`](../../scripts/git-backup.sh) inicjuje repozytorium w katalogu danych (jeśli go nie ma), commituje zmiany z datą i wypycha branch do skonfigurowanego remote'u. Nie wymaga zmian w runtime ani w `config.json`.
 
 ## Kiedy Git ma sens, a kiedy nie
 
@@ -189,7 +189,7 @@ Użytkownik `mobiki` musi mieć prawo zapisu do katalogu danych (m.in. do `.git`
 
 ## Docker Compose (opcjonalny sidecar)
 
-W repozytorium jest [`docker-compose.git-backup.yml`](../docker-compose.git-backup.yml) z profilem `git-backup`. Używa obrazu `alpine/git` (doinstalowuje `bash` przy starcie), montuje skrypt, wolumen `mobiki-data` oraz katalog `./secrets/git-backup` jako `/root/.ssh`. Kontener działa jako root (potrzebny `apk add` i zapis `.git` w wolumenie); sam katalog danych i pliki Mobiki nie są modyfikowane poza `.git`/`.gitignore`.
+W repozytorium jest [`docker-compose.git-backup.yml`](../../docker-compose.git-backup.yml) z profilem `git-backup`. Używa obrazu `alpine/git` (doinstalowuje `bash` przy starcie), montuje skrypt, wolumen `mobiki-data` oraz katalog `./secrets/git-backup` jako `/root/.ssh`. Kontener działa jako root (potrzebny `apk add` i zapis `.git` w wolumenie); sam katalog danych i pliki Mobiki nie są modyfikowane poza `.git`/`.gitignore`.
 
 Przygotowanie (katalog `secrets/` jest w `.gitignore` repo — nigdy nie commituj kluczy):
 

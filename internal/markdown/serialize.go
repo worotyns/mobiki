@@ -48,6 +48,12 @@ func serializeBlock(block model.Block) (string, error) {
 		}
 		lines := strings.Split(body, "\n")
 		for i := range lines {
+			if i+1 < len(lines) && looksLikeTableHeader(lines[i], lines[i+1]) {
+				// Escape pipes so a paragraph line pair cannot be re-read as a
+				// table header and delimiter.
+				lines[i] = escapeUnescapedPipes(lines[i])
+				continue
+			}
 			if looksLikeBlockStart(lines[i]) || blockMarkerRe.MatchString(lines[i]) {
 				lines[i] = "\\" + lines[i]
 			}
@@ -139,6 +145,9 @@ func serializeBlock(block model.Block) (string, error) {
 			return "", err
 		}
 		return ":::video\n" + src.Src + "\n:::", nil
+
+	case model.BlockTable:
+		return serializeTable(block)
 
 	default:
 		return "", fmt.Errorf("unsupported block type %q", block.Type)

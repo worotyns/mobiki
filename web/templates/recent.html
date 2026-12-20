@@ -1,8 +1,8 @@
 {{define "content"}}
 <div class="page-shell">
   <div class="page-header">
-    <h1>Recent changes</h1>
-    <p class="page-meta">Most recently updated pages.</p>
+    <h1>{{t "recent.heading"}}</h1>
+    <p class="page-meta">{{t "recent.lead"}}</p>
   </div>
   {{if .Data.Pages}}
   <ul class="list-reset page-list">
@@ -10,15 +10,15 @@
     <li>
       <a class="list-title" href="{{pageURL .Path}}">{{if .Title}}{{.Title}}{{else}}{{.Path}}{{end}}</a>
       <div class="list-meta">
-        <code>{{.Path}}</code> · updated <time datetime="{{isoDate .UpdatedAt}}">{{formatDate .UpdatedAt}}</time>
-        {{if .AuthorID}} by <a href="{{authorURL .AuthorID}}">{{.AuthorName}}</a>{{end}}
+        <code>{{.Path}}</code> · {{t "common.updated"}} <time datetime="{{isoDate .UpdatedAt}}">{{formatDate .UpdatedAt}}</time>
+        {{if .AuthorID}} {{t "common.by"}} <a href="{{authorURL .AuthorID}}">{{.AuthorName}}</a>{{end}}
       </div>
       {{if .Excerpt}}<p class="excerpt">{{.Excerpt}}</p>{{end}}
     </li>
     {{end}}
   </ul>
   {{else}}
-  <p>No pages yet.</p>
+  <p>{{t "recent.no_pages"}}</p>
   {{end}}
 </div>
 {{end}}

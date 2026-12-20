@@ -31,7 +31,7 @@ func TestDisplayNameFormVisibilityCSRFAndAuthorization(t *testing.T) {
 		`method="post"`,
 		`name="csrf_token"`,
 		`value="` + sess.CSRFToken + `"`,
-		`for="display-name-new">Imię i nazwisko</label>`,
+		`for="display-name-new">Full name</label>`,
 		`name="display_name"`,
 		`maxlength="80"`,
 		`autocomplete="name"`,

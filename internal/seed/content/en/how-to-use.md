@@ -71,4 +71,4 @@ Read more about the rules and changing your nickname in [[terms]].
 
 Every publication is an immutable revision with preserved authorship and stable block IDs. Older versions can be viewed, compared (diff), and restored; restoring creates a new revision, so nothing disappears from history.
 
-Optionally, an administrator can back up the data with Git or restic. See the repository documentation for [backup](https://github.com/worotyns/mobiki/blob/main/docs/BACKUP.md) and [Git backup](https://github.com/worotyns/mobiki/blob/main/docs/GIT_BACKUP.md). Remember that backups and logs may still contain older versions of content and names.
+Optionally, an administrator can back up the data with Git or restic. See the repository documentation for [backup](https://github.com/worotyns/mobiki/blob/main/docs/en/BACKUP.md) and [Git backup](https://github.com/worotyns/mobiki/blob/main/docs/en/GIT_BACKUP.md). Remember that backups and logs may still contain older versions of content and names.

@@ -33,11 +33,13 @@ const (
 	// SystemAuthorName is the display name of the system seed author.
 	SystemAuthorName = "Mobiki Team"
 
-	// LangPL and LangEN are the supported seed languages. LangAll expands to
-	// both languages in CLI usage.
-	LangPL  = "pl"
-	LangEN  = "en"
-	LangAll = "all"
+	// LangEN, LangPL, and LangES are the supported seed languages. LangAll
+	// expands to all languages in CLI usage.
+	LangEN      = "en"
+	LangPL      = "pl"
+	LangES      = "es"
+	LangAll     = "all"
+	LangDefault = LangEN
 
 	// Result and author statuses reported by Apply.
 	StatusCreated     = "created"
@@ -53,7 +55,7 @@ const (
 	SkipReasonDraft  = "draft already exists for this path"
 )
 
-//go:embed content/pl/*.md content/en/*.md
+//go:embed content/en/*.md content/pl/*.md content/es/*.md
 var contentFS embed.FS
 
 type pageSpec struct {
@@ -92,6 +94,20 @@ var catalogs = map[string][]pageSpec{
 			file:  "content/en/how-to-use.md",
 		},
 	},
+	LangES: {
+		{
+			path:  "terminos",
+			title: "Términos y normas",
+			tags:  []string{"meta"},
+			file:  "content/es/terminos.md",
+		},
+		{
+			path:  "como-usar",
+			title: "Cómo usar la wiki",
+			tags:  []string{"meta"},
+			file:  "content/es/como-usar.md",
+		},
+	},
 }
 
 // Page is one embedded seed page.
@@ -106,8 +122,8 @@ type Page struct {
 type Options struct {
 	// DataDir is the Mobiki data directory (same value as config.data_dir).
 	DataDir string
-	// Lang selects the seed language: "pl" or "en" (not "all"; expand it with
-	// ExpandLanguages).
+	// Lang selects the seed language: "en", "pl", or "es" (not "all"; expand
+	// it with ExpandLanguages).
 	Lang string
 	// DryRun reports what would change without creating authors or pages.
 	DryRun bool
@@ -158,36 +174,43 @@ func (r *Report) countStatus(status string) int {
 
 // SupportedLanguages returns the languages accepted by Pages and Apply.
 func SupportedLanguages() []string {
-	return []string{LangPL, LangEN}
+	return []string{LangEN, LangPL, LangES}
 }
 
-// ExpandLanguages parses a CLI language selector: "pl", "en", or "all".
+// DefaultLanguage returns the language used when the CLI language flag is omitted.
+func DefaultLanguage() string {
+	return LangDefault
+}
+
+// ExpandLanguages parses a CLI language selector: "en", "pl", "es", or "all".
 func ExpandLanguages(raw string) ([]string, error) {
 	switch strings.ToLower(strings.TrimSpace(raw)) {
 	case LangPL:
 		return []string{LangPL}, nil
 	case LangEN:
 		return []string{LangEN}, nil
+	case LangES:
+		return []string{LangES}, nil
 	case LangAll:
-		return []string{LangPL, LangEN}, nil
+		return []string{LangEN, LangPL, LangES}, nil
 	default:
-		return nil, fmt.Errorf("invalid language %q: expected %s, %s, or %s", raw, LangPL, LangEN, LangAll)
+		return nil, fmt.Errorf("invalid language %q: expected %s, %s, %s, or %s", raw, LangEN, LangPL, LangES, LangAll)
 	}
 }
 
 func normalizeLang(raw string) (string, error) {
 	lang := strings.ToLower(strings.TrimSpace(raw))
 	switch lang {
-	case LangPL, LangEN:
+	case LangPL, LangEN, LangES:
 		return lang, nil
 	case LangAll:
-		return "", fmt.Errorf("language %q expands to multiple languages; pass %s or %s to Pages/Apply", raw, LangPL, LangEN)
+		return "", fmt.Errorf("language %q expands to multiple languages; pass %s, %s, or %s to Pages/Apply", raw, LangEN, LangPL, LangES)
 	default:
-		return "", fmt.Errorf("unsupported seed language %q: expected %s or %s", raw, LangPL, LangEN)
+		return "", fmt.Errorf("unsupported seed language %q: expected %s, %s, or %s", raw, LangEN, LangPL, LangES)
 	}
 }
 
-// Pages returns the embedded starter pages for lang ("pl" or "en").
+// Pages returns the embedded starter pages for lang ("en", "pl", or "es").
 func Pages(lang string) ([]Page, error) {
 	norm, err := normalizeLang(lang)
 	if err != nil {

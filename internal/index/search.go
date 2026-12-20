@@ -123,6 +123,15 @@ func documentPlainText(doc model.Document) string {
 		case model.BlockImage:
 			b.WriteString(block.Alt)
 			b.WriteByte(' ')
+		case model.BlockTable:
+			for _, cell := range block.Header {
+				appendInlineText(&b, cell)
+			}
+			for _, row := range block.Rows {
+				for _, cell := range row {
+					appendInlineText(&b, cell)
+				}
+			}
 		}
 		b.WriteByte(' ')
 	}

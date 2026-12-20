@@ -1,7 +1,7 @@
 {{define "content"}}
 <div class="page-shell">
   <div class="page-header">
-    <h1>Create page</h1>
+    <h1>{{t "create.heading"}}</h1>
     <p class="page-meta"><code>{{.Data.Path}}</code></p>
   </div>
   {{if .Data.Error}}
@@ -10,12 +10,12 @@
   <form class="card" action="{{pageURL .Data.Path}}/create" method="post">
     <input type="hidden" name="csrf_token" value="{{.CSRF}}">
     <div class="field">
-      <label for="page-title">Title</label>
+      <label for="page-title">{{t "create.title_label"}}</label>
       <input id="page-title" name="title" value="{{.Data.Title}}" required autocomplete="off">
     </div>
     <div class="action-bar">
-      <button class="button-primary" type="submit">Create page</button>
-      <a class="button" href="{{pageURL .Data.Path}}">Cancel</a>
+      <button class="button-primary" type="submit">{{t "create.submit"}}</button>
+      <a class="button" href="{{pageURL .Data.Path}}">{{t "create.cancel"}}</a>
     </div>
   </form>
 </div>

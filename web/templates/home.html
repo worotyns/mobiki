@@ -2,40 +2,40 @@
 <div class="page-shell home-shell">
   <header class="page-header">
     <h1>{{.SiteName}}</h1>
-    <p class="page-meta">A lightweight, self-hosted wiki.</p>
+    <p class="page-meta">{{t "home.tagline"}}</p>
   </header>
 
   <section class="home-sections" aria-labelledby="sections-heading">
     <div class="section-heading-row">
-      <h2 id="sections-heading">Sections</h2>
-      <a class="section-heading-link" href="/index">Full index</a>
+      <h2 id="sections-heading">{{t "home.sections"}}</h2>
+      <a class="section-heading-link" href="/index">{{t "home.full_index"}}</a>
     </div>
     {{if .Data.Sections}}
       {{template "section-cards" .Data.Sections}}
     {{else}}
-      <p class="empty-state">No sections yet.</p>
+      <p class="empty-state">{{t "home.no_sections"}}</p>
     {{end}}
   </section>
 
   <section class="home-recent" aria-labelledby="recent-heading">
-    <h2 id="recent-heading">Recently changed</h2>
+    <h2 id="recent-heading">{{t "home.recent"}}</h2>
     {{if .Data.Recent}}
     <ul class="list-reset page-list">
       {{range .Data.Recent}}
       <li>
         <a class="list-title" href="{{pageURL .Path}}">{{if .Title}}{{.Title}}{{else}}{{.Path}}{{end}}</a>
         <div class="list-meta">
-          <code>{{.Path}}</code> · updated <time datetime="{{isoDate .UpdatedAt}}">{{formatDate .UpdatedAt}}</time>
-          {{if .AuthorID}} by <a href="{{authorURL .AuthorID}}">{{.AuthorName}}</a>{{end}}
+          <code>{{.Path}}</code> · {{t "common.updated"}} <time datetime="{{isoDate .UpdatedAt}}">{{formatDate .UpdatedAt}}</time>
+          {{if .AuthorID}} {{t "common.by"}} <a href="{{authorURL .AuthorID}}">{{.AuthorName}}</a>{{end}}
         </div>
         {{if .Excerpt}}<p class="excerpt">{{.Excerpt}}</p>{{end}}
       </li>
       {{end}}
     </ul>
     {{else}}
-    <p class="empty-state">No pages yet.</p>
+    <p class="empty-state">{{t "home.no_pages"}}</p>
     {{end}}
-    <p><a href="/recent">View all recent changes</a></p>
+    <p><a href="/recent">{{t "home.view_all_recent"}}</a></p>
   </section>
 </div>
 {{end}}

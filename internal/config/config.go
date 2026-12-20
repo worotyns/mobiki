@@ -21,6 +21,10 @@ import (
 
 const (
 	DefaultSiteName      = "Mobiki"
+	DefaultLang          = "en"
+	LangEN               = "en"
+	LangPL               = "pl"
+	LangES               = "es"
 	DefaultOGImage       = "" // dynamic per-page SVG generator (/og/{page-path}.svg)
 	OGImageAuto          = "auto"
 	MaxOGImageURLLength  = 512
@@ -157,6 +161,7 @@ func (s *S3StorageConfig) UnmarshalJSON(data []byte) error {
 // Config is the runtime configuration. Durations are strings accepting Go duration syntax.
 type Config struct {
 	SiteName      string             `json:"site_name"`
+	Lang          string             `json:"lang,omitempty"`
 	Favicon       string             `json:"favicon,omitempty"`
 	OGImage       string             `json:"og_image,omitempty"`
 	SEO           SEOConfig          `json:"seo,omitempty"`
@@ -183,6 +188,7 @@ type Config struct {
 func Default() Config {
 	return Config{
 		SiteName:                  DefaultSiteName,
+		Lang:                      DefaultLang,
 		OGImage:                   DefaultOGImage,
 		BaseURL:                   DefaultBaseURL,
 		DataDir:                   DefaultDataDir,
@@ -238,6 +244,15 @@ func (c *Config) Validate() error {
 		c.SiteName = DefaultSiteName
 	}
 	c.SiteName = strings.TrimSpace(c.SiteName)
+	c.Lang = strings.ToLower(strings.TrimSpace(c.Lang))
+	if c.Lang == "" {
+		c.Lang = DefaultLang
+	}
+	switch c.Lang {
+	case LangEN, LangPL, LangES:
+	default:
+		return fmt.Errorf("invalid lang %q: expected %q, %q or %q", c.Lang, LangEN, LangPL, LangES)
+	}
 	if c.BaseURL == "" {
 		c.BaseURL = DefaultBaseURL
 	}
@@ -703,6 +718,16 @@ func isFaviconPathRune(r rune) bool {
 	default:
 		return false
 	}
+}
+
+// EffectiveLang returns the configured UI language, defaulting to "en" for
+// empty or omitted values.
+func (c Config) EffectiveLang() string {
+	lang := strings.ToLower(strings.TrimSpace(c.Lang))
+	if lang == "" {
+		return DefaultLang
+	}
+	return lang
 }
 
 // SecureCookies reports whether cookies should carry the Secure attribute.

@@ -12,7 +12,7 @@ Ten dokument opisuje:
 - krok po kroku restore pełny oraz pojedynczej strony/rewizji,
 - test restore na osobnym katalogu bez dotykania produkcji.
 
-Opcjonalny backup z użyciem Git (auto-commit/push, zasady bezpieczeństwa) opisuje [`docs/GIT_BACKUP.md`](GIT_BACKUP.md). Git nie zastępuje backupu dużych assetów ani zaszyfrowanego repozytorium restic — to uzupełniające się opcje.
+Opcjonalny backup z użyciem Git (auto-commit/push, zasady bezpieczeństwa) opisuje [`GIT_BACKUP.md`](GIT_BACKUP.md). Git nie zastępuje backupu dużych assetów ani zaszyfrowanego repozytorium restic — to uzupełniające się opcje.
 
 ## Co backupować, a czego nie
 
@@ -27,12 +27,11 @@ Opcjonalny backup z użyciem Git (auto-commit/push, zasady bezpieczeństwa) opis
 | `data/assets/` | Assety: `images/`, `audio/`, `video/`, `attachments/` (pary `content` + `asset.json`). |
 | `data/drafts/` | Niepublikowane szkice (`<page_id>.json`). **Opcjonalnie** — to świadoma decyzja użytkownika. Przykłady w tym dokumencie domyślnie je uwzględniają, żeby nie tracić pracy w toku; jeśli nie chcesz ich backupować, wyklucz `drafts/` (patrz niżej). |
 | `config.json` (lub ścieżka z `-config`) | Konfiguracja aplikacji, w tym `base_url`, z którego wynikają RP ID/origin WebAuthn oraz domyślne `Secure` cookies. Backupuj razem z danymi lub osobno. Jeśli plik konfiguracyjny leży wewnątrz `data/`, zostanie objęty backupem katalogu danych. |
-
 | `data/upload-jobs/` | Robocze pliki staging i statusy asynchronicznych uploadów (krótkotrwałe, wykluczone z backupu). |
 
 Dodatkowe uwagi:
 
-- **Opcjonalny object storage (`asset_storage.backend: "s3"`):** jeśli assety są w S3-compatible (AWS S3/R2/B2/Garage), `data/assets/` nie zawiera treści ani metadanych assetów — backupuj je mechanizmami bucketu (versioning, replikacja, lifecycle) lub osobnym backupem obiektów. Resticy nadal obejmuje strony, rewizje, autorów, szkice i `config.json`. Szczegóły, konfiguracja, worker i ograniczenia: [`docs/OBJECT_STORAGE.md`](OBJECT_STORAGE.md).
+- **Opcjonalny object storage (`asset_storage.backend: "s3"`):** jeśli assety są w S3-compatible (AWS S3/R2/B2/Garage), `data/assets/` nie zawiera treści ani metadanych assetów — backupuj je mechanizmami bucketu (versioning, replikacja, lifecycle) lub osobnym backupem obiektów. Restic nadal obejmuje strony, rewizje, autorów, szkice i `config.json`. Szczegóły, konfiguracja, worker i ograniczenia: [`OBJECT_STORAGE.md`](OBJECT_STORAGE.md).
 - `data/.gitignore` jest nieszkodliwy — może zostać w snapshocie.
 - `data/indexes/` nie jest potrzebny w backupie; patrz niżej.
 - Jeśli używasz własnej ścieżki `-config` lub `data_dir` innej niż `./data`, odpowiednio ustaw montowania w `docker-compose.backup.yml` albo zmienne `MOBIKI_CONFIG_FILE` / `MOBIKI_DATA_DIR` skryptu.
@@ -443,4 +442,4 @@ Uwagi do testu:
 - **`base_url` i passkeys**: WebAuthn jest powiązany z domeną/originem z `config.json`; backupuj konfigurację razem z `authors/` i po restore nie zmieniaj `base_url` bez świadomej decyzji (zmiana wymaga ponownej rejestracji passkeys).
 - **`drafts/`**: domyślnie uwzględniane w przykładach; to niepublikowane treści — zdecyduj świadomie, czy chcesz je backupować i gdzie trzymasz repozytorium.
 - **Wersja obrazu**: `docker-compose.backup.yml` pinuje `restic/restic:0.20.0`; przy aktualizacji zmieniaj tag świadomie i po zmianie wykonaj test restore.
-- **Git jako uzupełnienie**: [`docs/GIT_BACKUP.md`](GIT_BACKUP.md) opisuje opcjonalny backup Git (auto-commit/push). Nie commituj do Git sekretów, sesji ani `indexes/`, a `drafts/` traktuj jako świadomą decyzję.
+- **Git jako uzupełnienie**: [`GIT_BACKUP.md`](GIT_BACKUP.md) opisuje opcjonalny backup Git (auto-commit/push). Nie commituj do Git sekretów, sesji ani `indexes/`, a `drafts/` traktuj jako świadomą decyzję.

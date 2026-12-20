@@ -1,5 +1,5 @@
 # Backup i restore Mobiki z restic (szyfrowane, deduplikowane repozytorium).
-# Pełny standard, retencja i procedura restore: docs/BACKUP.md.
+# Pełny standard, retencja i procedura restore: docs/en/BACKUP.md.
 #
 # Ten plik służy do jednorazowych wywołań, nie do `up -d`:
 #   docker compose -f docker-compose.backup.yml run --rm restic init
@@ -14,7 +14,7 @@
 #   # utwórz secrets/restic-password z długim hasłem i chmod 600
 # Nie commituj .env, secrets/ ani lokalnego repozytorium restic.
 
-# Opcjonalny object storage S3-compatible dla assetów (#42): docs/OBJECT_STORAGE.md.
+# Opcjonalny object storage S3-compatible dla assetów: docs/en/OBJECT_STORAGE.md.
 # Przy asset_storage.backend="s3" treści/metadane assetów są w bucketcie — restic
 # backupuje strony/rewizje/autorów/drafty/config, a bucket zabezpiecz versioningiem/
 # replikacją. Katalog data/upload-jobs/ (staging/joby) jest wykluczony z backupu.

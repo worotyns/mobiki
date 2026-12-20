@@ -1,8 +1,8 @@
 # Mobiki 1.0.0 — Security Audit (OWASP Top 10)
 
-**Audit date:** 2026-12-20  
-**Target version:** Mobiki 1.0.0  
-**Scope:** Go server, embedded templates/static assets, editor and Mermaid bundles, asset storage and async upload worker, MCP endpoint and token management, authentication/WebAuthn/CSRF/rate limiting, backup and deployment scripts, Docker/Fly.io examples, and the release workflow.  
+**Audit date:** 2026-12-20
+**Target version:** Mobiki 1.0.0
+**Scope:** Go server, embedded templates/static assets, editor and Mermaid bundles, asset storage and async upload worker, MCP endpoint and token management, authentication/WebAuthn/CSRF/rate limiting, backup and deployment scripts, Docker/Fly.io examples, and the release workflow.
 **Baseline:** commit `4225fdc` plus the follow-up hardening and regression tests in this audit's working tree.
 
 ## 1. Executive summary
@@ -239,6 +239,6 @@ Security-focused regression tests (non-exhaustive):
 
 ## 9. Notes for follow-up issues
 
-- **Documentation/i18n:** this report and README/docs links refer to the release as **1.0.0**. Translations remain for the documentation issue.
+- **Documentation/i18n:** README, operational guides, Fly.io instructions, and this report are available in English, Polish, and Spanish; English is the default.
 - **UI/i18n:** security labels/messages that are currently English/Polish fixed strings (e.g., form errors) will need catalog entries when UI strings are externalized.
 - **Deployment:** before publishing 1.0.0 images, optionally pin base image digests and run a live restore drill against the chosen S3/restic target; verify GHCR visibility and workflow dry-run behavior as documented.

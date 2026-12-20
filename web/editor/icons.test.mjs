@@ -72,8 +72,8 @@ test('main.js builds buttons from icon helper without textContent labels', () =>
   assert.match(source, /import\s*\{\s*renderToolbarButtonContent\s*\}\s*from\s*'\.\/icons\.js'/);
   assert.match(source, /button\.innerHTML\s*=\s*renderToolbarButtonContent\(item\)/);
   assert.doesNotMatch(source, /button\.textContent\s*=\s*item\.label/);
-  assert.match(source, /button\.setAttribute\('aria-label',\s*item\.ariaLabel\)/);
-  assert.match(source, /button\.title\s*=\s*item\.title/);
+  assert.match(source, /button\.setAttribute\('aria-label',\s*t\(/);
+  assert.match(source, /button\.title\s*=\s*t\(/);
   assert.match(source, /button\.type\s*=\s*'button'/);
   assert.match(source, /button\.dataset\.command\s*=\s*item\.command/);
 });

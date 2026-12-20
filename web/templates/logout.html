@@ -1,24 +1,24 @@
 {{define "content"}}
 <div class="page-shell">
   <div class="page-header">
-    <h1>Sign out</h1>
+    <h1>{{t "logout.heading"}}</h1>
   </div>
   {{if .Data.SignedIn}}
   <div class="card">
-    <p>Are you sure you want to sign out of {{.SiteName}}?</p>
+    <p>{{t "logout.confirm" .SiteName}}</p>
     <form method="post" action="/logout">
       <input type="hidden" name="csrf_token" value="{{.CSRF}}">
       <div class="action-bar">
-        <button class="button-primary" type="submit">Sign out</button>
-        <a class="button" href="/">Cancel</a>
+        <button class="button-primary" type="submit">{{t "logout.submit"}}</button>
+        <a class="button" href="/">{{t "logout.cancel"}}</a>
       </div>
     </form>
   </div>
   {{else}}
   <div class="banner banner-info">
-    <p>You are not signed in.</p>
+    <p>{{t "logout.not_signed_in"}}</p>
   </div>
-  <p><a class="button" href="/login">Sign in</a></p>
+  <p><a class="button" href="/login">{{t "logout.signin"}}</a></p>
   {{end}}
 </div>
 {{end}}
