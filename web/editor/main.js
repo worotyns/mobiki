@@ -6,6 +6,7 @@ import { Editor } from '@tiptap/core';
 
 import {
   ensureBlockIds,
+  getTopLevelBlockIds,
   newBlockId,
   parseMarkdown,
   serializeMarkdown,
@@ -47,12 +48,12 @@ function makeEmptyDocument() {
   };
 }
 
-function createInitialDocument(content) {
+function createInitialDocument(content, preferredIds) {
   if (typeof content !== 'string' || content.trim() === '') {
     return makeEmptyDocument();
   }
   const doc = parseMarkdown(content);
-  ensureBlockIds(doc);
+  ensureBlockIds(doc, preferredIds);
   if (!Array.isArray(doc.content) || doc.content.length === 0) {
     return makeEmptyDocument();
   }
@@ -117,8 +118,9 @@ export function mountEditor(app, rawConfig) {
     const tags = parseTags(tagsInput ? tagsInput.value : '');
     const json = editor.getJSON();
     ensureBlockIds(json);
+    const blockIds = getTopLevelBlockIds(json);
     const content = serializeMarkdown(json);
-    return { title, tags, content };
+    return { title, tags, content, blockIds };
   }
 
   function readSnapshotSafe() {
@@ -212,6 +214,7 @@ export function mountEditor(app, rawConfig) {
         title: snapshot.title,
         tags: snapshot.tags,
         content: snapshot.content,
+        blockIds: snapshot.blockIds,
         baseDraftVersion: draftVersion,
       });
       if (result && result.draft_version !== undefined && result.draft_version !== null) {
@@ -226,7 +229,7 @@ export function mountEditor(app, rawConfig) {
 
   let initialDoc;
   try {
-    initialDoc = createInitialDocument(config.content);
+    initialDoc = createInitialDocument(config.content, config.blockIds);
   } catch (error) {
     loadError = error;
     initialDoc = makeEmptyDocument();
@@ -574,6 +577,7 @@ export function mountEditor(app, rawConfig) {
         title: snapshot.title,
         tags: snapshot.tags,
         content: snapshot.content,
+        blockIds: snapshot.blockIds,
         expectedRevision,
         draftVersion,
       });

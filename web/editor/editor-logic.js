@@ -206,6 +206,11 @@ export function formatTags(tags) {
   return tags.map((tag) => String(tag)).join(', ');
 }
 
+export function normalizeBlockIds(raw) {
+  if (!Array.isArray(raw)) return [];
+  return raw.filter((id) => typeof id === 'string' && id !== '');
+}
+
 function positiveNumber(value, fallback) {
   const number = Number(value);
   return Number.isFinite(number) && number > 0 ? number : fallback;
@@ -236,6 +241,7 @@ export function normalizeConfig(raw) {
     title: typeof source.title === 'string' ? source.title : '',
     tags: parseTags(source.tags),
     content: typeof source.content === 'string' ? source.content : '',
+    blockIds: normalizeBlockIds(source.blockIds),
     isNew: Boolean(source.isNew),
     csrfToken: typeof source.csrfToken === 'string' ? source.csrfToken : String(source.csrfToken ?? ''),
     autosaveDebounceMs: positiveNumber(
@@ -332,5 +338,11 @@ export function formatLockStatus(expiresAt, savedText) {
 
 export function snapshotKey(snapshot) {
   const data = snapshot || {};
-  return JSON.stringify([data.title ?? '', data.tags ?? [], data.content ?? '']);
+  const blockIds = Array.isArray(data.blockIds) ? data.blockIds : [];
+  return JSON.stringify([
+    data.title ?? '',
+    data.tags ?? [],
+    data.content ?? '',
+    blockIds,
+  ]);
 }

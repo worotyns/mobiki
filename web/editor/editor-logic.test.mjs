@@ -14,6 +14,7 @@ import {
   isEditBlockedStatus,
   isLockLostStatus,
   isSessionExpiredStatus,
+  normalizeBlockIds,
   normalizeConfig,
   parseTags,
   snapshotKey,
@@ -28,7 +29,8 @@ test('normalizeConfig supplies defaults and preserves server values', () => {
     expectedRevision: 2,
     title: 'Getting started',
     tags: ['one', 'two'],
-    content: '<!-- block:block-1 -->\nHello\n',
+    content: '# Getting started\n',
+    blockIds: ['block-a', 'block-b'],
     isNew: true,
     csrfToken: 'csrf',
     autosaveDebounceMs: 1200,
@@ -39,6 +41,8 @@ test('normalizeConfig supplies defaults and preserves server values', () => {
   assert.equal(config.draftVersion, 3);
   assert.equal(config.expectedRevision, 2);
   assert.deepEqual(config.tags, ['one', 'two']);
+  assert.equal(config.content, '# Getting started\n');
+  assert.deepEqual(config.blockIds, ['block-a', 'block-b']);
   assert.equal(config.csrfToken, 'csrf');
   assert.equal(config.autosaveDebounceMs, 1200);
   assert.equal(config.heartbeatIntervalMs, 45000);
@@ -52,7 +56,21 @@ test('normalizeConfig supplies defaults and preserves server values', () => {
   assert.equal(defaults.heartbeatIntervalMs, 60000);
   assert.deepEqual(defaults.endpoints, DEFAULT_ENDPOINTS);
   assert.deepEqual(defaults.tags, []);
+  assert.deepEqual(defaults.blockIds, []);
   assert.equal(defaults.draftVersion, 0);
+
+  // Older configs without blockIds fall back to an empty list; invalid entries
+  // are dropped while order is preserved.
+  assert.deepEqual(normalizeBlockIds(undefined), []);
+  assert.deepEqual(normalizeBlockIds('block-a'), []);
+  assert.deepEqual(normalizeBlockIds(['block-a', 7, '', 'block-b']), [
+    'block-a',
+    'block-b',
+  ]);
+  assert.deepEqual(
+    normalizeConfig({ blockIds: ['block-1', null] }).blockIds,
+    ['block-1'],
+  );
 });
 
 test('parseTags / formatTags handle comma-separated tags', () => {
@@ -145,4 +163,18 @@ test('snapshotKey changes only with real field changes', () => {
   const c = snapshotKey({ title: 'T', tags: ['x'], content: 'B' });
   assert.equal(a, b);
   assert.notEqual(a, c);
+
+  const idsA = snapshotKey({
+    title: 'T',
+    tags: ['x'],
+    content: 'A',
+    blockIds: ['block-a'],
+  });
+  const idsB = snapshotKey({
+    title: 'T',
+    tags: ['x'],
+    content: 'A',
+    blockIds: ['block-b'],
+  });
+  assert.notEqual(idsA, idsB);
 });

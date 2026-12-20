@@ -59,6 +59,12 @@ function responseIsOk(response) {
   return false;
 }
 
+function normalizeBlockIdsPayload(blockIds, snakeFallback) {
+  const value = blockIds === undefined ? snakeFallback : blockIds;
+  if (value === undefined || value === null) return undefined;
+  return Array.isArray(value) ? value.slice() : [];
+}
+
 export function createEditorApi({ config, fetchImpl } = {}) {
   if (!config || typeof config !== 'object') {
     throw new TypeError('createEditorApi requires a normalized config');
@@ -92,19 +98,22 @@ export function createEditorApi({ config, fetchImpl } = {}) {
   }
 
   return {
-    saveDraft({ title, tags, content, baseDraftVersion }) {
-      return postJson(config.endpoints.draft, {
+    saveDraft({ title, tags, content, baseDraftVersion, blockIds, block_ids }) {
+      const payload = {
         page_id: config.pageId,
         token: config.token,
         base_draft_version: baseDraftVersion,
         title,
         tags,
         content,
-      });
+      };
+      const ids = normalizeBlockIdsPayload(blockIds, block_ids);
+      if (ids !== undefined) payload.block_ids = ids;
+      return postJson(config.endpoints.draft, payload);
     },
 
-    publish({ title, tags, content, expectedRevision, draftVersion }) {
-      return postJson(config.endpoints.publish, {
+    publish({ title, tags, content, expectedRevision, draftVersion, blockIds, block_ids }) {
+      const payload = {
         page_id: config.pageId,
         token: config.token,
         expected_revision: expectedRevision,
@@ -112,7 +121,10 @@ export function createEditorApi({ config, fetchImpl } = {}) {
         title,
         tags,
         content,
-      });
+      };
+      const ids = normalizeBlockIdsPayload(blockIds, block_ids);
+      if (ids !== undefined) payload.block_ids = ids;
+      return postJson(config.endpoints.publish, payload);
     },
 
     heartbeat() {

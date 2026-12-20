@@ -56,7 +56,8 @@ test('saveDraft sends exact field names, CSRF header and returns parsed JSON', a
   const result = await api.saveDraft({
     title: 'Title',
     tags: ['a', 'b'],
-    content: '<!-- block:block-1 -->\nHi\n',
+    content: 'Hi\n',
+    blockIds: ['block-1'],
     baseDraftVersion: 1,
   });
   assert.equal(result.draft_version, 2);
@@ -72,7 +73,8 @@ test('saveDraft sends exact field names, CSRF header and returns parsed JSON', a
     base_draft_version: 1,
     title: 'Title',
     tags: ['a', 'b'],
-    content: '<!-- block:block-1 -->\nHi\n',
+    content: 'Hi\n',
+    block_ids: ['block-1'],
   });
 });
 
@@ -91,7 +93,8 @@ test('publish and heartbeat send the documented payloads', async () => {
   await api.publish({
     title: 'T',
     tags: ['x'],
-    content: 'C',
+    content: 'C\n',
+    blockIds: ['block-a', 'block-b'],
     expectedRevision: 4,
     draftVersion: 7,
   });
@@ -103,7 +106,8 @@ test('publish and heartbeat send the documented payloads', async () => {
     draft_version: 7,
     title: 'T',
     tags: ['x'],
-    content: 'C',
+    content: 'C\n',
+    block_ids: ['block-a', 'block-b'],
   });
   assert.deepEqual(JSON.parse(requests[1].options.body), {
     page_id: 'page-abcdef',
@@ -111,6 +115,29 @@ test('publish and heartbeat send the documented payloads', async () => {
   });
   assert.equal(requests[1].url, '/api/heartbeat');
   assert.equal(requests[1].options.headers['X-CSRF-Token'], 'csrf-token');
+});
+
+test('saveDraft and publish omit block_ids only when callers do not supply them', async () => {
+  const requests = [];
+  const api = createEditorApi({
+    config: makeConfig(),
+    fetchImpl: async (url, options) => {
+      requests.push({ url, options });
+      return jsonResponse(200, { draft_version: 2, redirect: '/' });
+    },
+  });
+  await api.saveDraft({ title: 'T', tags: [], content: 'C\n', baseDraftVersion: 1 });
+  await api.publish({
+    title: 'T',
+    tags: [],
+    content: 'C\n',
+    expectedRevision: 1,
+    draftVersion: 2,
+  });
+  for (const request of requests) {
+    const body = JSON.parse(request.options.body);
+    assert.equal(Object.prototype.hasOwnProperty.call(body, 'block_ids'), false);
+  }
 });
 
 test('uploadAsset posts multipart FormData with CSRF and no manual Content-Type', async () => {

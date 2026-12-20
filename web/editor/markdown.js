@@ -8,10 +8,15 @@
 //   paragraph, heading (1-3), bulletList, orderedList, blockquote, codeBlock,
 //   horizontalRule, image, video; inline text, bold, italic, link, wikiLink.
 //
-// Every top-level block is preceded by a `<!-- block:<id> -->` marker and has a
-// stable `blockId` attribute in the ProseMirror JSON representation.
+// Every top-level block carries a `blockId` attribute in the ProseMirror JSON
+// representation. On-disk Markdown is clean standard Markdown without block ID
+// comments; block identity travels beside it as ordered `block_ids` sidecar
+// data (see internal/markdown after #13). Legacy Markdown containing
+// `<!-- block:<id> -->` markers is still accepted by the parser.
 
 const BLOCK_MARKER_RE = /^<!--[ \t\f]*block:([A-Za-z0-9_-]{1,64})[ \t\f]*-->$/;
+// Canonical clean-Markdown encoding of an empty paragraph (mirrors Go).
+const EMPTY_PARAGRAPH_SENTINEL = '\\';
 const HEADING_RE = /^(#{1,3})[ \t]+([\s\S]*)$/;
 const UNORDERED_RE = /^- ([\s\S]*)$/;
 const ORDERED_RE = /^[0-9]+\. ([\s\S]*)$/;
@@ -428,6 +433,7 @@ function inlinesToNodes(source) {
 function looksLikeBlockStart(line) {
   if (line === '') return false;
   if (BLOCK_MARKER_RE.test(line)) return true;
+  if (line === EMPTY_PARAGRAPH_SENTINEL) return true;
   if (FENCE_RE.test(line)) return true;
   if (line === ':::video' || line.startsWith(':::')) return true;
   if (line === '---') return true;
@@ -453,6 +459,13 @@ function paragraphNode(inlineNodes, attrs) {
 function parseBlock(lines, start) {
   let i = start;
   const line = lines[i];
+
+  if (line === EMPTY_PARAGRAPH_SENTINEL) {
+    return {
+      block: { type: 'paragraph', attrs: { blockId: '' } },
+      next: i + 1,
+    };
+  }
 
   const fenceMatch = FENCE_RE.exec(line);
   if (fenceMatch) {
@@ -723,6 +736,11 @@ function serializeBlock(block) {
   switch (type) {
     case 'paragraph': {
       const body = serializeInlines(block.content);
+      if (body === '') {
+        // An empty paragraph is encoded as a single escaped line break so it
+        // survives a clean-Markdown round trip without HTML markers.
+        return EMPTY_PARAGRAPH_SENTINEL;
+      }
       const lines = body.split('\n');
       for (let i = 0; i < lines.length; i++) {
         if (looksLikeBlockStart(lines[i]) || BLOCK_MARKER_RE.test(lines[i])) {
@@ -835,32 +853,121 @@ function serializeBlock(block) {
   }
 }
 
-export function ensureBlockIds(doc) {
+function normalizePreferredEntry(entry) {
+  if (typeof entry === 'string') return { id: entry, type: null };
+  if (entry && typeof entry === 'object') {
+    const rawId =
+      typeof entry.id === 'string'
+        ? entry.id
+        : typeof entry.blockId === 'string'
+          ? entry.blockId
+          : '';
+    return {
+      id: rawId,
+      type: typeof entry.type === 'string' && entry.type !== '' ? entry.type : null,
+    };
+  }
+  return { id: '', type: null };
+}
+
+// Returns the ordered top-level block IDs of doc (empty string for blocks
+// without an ID). Use ensureBlockIds first when every block must have one.
+export function getTopLevelBlockIds(doc) {
+  if (!doc || typeof doc !== 'object' || !Array.isArray(doc.content)) {
+    throw new Error('getTopLevelBlockIds expects a document with content');
+  }
+  return doc.content.map((block) => {
+    const id = block && block.attrs ? block.attrs.blockId : '';
+    return typeof id === 'string' ? id : '';
+  });
+}
+
+// Assigns valid, unique block IDs to every top-level block in place.
+//
+// Existing valid and unique IDs on blocks are preserved (including legacy
+// marker IDs). Optional preferredIds (ordered ID strings or {id, type} entries,
+// e.g. from editor-config blockIds) are applied positionally only when the list
+// matches the block count 1:1 and each entry is still valid/unused; when typed
+// entries are supplied with a different count they are matched by block type in
+// order. Duplicates, invalid IDs and unmatched blocks get fresh unique IDs.
+export function ensureBlockIds(doc, preferredIds) {
   if (!doc || typeof doc !== 'object' || !Array.isArray(doc.content)) {
     throw new Error('ensureBlockIds expects a document with content');
   }
-  const reserved = new Set();
-  for (const block of doc.content) {
-    const id = block && block.attrs ? block.attrs.blockId : undefined;
-    if (isValidBlockId(id)) reserved.add(id);
+  const blocks = doc.content;
+  if (preferredIds !== undefined && preferredIds !== null && !Array.isArray(preferredIds)) {
+    throw new TypeError('ensureBlockIds preferredIds must be an array');
   }
-  const seen = new Set();
-  for (const block of doc.content) {
-    if (!block || typeof block !== 'object') continue;
+  const preferred = Array.isArray(preferredIds)
+    ? preferredIds.map(normalizePreferredEntry)
+    : [];
+
+  const used = new Set();
+  const assigned = new Array(blocks.length).fill(false);
+
+  // Pass 1: keep the first valid occurrence of every existing ID.
+  blocks.forEach((block, index) => {
+    if (!block || typeof block !== 'object') return;
     if (!block.attrs || typeof block.attrs !== 'object') block.attrs = {};
     const id = block.attrs.blockId;
-    if (isValidBlockId(id) && !seen.has(id)) {
-      seen.add(id);
-      continue;
+    if (isValidBlockId(id) && !used.has(id)) {
+      used.add(id);
+      assigned[index] = true;
     }
+  });
+
+  const positional = preferred.length === blocks.length;
+  const typed = preferred.some((entry) => entry.type !== null);
+
+  if (positional) {
+    blocks.forEach((block, index) => {
+      if (assigned[index] || !block || typeof block !== 'object') return;
+      const entry = preferred[index];
+      if (!entry || !isValidBlockId(entry.id) || used.has(entry.id)) return;
+      if (entry.type !== null && entry.type !== block.type) return;
+      block.attrs.blockId = entry.id;
+      used.add(entry.id);
+      assigned[index] = true;
+    });
+  } else if (typed) {
+    const usedPreferred = new Set();
+    let nextPreferred = 0;
+    blocks.forEach((block, index) => {
+      if (assigned[index] || !block || typeof block !== 'object') return;
+      for (let j = nextPreferred; j < preferred.length; j++) {
+        const entry = preferred[j];
+        if (
+          !entry ||
+          !isValidBlockId(entry.id) ||
+          used.has(entry.id) ||
+          usedPreferred.has(entry.id)
+        ) {
+          continue;
+        }
+        if (entry.type !== null && entry.type !== block.type) continue;
+        block.attrs.blockId = entry.id;
+        used.add(entry.id);
+        usedPreferred.add(entry.id);
+        assigned[index] = true;
+        nextPreferred = j + 1;
+        break;
+      }
+    });
+  }
+
+  // Pass 2: repair invalid/duplicate/missing IDs with freshly generated ones.
+  blocks.forEach((block, index) => {
+    if (!block || typeof block !== 'object') return;
+    if (!block.attrs || typeof block.attrs !== 'object') block.attrs = {};
+    if (assigned[index]) return;
     let next;
     do {
       next = newBlockId();
-    } while (reserved.has(next) || seen.has(next));
+    } while (used.has(next));
     block.attrs.blockId = next;
-    seen.add(next);
-    reserved.add(next);
-  }
+    used.add(next);
+    assigned[index] = true;
+  });
   return doc;
 }
 
@@ -869,14 +976,12 @@ export function serializeMarkdown(doc) {
     throw new Error('serializeMarkdown expects a document with content');
   }
   if (doc.content.length === 0) return '';
-  // Work on a copy so serialization never mutates editor state, but fill in or
-  // repair missing/duplicate IDs so data is never silently dropped.
-  const copy = JSON.parse(JSON.stringify(doc));
-  ensureBlockIds(copy);
+  // Clean canonical Markdown: blocks separated by a blank line, output ending
+  // with a single newline. No block ID markers are emitted; IDs live in the
+  // sidecar block_ids array.
   const parts = [];
-  for (const block of copy.content) {
-    const body = serializeBlock(block);
-    parts.push('<!-- block:' + block.attrs.blockId + ' -->\n' + body);
+  for (const block of doc.content) {
+    parts.push(serializeBlock(block));
   }
   return parts.join('\n\n') + '\n';
 }

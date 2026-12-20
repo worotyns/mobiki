@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import {
   collectDocumentErrors,
   ensureBlockIds,
+  getTopLevelBlockIds,
   isValidBlockId,
   newBlockId,
   parseMarkdown,
@@ -21,17 +22,33 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const fixturePath = path.resolve(here, '../../internal/markdown/testdata/roundtrip.json');
 const fixtures = JSON.parse(fs.readFileSync(fixturePath, 'utf8'));
 
-test('round-trips every shared Go fixture byte for byte', () => {
+test('round-trips every shared Go fixture byte for byte with clean Markdown', () => {
   assert.ok(fixtures.length > 0);
   for (const fixture of fixtures) {
     const doc = parseMarkdown(fixture.markdown);
     assert.equal(doc.type, 'doc');
+    ensureBlockIds(doc);
     assert.equal(validateDocument(doc), true, `${fixture.name} should validate`);
     const out = serializeMarkdown(doc);
+    assert.equal(out.includes('<!-- block:'), false, `${fixture.name} must not emit markers`);
     assert.equal(out, fixture.markdown, fixture.name);
-    const again = serializeMarkdown(parseMarkdown(out));
-    assert.equal(again, out, `${fixture.name} should be idempotent`);
+    const reparsed = parseMarkdown(out);
+    ensureBlockIds(reparsed, getTopLevelBlockIds(doc));
+    assert.equal(validateDocument(reparsed), true, `${fixture.name} reparsed should validate`);
+    assert.equal(serializeMarkdown(reparsed), out, `${fixture.name} should be idempotent`);
   }
+});
+
+test('empty paragraph fixture uses the clean backslash sentinel', () => {
+  const fixture = fixtures.find((f) => f.name === 'empty-paragraph');
+  assert.ok(fixture);
+  const doc = parseMarkdown(fixture.markdown);
+  assert.equal(doc.content.length, 3);
+  assert.equal(doc.content[0].type, 'paragraph');
+  assert.equal(doc.content[1].type, 'paragraph');
+  assert.equal(doc.content[1].content, undefined);
+  assert.equal(doc.content[2].type, 'paragraph');
+  assert.equal(serializeMarkdown(doc), fixture.markdown);
 });
 
 test('parses all supported block and inline shapes into ProseMirror JSON', () => {
@@ -53,7 +70,7 @@ test('parses all supported block and inline shapes into ProseMirror JSON', () =>
     ],
   );
 
-  assert.deepEqual(blocks[0].attrs, { level: 1, blockId: 'block-001' });
+  assert.deepEqual(blocks[0].attrs, { level: 1, blockId: '' });
   assert.deepEqual(blocks[0].content, [{ type: 'text', text: 'Getting started' }]);
 
   const inline = blocks[1].content;
@@ -83,7 +100,7 @@ test('parses all supported block and inline shapes into ProseMirror JSON', () =>
     marks: [{ type: 'wikiLink', attrs: { target: 'getting-started' } }],
   });
 
-  assert.equal(blocks[2].attrs.blockId, 'block-003');
+  assert.equal(blocks[2].attrs.blockId, '');
   assert.equal(blocks[2].content.length, 2);
   assert.equal(blocks[2].content[0].type, 'listItem');
   assert.deepEqual(blocks[2].content[0].content[0], {
@@ -103,19 +120,19 @@ test('parses all supported block and inline shapes into ProseMirror JSON', () =>
     },
   ]);
 
-  assert.deepEqual(blocks[5].attrs, { language: 'go', blockId: 'block-006' });
+  assert.deepEqual(blocks[5].attrs, { language: 'go', blockId: '' });
   assert.deepEqual(blocks[5].content, [
     { type: 'text', text: 'package main\n\nfunc main() {}' },
   ]);
-  assert.deepEqual(blocks[6].attrs, { blockId: 'block-007' });
+  assert.deepEqual(blocks[6].attrs, { blockId: '' });
   assert.deepEqual(blocks[7].attrs, {
     src: '/assets/asset-abcdef123456',
     alt: 'A diagram',
-    blockId: 'block-008',
+    blockId: '',
   });
   assert.deepEqual(blocks[8].attrs, {
     src: '/assets/asset-video123456',
-    blockId: 'block-009',
+    blockId: '',
   });
 });
 
@@ -126,7 +143,7 @@ test('empty and whitespace content serializes to an empty string', () => {
   assert.equal(serializeMarkdown({ type: 'doc', content: [] }), '');
 });
 
-test('accepts markerless Markdown and assigns stable IDs via ensureBlockIds', () => {
+test('accepts markerless Markdown, assigns stable IDs and stays clean', () => {
   const src = '# Title\n\nA paragraph with [[other-page]] and [x](/other-page).\n\n- a\n- b\n';
   const doc = parseMarkdown(src);
   assert.equal(doc.content.length, 3);
@@ -136,6 +153,7 @@ test('accepts markerless Markdown and assigns stable IDs via ensureBlockIds', ()
     doc.content.map((b) => b.attrs.blockId),
     ['', '', ''],
   );
+  assert.deepEqual(getTopLevelBlockIds(doc), ['', '', '']);
   ensureBlockIds(doc);
   const firstIds = doc.content.map((b) => b.attrs.blockId);
   for (const id of firstIds) {
@@ -143,6 +161,7 @@ test('accepts markerless Markdown and assigns stable IDs via ensureBlockIds', ()
     assert.match(id, /^block-[0-9a-f]{12}$/);
   }
   assert.equal(new Set(firstIds).size, 3);
+  assert.deepEqual(getTopLevelBlockIds(doc), firstIds);
 
   ensureBlockIds(doc);
   assert.deepEqual(
@@ -151,8 +170,73 @@ test('accepts markerless Markdown and assigns stable IDs via ensureBlockIds', ()
   );
 
   const serialized = serializeMarkdown(doc);
-  assert.match(serialized, /^<!-- block:block-[0-9a-f]{12} -->\n# Title\n\n/);
+  assert.equal(serialized, src);
+  assert.equal(serialized.includes('<!-- block:'), false);
   assert.equal(serializeMarkdown(parseMarkdown(serialized)), serialized);
+});
+
+test('ensureBlockIds assigns preferred IDs in order when they safely match', () => {
+  const src = '# Title\n\nParagraph.\n\n- a\n- b\n';
+  const doc = parseMarkdown(src);
+  const preferred = ['block-h', 'block-p', 'block-l'];
+  assert.equal(ensureBlockIds(doc, preferred), doc);
+  assert.deepEqual(getTopLevelBlockIds(doc), preferred);
+  assert.equal(validateDocument(doc), true);
+
+  // Calling again with the same or other preferred IDs keeps existing IDs.
+  ensureBlockIds(doc, ['block-other-1', 'block-other-2', 'block-other-3']);
+  assert.deepEqual(getTopLevelBlockIds(doc), preferred);
+});
+
+test('ensureBlockIds keeps legacy IDs and only fills missing blocks', () => {
+  const doc = parseMarkdown(
+    '<!-- block:block-legacy -->\n# Title\n\nBody\n\nTrailing\n',
+  );
+  assert.deepEqual(getTopLevelBlockIds(doc), ['block-legacy', '', '']);
+  ensureBlockIds(doc, ['block-preferred-h', 'block-p1', 'block-p2']);
+  const ids = getTopLevelBlockIds(doc);
+  assert.equal(ids[0], 'block-legacy');
+  assert.equal(ids[1], 'block-p1');
+  assert.equal(ids[2], 'block-p2');
+  assert.equal(validateDocument(doc), true);
+});
+
+test('ensureBlockIds repairs invalid preferred IDs, duplicates and gaps', () => {
+  const doc = parseMarkdown('One\n\nTwo\n\nThree\n');
+  ensureBlockIds(doc, ['block-first', 'block-first', 'bad id', 'extra-id']);
+  const ids = getTopLevelBlockIds(doc);
+  // Preferred count differs from block count: all missing blocks are generated.
+  for (const id of ids) {
+    assert.equal(isValidBlockId(id), true);
+    assert.match(id, /^block-[0-9a-f]{12}$/);
+  }
+  assert.equal(new Set(ids).size, 3);
+  assert.equal(ids.includes('block-first'), false);
+  assert.equal(validateDocument(doc), true);
+
+  const dupDoc = parseMarkdown('One\n\nTwo\n\nThree\n');
+  ensureBlockIds(dupDoc, ['block-a', 'block-a', 'not-valid']);
+  const dupIds = getTopLevelBlockIds(dupDoc);
+  assert.equal(dupIds[0], 'block-a');
+  assert.equal(isValidBlockId(dupIds[1]), true);
+  assert.notEqual(dupIds[1], 'block-a');
+  assert.equal(isValidBlockId(dupIds[2]), true);
+  assert.equal(new Set(dupIds).size, 3);
+  assert.equal(validateDocument(dupDoc), true);
+});
+
+test('ensureBlockIds matches typed preferred entries safely when counts differ', () => {
+  const doc = parseMarkdown('Paragraph one\n\n# Heading\n\nParagraph two\n');
+  ensureBlockIds(doc, [
+    { id: 'block-p1', type: 'paragraph' },
+    { id: 'block-p2', type: 'paragraph' },
+  ]);
+  const ids = getTopLevelBlockIds(doc);
+  assert.equal(ids[0], 'block-p1');
+  assert.equal(isValidBlockId(ids[1]), true);
+  assert.match(ids[1], /^block-[0-9a-f]{12}$/);
+  assert.equal(ids[2], 'block-p2');
+  assert.equal(validateDocument(doc), true);
 });
 
 test('ensureBlockIds preserves existing IDs, repairs duplicates and invalid IDs', () => {
@@ -176,12 +260,86 @@ test('ensureBlockIds preserves existing IDs, repairs duplicates and invalid IDs'
   assert.equal(validateDocument(invalid), true);
 });
 
-test('serializer fills missing IDs on a copy without mutating the input', () => {
+test('serializer emits clean Markdown without markers and never mutates input', () => {
   const doc = parseMarkdown('Hello');
   assert.equal(doc.content[0].attrs.blockId, '');
   const out = serializeMarkdown(doc);
-  assert.match(out, /^<!-- block:block-[0-9a-f]{12} -->\nHello\n$/);
+  assert.equal(out, 'Hello\n');
+  assert.equal(out.includes('<!-- block:'), false);
   assert.equal(doc.content[0].attrs.blockId, '');
+});
+
+test('serializer never emits block markers for any supported block type', () => {
+  const doc = {
+    type: 'doc',
+    content: [
+      {
+        type: 'paragraph',
+        attrs: { blockId: 'block-p' },
+        content: [{ type: 'text', text: 'text' }],
+      },
+      {
+        type: 'heading',
+        attrs: { level: 2, blockId: 'block-h' },
+        content: [{ type: 'text', text: 'Heading' }],
+      },
+      {
+        type: 'bulletList',
+        attrs: { blockId: 'block-bl' },
+        content: [
+          {
+            type: 'listItem',
+            content: [
+              { type: 'paragraph', content: [{ type: 'text', text: 'a' }] },
+            ],
+          },
+        ],
+      },
+      {
+        type: 'orderedList',
+        attrs: { blockId: 'block-ol' },
+        content: [
+          {
+            type: 'listItem',
+            content: [
+              { type: 'paragraph', content: [{ type: 'text', text: 'b' }] },
+            ],
+          },
+        ],
+      },
+      {
+        type: 'blockquote',
+        attrs: { blockId: 'block-bq' },
+        content: [
+          {
+            type: 'paragraph',
+            content: [{ type: 'text', text: 'quote' }],
+          },
+        ],
+      },
+      {
+        type: 'codeBlock',
+        attrs: { language: 'js', blockId: 'block-cb' },
+        content: [{ type: 'text', text: 'const x = 1;' }],
+      },
+      { type: 'horizontalRule', attrs: { blockId: 'block-hr' } },
+      {
+        type: 'image',
+        attrs: { src: '/assets/asset-abcdef123456', alt: 'x', blockId: 'block-im' },
+      },
+      {
+        type: 'video',
+        attrs: { src: '/assets/asset-video123456', blockId: 'block-vd' },
+      },
+    ],
+  };
+  const out = serializeMarkdown(doc);
+  assert.equal(out.includes('<!-- block:'), false);
+  assert.equal(out.includes('<!--'), false);
+  const parsed = parseMarkdown(out);
+  ensureBlockIds(parsed, getTopLevelBlockIds(doc));
+  assert.equal(serializeMarkdown(parsed), out);
+  assert.equal(validateDocument(parsed), true);
 });
 
 test('newBlockId generates unique lowercase block IDs', () => {
@@ -217,11 +375,112 @@ test('escaping special inline characters and block lead-ins round-trips', () => 
       ],
     };
     const md = serializeMarkdown(doc);
-    assert.notEqual(md.split('\n')[1], text, `line must be escaped: ${text}`);
+    assert.notEqual(md.split('\n')[0], text, `line must be escaped: ${text}`);
+    assert.equal(md.startsWith('<!-- block:'), false);
     const parsed = parseMarkdown(md);
     assert.equal(parsed.content[0].content[0].text, text);
     assert.equal(serializeMarkdown(parsed), md);
   }
+});
+
+test('empty paragraph sentinel and literal backslash stay distinct', () => {
+  const emptyDoc = {
+    type: 'doc',
+    content: [{ type: 'paragraph', attrs: { blockId: 'block-empty' } }],
+  };
+  const emptyMd = serializeMarkdown(emptyDoc);
+  assert.equal(emptyMd, '\\\n');
+  const parsedEmpty = parseMarkdown(emptyMd);
+  assert.equal(parsedEmpty.content.length, 1);
+  assert.equal(parsedEmpty.content[0].type, 'paragraph');
+  assert.equal(parsedEmpty.content[0].content, undefined);
+  assert.equal(serializeMarkdown(parsedEmpty), emptyMd);
+
+  const backslashDoc = {
+    type: 'doc',
+    content: [
+      {
+        type: 'paragraph',
+        attrs: { blockId: 'block-slash' },
+        content: [{ type: 'text', text: '\\' }],
+      },
+    ],
+  };
+  const backslashMd = serializeMarkdown(backslashDoc);
+  assert.notEqual(backslashMd, emptyMd);
+  const parsedSlash = parseMarkdown(backslashMd);
+  assert.equal(parsedSlash.content[0].content[0].text, '\\');
+  assert.equal(serializeMarkdown(parsedSlash), backslashMd);
+});
+
+test('block IDs stay stable across edits, splits, undo and redo', () => {
+  const doc = parseMarkdown('# Title\n\nBody\n');
+  ensureBlockIds(doc, ['block-title', 'block-body']);
+
+  // Editing text content keeps the same IDs.
+  const edited = JSON.parse(JSON.stringify(doc));
+  edited.content[1].content[0].text = 'Changed body';
+  ensureBlockIds(edited);
+  assert.deepEqual(getTopLevelBlockIds(edited), ['block-title', 'block-body']);
+
+  // Splitting a block adds a new block that gets a fresh unique ID while the
+  // original block keeps its ID.
+  const split = JSON.parse(JSON.stringify(edited));
+  split.content.splice(2, 0, {
+    type: 'paragraph',
+    attrs: { blockId: null },
+    content: [{ type: 'text', text: 'New block' }],
+  });
+  ensureBlockIds(split);
+  const splitIds = getTopLevelBlockIds(split);
+  assert.equal(splitIds[0], 'block-title');
+  assert.equal(splitIds[1], 'block-body');
+  assert.equal(isValidBlockId(splitIds[2]), true);
+  assert.equal(splitIds.includes('block-title'), true);
+  assert.equal(splitIds.includes('block-body'), true);
+  assert.equal(new Set(splitIds).size, 3);
+
+  // Undo restores the previous snapshot; redo restores the split doc without
+  // losing IDs.
+  const undone = JSON.parse(JSON.stringify(doc));
+  ensureBlockIds(undone);
+  assert.deepEqual(getTopLevelBlockIds(undone), ['block-title', 'block-body']);
+  const redone = JSON.parse(JSON.stringify(split));
+  ensureBlockIds(redone);
+  assert.deepEqual(getTopLevelBlockIds(redone), splitIds);
+});
+
+test('duplicate IDs created by editing are repaired without touching others', () => {
+  const doc = parseMarkdown('One\n\nTwo\n\nThree\n');
+  ensureBlockIds(doc, ['block-one', 'block-two', 'block-three']);
+  const duplicated = JSON.parse(JSON.stringify(doc));
+  duplicated.content[1].attrs.blockId = 'block-one';
+  ensureBlockIds(duplicated);
+  const ids = getTopLevelBlockIds(duplicated);
+  assert.equal(ids[0], 'block-one');
+  assert.equal(isValidBlockId(ids[1]), true);
+  assert.notEqual(ids[1], 'block-one');
+  assert.equal(ids[2], 'block-three');
+  assert.equal(new Set(ids).size, 3);
+  assert.equal(validateDocument(duplicated), true);
+});
+
+test('legacy marker Markdown imports IDs and publishes clean Markdown', () => {
+  const legacy =
+    '<!-- block:block-001 -->\n# Title\n\n' +
+    '<!-- block:block-002 -->\nBody **text**\n\n' +
+    '<!-- block:block-003 -->\n';
+  const doc = parseMarkdown(legacy);
+  assert.deepEqual(getTopLevelBlockIds(doc), ['block-001', 'block-002', 'block-003']);
+  assert.equal(doc.content.length, 3);
+  assert.equal(doc.content[2].type, 'paragraph');
+  assert.equal(doc.content[2].content, undefined);
+  ensureBlockIds(doc);
+  assert.deepEqual(getTopLevelBlockIds(doc), ['block-001', 'block-002', 'block-003']);
+  assert.equal(validateDocument(doc), true);
+  const clean = serializeMarkdown(doc);
+  assert.equal(clean, '# Title\n\nBody **text**\n\n\\\n');
+  assert.equal(clean.includes('<!--'), false);
 });
 
 test('code blocks with HTML/JS and backticks round-trip with a longer fence', () => {
@@ -237,9 +496,11 @@ test('code blocks with HTML/JS and backticks round-trip with a longer fence', ()
     ],
   };
   const md = serializeMarkdown(doc);
-  assert.match(md, /^<!-- block:block-code -->\n````html\n/);
+  assert.match(md, /^````html\n/);
+  assert.equal(md.includes('<!-- block:'), false);
   const parsed = parseMarkdown(md);
   assert.equal(parsed.content[0].attrs.language, 'html');
+  assert.equal(parsed.content[0].attrs.blockId, '');
   assert.equal(parsed.content[0].content[0].text, code);
   assert.equal(serializeMarkdown(parsed), md);
 });
@@ -251,7 +512,17 @@ test('lists, blockquotes and video directives keep their shape', () => {
     '<!-- block:block-q -->\n> first\n> second\n\n' +
     '<!-- block:block-v -->\n:::video\n/assets/asset-video123456\n:::\n';
   const doc = parseMarkdown(src);
-  assert.equal(serializeMarkdown(doc), src);
+  assert.deepEqual(getTopLevelBlockIds(doc), [
+    'block-l',
+    'block-o',
+    'block-q',
+    'block-v',
+  ]);
+  assert.equal(
+    serializeMarkdown(doc),
+    '- a **b**\n- c\n\n1. one\n2. two\n\n> first\n> second\n\n' +
+      ':::video\n/assets/asset-video123456\n:::\n',
+  );
   assert.equal(doc.content[0].content[0].content[0].content[1].marks[0].type, 'bold');
   assert.equal(doc.content[2].content[0].content[0].text, 'first\nsecond');
   assert.equal(doc.content[3].attrs.src, '/assets/asset-video123456');
