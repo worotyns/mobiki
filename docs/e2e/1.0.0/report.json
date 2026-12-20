@@ -1021,7 +1021,7 @@
     "issue_39": "Audyt 1.0.0 zakończony: docs/en/SECURITY_AUDIT.md (+ pl/es), govulncheck Go 1.27.5 = 0, npm audit = 0, testy regresji bezpieczeństwa w Go/JS/E2E.",
     "issue_40": "README EN/PL/ES + docs/{en,pl,es}/** + Fly README×3 + seed:en (domyślny)/pl/es (`terminos`, `como-usar`), tłumaczenia PL/ES przez GPT-6 Luna, test docs_i18n_test.go.",
     "issue_41": "config.lang en/pl/es z domyślnym EN i fallbackiem per klucz; 572 klucze YAML w internal/i18n/locales/{en,pl,es}.yaml; wszystkie szablony/JS/edytor; testy Go/JS/E2E en/pl/es + fallback; recenzja PL/ES GPT-6 Luna.",
-    "issue_46": "Tabele GFM w parserze/renderze/serializacji/edycji (Tiptap) z block ID, walidacją, wyrównaniem, iPadem mobile scroll w .table-wrap i testami Go/JS/E2E + screenshot 11b-table-rendered.png.",
+    "issue_46": "Tabele GFM w parserze/renderze/serializacji/edycji (Tiptap) z block ID, walidacją, wyrównaniem, mobile scroll w .table-wrap i testami Go/JS/E2E + screenshot 11b-table-rendered.png.",
     "issue_44": "Finalne E2E 21/21 PASS, raporty docs/e2e/1.0.0/{REPORT.md,report.json,CONCEPT_COMPLIANCE.md}, macierz zadań i push na origin."
   }
 }
