@@ -1,7 +1,7 @@
 {{define "content"}}
 <div class="page-shell">
   <div class="page-header">
-    <h1>{{.Data.Profile.DisplayName}}</h1>
+    <h1>{{.Data.DisplayName}}</h1>
     <p class="page-meta">
       <span>Author ID: <code>{{.Data.Profile.AuthorID}}</code></span>
       <span>Joined <time datetime="{{isoDate .Data.Profile.CreatedAt}}">{{formatDate .Data.Profile.CreatedAt}}</time></span>
@@ -17,6 +17,27 @@
       <a class="button" href="/logout">Sign out</a>
     </div>
     <p id="passkey-add-status" class="status-text" role="status" aria-live="polite"></p>
+
+    <div class="display-name-form" aria-labelledby="display-name-heading">
+      <h3 id="display-name-heading">Change display name</h3>
+      {{if .Data.NameChanged}}
+      <div class="banner banner-success" role="status">Display name changed. Your previous name remains visible in parentheses for 30 days.</div>
+      {{end}}
+      {{if .Data.ChangeError}}
+      <p class="form-error" role="alert">{{.Data.ChangeError}}</p>
+      {{end}}
+      <p class="display-name-current">Current display name: <strong>{{.Data.DisplayName}}</strong></p>
+      <p class="field-hint">Your previous name is shown in parentheses for 30 days after a change, then it is no longer displayed publicly. Your author ID, passkeys and contributions stay the same.</p>
+      <form method="post" action="/author/{{.Data.Profile.AuthorID}}/display-name">
+        <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+        <div class="field">
+          <label for="display-name-new">Imię i nazwisko</label>
+          <input id="display-name-new" name="display_name" type="text" maxlength="80" autocomplete="name" placeholder="Nowe imię i nazwisko" value="{{.Data.ChangeInput}}" aria-describedby="display-name-hint" required>
+          <p id="display-name-hint" class="field-hint">Podaj imię i nazwisko (co najmniej dwa wyrazy, bez cyfr i #). Jeśli nazwa jest zajęta, numer np. #2 zostanie dodany automatycznie.</p>
+        </div>
+        <button type="submit" class="button-primary">Change display name</button>
+      </form>
+    </div>
   </section>
   {{end}}
 

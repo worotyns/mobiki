@@ -32,6 +32,7 @@ var (
 	ErrCorrupt                = errors.New("corrupt data")
 	ErrInvalidAuthorID        = errors.New("invalid author id")
 	ErrInvalidDisplayName     = errors.New("invalid display name")
+	ErrDisplayNameUnchanged   = errors.New("display name unchanged")
 	ErrAuthorExists           = errors.New("author already exists")
 	ErrCredentialExists       = errors.New("credential already exists")
 	ErrCredentialNotFound     = errors.New("credential not found")
@@ -218,6 +219,12 @@ func (s *Service) RPID() string { return s.rpID }
 
 // RPOrigin returns the configured single WebAuthn origin.
 func (s *Service) RPOrigin() string { return s.rpOrigin }
+
+// VisibleDisplayName is the method form of the package helper, using the
+// caller-supplied instant.
+func (s *Service) VisibleDisplayName(author *Author, now time.Time) string {
+	return VisibleDisplayName(author, now)
+}
 
 // SiteName returns the configured relying party display name.
 func (s *Service) SiteName() string { return s.siteName }

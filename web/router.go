@@ -130,6 +130,16 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) {
 	}
 	if strings.HasPrefix(p, "/author/") {
 		rest := strings.TrimPrefix(p, "/author/")
+		if strings.HasSuffix(rest, "/display-name") {
+			authorID := strings.TrimSuffix(rest, "/display-name")
+			if authorID != "" && !strings.Contains(authorID, "/") {
+				if !s.allow(w, r, http.MethodPost) {
+					return
+				}
+				s.handleChangeDisplayName(w, r, authorID)
+				return
+			}
+		}
 		if rest != "" && !strings.Contains(rest, "/") {
 			if !s.allow(w, r, http.MethodGet) {
 				return
@@ -138,7 +148,8 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		// Multi-segment /author/... paths are not valid author profiles and are
-		// not valid page paths either (author is reserved).
+		// not valid page paths either (author is reserved). The only supported
+		// multi-segment route is POST /author/{id}/display-name above.
 		s.renderError(w, r, http.StatusBadRequest, "Invalid page path", "The requested URL is not a valid page path.")
 		return
 	}

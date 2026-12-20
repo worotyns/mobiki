@@ -178,10 +178,14 @@ type searchView struct {
 }
 
 type authorProfileView struct {
-	Profile *auth.Author
-	Stats   index.AuthorStats
-	Pages   []pageListItem
-	IsSelf  bool
+	Profile     *auth.Author
+	DisplayName string
+	Stats       index.AuthorStats
+	Pages       []pageListItem
+	IsSelf      bool
+	NameChanged bool
+	ChangeError string
+	ChangeInput string
 }
 
 type loginView struct {
@@ -1046,6 +1050,10 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleAuthor(w http.ResponseWriter, r *http.Request, authorID string) {
+	s.renderAuthorProfile(w, r, authorID, http.StatusOK, "", "")
+}
+
+func (s *Server) renderAuthorProfile(w http.ResponseWriter, r *http.Request, authorID string, status int, changeError, changeInput string) {
 	if err := fsutil.ValidateAuthorID(authorID); err != nil {
 		s.renderError(w, r, http.StatusBadRequest, "Invalid author", "The author ID is not valid.")
 		return
@@ -1086,17 +1094,61 @@ func (s *Server) handleAuthor(w http.ResponseWriter, r *http.Request, authorID s
 		pages = pages[:50]
 	}
 	current := s.currentAuthor(r)
+	isSelf := current != nil && current.AuthorID == authorID
+	visibleName := auth.VisibleDisplayName(profile, s.now())
 	data := pageData{
-		Title: profile.DisplayName,
+		Title: visibleName,
 		Data: authorProfileView{
-			Profile: profile,
-			Stats:   s.wiki.AuthorStats(authorID),
-			Pages:   pages,
-			IsSelf:  current != nil && current.AuthorID == authorID,
+			Profile:     profile,
+			DisplayName: visibleName,
+			Stats:       s.wiki.AuthorStats(authorID),
+			Pages:       pages,
+			IsSelf:      isSelf,
+			NameChanged: isSelf && changeError == "" && r.URL.Query().Get("name_changed") == "1",
+			ChangeError: changeError,
+			ChangeInput: changeInput,
 		},
 	}
-	data = s.withSystemSEO(data, "Published contributions by "+profile.DisplayName+" on "+s.cfg.SiteName+".", false)
-	s.render(w, r, http.StatusOK, "author.html", data)
+	data = s.withSystemSEO(data, "Published contributions by "+visibleName+" on "+s.cfg.SiteName+".", false)
+	s.render(w, r, status, "author.html", data)
+}
+
+// handleChangeDisplayName accepts the own-profile display name form. The
+// target author ID must match the authenticated session; request bodies never
+// select the author. On success it redirects back to the profile; validation
+// errors re-render the profile with 400 and the message.
+func (s *Server) handleChangeDisplayName(w http.ResponseWriter, r *http.Request, authorID string) {
+	if err := fsutil.ValidateAuthorID(authorID); err != nil {
+		s.renderError(w, r, http.StatusBadRequest, "Invalid author", "The author ID is not valid.")
+		return
+	}
+	author := s.currentAuthor(r)
+	if author == nil || author.AuthorID != authorID {
+		s.renderError(w, r, http.StatusForbidden, "Forbidden", "You can only change your own display name.")
+		return
+	}
+	if !s.parseForm(w, r) {
+		return
+	}
+	rawName := r.PostForm.Get("display_name")
+	if _, err := s.auth.ChangeDisplayName(author.AuthorID, rawName); err != nil {
+		switch {
+		case errors.Is(err, auth.ErrInvalidDisplayName):
+			s.renderAuthorProfile(w, r, authorID, http.StatusBadRequest, invalidDisplayNameMessage, rawName)
+		case errors.Is(err, auth.ErrDisplayNameUnchanged):
+			s.renderAuthorProfile(w, r, authorID, http.StatusBadRequest,
+				"That is already your current display name. Enter a different first and last name.", rawName)
+		case errors.Is(err, auth.ErrNotFound):
+			s.renderError(w, r, http.StatusNotFound, "Author not found", "The requested author does not exist.")
+		case errors.Is(err, auth.ErrInvalidAuthorID):
+			s.renderError(w, r, http.StatusBadRequest, "Invalid author", "The author ID is not valid.")
+		default:
+			s.logger.Error("web: change display name failed", "author_id", authorID, "error", err)
+			s.renderError(w, r, http.StatusInternalServerError, "Server error", "Something went wrong. Please try again.")
+		}
+		return
+	}
+	http.Redirect(w, r, "/author/"+url.PathEscape(authorID)+"?name_changed=1", http.StatusSeeOther)
 }
 
 func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request, mode string) {

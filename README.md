@@ -142,6 +142,15 @@ Renderowanie treści po stronie serwera jest bezpieczne: treść użytkownika ni
 
 W produkcji ustaw `base_url` na adres HTTPS (np. `https://wiki.example.com`) i uruchamiaj za reverse proxy z TLS.
 
+### Zmiana nazwy autora (okres 30 dni)
+
+Zalogowany autor może zmienić własne imię i nazwisko w sekcji **Account** swojego profilu (`POST /author/{id}/display-name`, z CSRF; identyfikator autora pochodzi wyłącznie z sesji). Nowa nazwa przechodzi tę samą walidację pełnego imienia i nazwiska co rejestracja (`NormalizeFullName`); jeśli koliduje z bieżącą lub nadal aktywną historyczną nazwą innego autora, serwer automatycznie nadaje sufiks `#2`, `#3`, ....
+
+- Poprzednia nazwa trafia do opcjonalnej historii `display_name_history` w `authors/<author_id>.json` (z czasem `retired_at`) i przez **30 dni** od zmiany jest renderowana publicznie w nawiasie: np. `Nowe Imię Nazwisko (Stare Imię Nazwisko)`. Po 30 dniach stara nazwa znika z publicznego renderowania (wszystkie widoki: profil, metadane stron, historia, rewizje, diff, ostatnie zmiany, listy i indeksy).
+- Powrót do własnej aktywnej historycznej nazwy usuwa jej stary wpis historii, więc nazwa nie pojawia się podwójnie w nawiasach. Wygasłe wpisy historii są usuwane leniwie przy okazji zmiany nazwy; zwykły odczyt nie modyfikuje plików autora.
+- `author_id`, passkeys, autorstwo stron i rewizji, statystyki oraz linki `/author/{id}` pozostają bez zmian. Inicjały awatara liczone są wyłącznie z bieżącej nazwy.
+- Ograniczenie RODO/prywatności: 30-dniowy okres dotyczy publicznego renderowania przez Mobiki. Kopie zapasowe, logi, snapshoty i historia Git mogą nadal zawierać starą nazwę — trzeba je usunąć lub wygasnąć osobno.
+
 ## Wyszukiwanie, backlinks i statystyki
 
 Indeksy w pamięci RAM są budowane przy starcie z plików stron i rewizji oraz aktualizowane po każdej publikacji/restore:

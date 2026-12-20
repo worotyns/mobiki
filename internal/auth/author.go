@@ -30,7 +30,17 @@ const (
 	// suffix appended to names that collide with an existing author.
 	MaxStoredDisplayNameLength = MaxDisplayNameLength + 24
 	authorIDRandomBytes        = 16
+	// DisplayNameRetention is how long a retired display name remains visible
+	// in parentheses after the current name (the minimum transitional period).
+	DisplayNameRetention = 30 * 24 * time.Hour
 )
+
+// DisplayNameChange records a previously used display name and the instant it
+// was replaced by the current display name.
+type DisplayNameChange struct {
+	Name      string    `json:"name"`
+	RetiredAt time.Time `json:"retired_at"`
+}
 
 // Author is the persisted public record of a wiki author. Credentials contain
 // only public WebAuthn credential data, never private keys.
@@ -40,6 +50,9 @@ type Author struct {
 	DisplayName   string                `json:"display_name"`
 	CreatedAt     time.Time             `json:"created_at"`
 	Credentials   []webauthn.Credential `json:"credentials"`
+	// DisplayNameHistory lists retired names newest first. It is optional so
+	// author files written before display-name changes remain readable.
+	DisplayNameHistory []DisplayNameChange `json:"display_name_history,omitempty"`
 }
 
 // collapseDisplayNameWhitespace trims surrounding whitespace and collapses
@@ -172,6 +185,75 @@ func UniqueDisplayName(base string, existing []string) string {
 	}
 }
 
+// VisibleDisplayName returns the public rendering of an author's name at now:
+// the current display name followed by each still-active retired name in
+// parentheses, newest retired name first. A retired name is visible while
+// now is strictly before retired_at + DisplayNameRetention; at the exact
+// 30-day boundary and afterwards it is hidden.
+func VisibleDisplayName(author *Author, now time.Time) string {
+	if author == nil {
+		return ""
+	}
+	name := author.DisplayName
+	active := make([]DisplayNameChange, 0, len(author.DisplayNameHistory))
+	for _, change := range author.DisplayNameHistory {
+		if change.RetiredAt.IsZero() {
+			continue
+		}
+		if now.Before(change.RetiredAt.Add(DisplayNameRetention)) {
+			active = append(active, change)
+		}
+	}
+	sort.SliceStable(active, func(i, j int) bool {
+		return active[i].RetiredAt.After(active[j].RetiredAt)
+	})
+	for _, change := range active {
+		name += " (" + change.Name + ")"
+	}
+	return name
+}
+
+func validateDisplayNameHistory(authorID string, history []DisplayNameChange) ([]DisplayNameChange, error) {
+	if len(history) == 0 {
+		return nil, nil
+	}
+	out := make([]DisplayNameChange, len(history))
+	for i, change := range history {
+		name, err := NormalizeDisplayName(change.Name)
+		if err != nil {
+			return nil, fmt.Errorf("%w: author %s: display_name_history[%d]: %v", ErrCorrupt, authorID, i, err)
+		}
+		if change.RetiredAt.IsZero() {
+			return nil, fmt.Errorf("%w: author %s: display_name_history[%d]: missing retired_at", ErrCorrupt, authorID, i)
+		}
+		out[i] = DisplayNameChange{Name: name, RetiredAt: change.RetiredAt}
+	}
+	return out, nil
+}
+
+// takenDisplayNames collects the current and still-active retired display
+// names of all authors except excludeAuthorID. Active retired names count as
+// taken so a new or renamed author cannot become ambiguous with a name still
+// rendered in parentheses for another author.
+func takenDisplayNames(authors []*Author, excludeAuthorID string, now time.Time) []string {
+	out := make([]string, 0, len(authors))
+	for _, author := range authors {
+		if author == nil || author.AuthorID == excludeAuthorID {
+			continue
+		}
+		out = append(out, author.DisplayName)
+		for _, change := range author.DisplayNameHistory {
+			if change.RetiredAt.IsZero() {
+				continue
+			}
+			if now.Before(change.RetiredAt.Add(DisplayNameRetention)) {
+				out = append(out, change.Name)
+			}
+		}
+	}
+	return out
+}
+
 func validateAuthorID(id string) error {
 	if err := fsutil.ValidateAuthorID(id); err != nil {
 		return fmt.Errorf("%w: %w", ErrInvalidAuthorID, err)
@@ -219,6 +301,11 @@ func (s *Service) GetAuthor(authorID string) (*Author, error) {
 		return nil, fmt.Errorf("%w: author %s: %v", ErrCorrupt, authorID, err)
 	}
 	author.DisplayName = name
+	history, err := validateDisplayNameHistory(authorID, author.DisplayNameHistory)
+	if err != nil {
+		return nil, err
+	}
+	author.DisplayNameHistory = history
 	if author.Credentials == nil {
 		author.Credentials = []webauthn.Credential{}
 	}
@@ -341,11 +428,7 @@ func (s *Service) createAuthorWithUniqueDisplayName(author *Author, baseName str
 	if err != nil {
 		return err
 	}
-	existing := make([]string, 0, len(authors))
-	for _, a := range authors {
-		existing = append(existing, a.DisplayName)
-	}
-	author.DisplayName = UniqueDisplayName(base, existing)
+	author.DisplayName = UniqueDisplayName(base, takenDisplayNames(authors, "", s.now()))
 	return s.createAuthor(author)
 }
 
@@ -370,6 +453,77 @@ func (s *Service) appendCredential(authorID string, cred webauthn.Credential) er
 		return fmt.Errorf("write author %s: %w", authorID, err)
 	}
 	return nil
+}
+
+// ChangeDisplayName validates a new full name and atomically updates an
+// existing author's display name. The previous current name is prepended to
+// DisplayNameHistory with RetiredAt set to the service clock, while expired
+// history entries are pruned on this write. Collisions with other authors'
+// current names and with their still-active retired names receive the server
+// "#N" suffix; the author's own current/historical names never block them, and
+// returning to an active own historical name removes its old history entry so
+// the name is not repeated in parentheses. An equivalent name is rejected with
+// ErrDisplayNameUnchanged without writing history.
+func (s *Service) ChangeDisplayName(authorID, rawNewName string) (*Author, error) {
+	if err := validateAuthorID(authorID); err != nil {
+		return nil, err
+	}
+	base, err := NormalizeFullName(rawNewName)
+	if err != nil {
+		return nil, err
+	}
+	path, err := s.authorPath(authorID)
+	if err != nil {
+		return nil, err
+	}
+
+	// Serialize allocation with registrations and other name changes, then
+	// take the per-author lock so credential updates cannot be lost.
+	s.authorCreationMu.Lock()
+	defer s.authorCreationMu.Unlock()
+	unlock := s.lockAuthor(authorID)
+	defer unlock()
+
+	author, err := s.GetAuthor(authorID)
+	if err != nil {
+		return nil, err
+	}
+	if displayNameKey(author.DisplayName) == displayNameKey(base) {
+		return nil, ErrDisplayNameUnchanged
+	}
+
+	now := s.now()
+	authors, err := s.ListAuthors()
+	if err != nil {
+		return nil, err
+	}
+	existing := takenDisplayNames(authors, authorID, now)
+	newName := UniqueDisplayName(base, existing)
+
+	history := make([]DisplayNameChange, 0, len(author.DisplayNameHistory)+1)
+	for _, change := range author.DisplayNameHistory {
+		if change.RetiredAt.IsZero() {
+			continue
+		}
+		if !now.Before(change.RetiredAt.Add(DisplayNameRetention)) {
+			// Lazy cleanup of expired entries happens on write only.
+			continue
+		}
+		if displayNameKey(change.Name) == displayNameKey(newName) {
+			// Returning to an active own historical name: it becomes current,
+			// so drop the old history entry instead of rendering "(X) (X)".
+			continue
+		}
+		history = append(history, change)
+	}
+	oldName := author.DisplayName
+	history = append([]DisplayNameChange{{Name: oldName, RetiredAt: now}}, history...)
+	author.DisplayName = newName
+	author.DisplayNameHistory = history
+	if err := fsutil.WriteJSONAtomic(path, author, 0o600); err != nil {
+		return nil, fmt.Errorf("write author %s: %w", authorID, err)
+	}
+	return author, nil
 }
 
 // replaceCredentialAndGet atomically replaces the stored credential with the

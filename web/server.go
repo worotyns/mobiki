@@ -388,7 +388,7 @@ func (s *Server) authorName(id string) string {
 	}
 	author, err := s.auth.GetAuthor(id)
 	if err == nil && author != nil {
-		return author.DisplayName
+		return auth.VisibleDisplayName(author, s.now())
 	}
 	return id
 }

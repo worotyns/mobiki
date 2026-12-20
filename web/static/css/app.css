@@ -701,6 +701,29 @@ table.data-table {
   color: var(--success);
 }
 
+/* Author profile: display name change (#35) */
+.display-name-form {
+  margin-top: 1rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--border);
+}
+
+.display-name-form h3 {
+  margin: 0 0 0.5rem;
+}
+
+.display-name-form form {
+  margin-top: 0.75rem;
+}
+
+.display-name-form .action-bar {
+  margin-bottom: 0;
+}
+
+.display-name-current {
+  margin: 0.5rem 0;
+}
+
 /* Editor */
 .editor-shell {
   max-width: var(--max-width);
