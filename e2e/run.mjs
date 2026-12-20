@@ -2258,8 +2258,9 @@ async function main() {
     assert.equal(swResponse.status, 200);
     assert.match(swResponse.headers.get('content-type'), /javascript/);
     const swText = await swResponse.text();
-    assert.ok(swText.includes('mobiki-static-v2'));
+    assert.ok(swText.includes('mobiki-static-v3'));
     assert.ok(swText.includes("pathname.startsWith('/static/')"));
+    assert.ok(swText.includes("cache: 'no-cache'"), 'service worker should revalidate static assets (network-first)');
 
     // Clean context: register SW on a page without Mermaid, inspect cache.
     const pwaContext = await browser.newContext({
@@ -2290,9 +2291,9 @@ async function main() {
         }
         return { keys, entries, controller: Boolean(navigator.serviceWorker.controller) };
       });
-      assert.ok(cacheInfo.keys.includes('mobiki-static-v2'));
+      assert.ok(cacheInfo.keys.includes('mobiki-static-v3'));
       assert.equal(cacheInfo.controller, true);
-      const cached = cacheInfo.entries['mobiki-static-v2'];
+      const cached = cacheInfo.entries['mobiki-static-v3'];
       assert.ok(cached.includes('/static/css/app.css'));
       assert.ok(cached.includes('/static/js/app.js'));
       assert.ok(cached.includes('/static/js/editor.bundle.js'));
@@ -2314,7 +2315,7 @@ async function main() {
         try { await fetch('/api/mcp/tokens'); } catch { /* expected 401 */ }
       });
       const cachedAfter = await pwaPage.evaluate(async () => {
-        const cache = await caches.open('mobiki-static-v2');
+        const cache = await caches.open('mobiki-static-v3');
         return (await cache.keys()).map((request) => new URL(request.url).pathname);
       });
       assert.ok(!cachedAfter.includes('/warunki'));

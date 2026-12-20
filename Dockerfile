@@ -3,10 +3,17 @@
 # --- Build stage -------------------------------------------------------------
 # The editor bundle (web/static/js/editor.bundle.js) is committed, so Node.js
 # is intentionally not part of the image build.
-FROM golang:1.27.5-alpine AS build
+#
+# Run the compiler on the build host platform and cross-compile for the target
+# architecture. Running Go under QEMU emulation (for example linux/arm64 on an
+# amd64 runner) can stall for many minutes; native Go cross-compilation is fast
+# and produces the same static binary because CGO is disabled.
+FROM --platform=$BUILDPLATFORM golang:1.27.5-alpine AS build
 
 # Version baked into the binary (release workflow passes the git tag).
 ARG VERSION=dev
+ARG TARGETOS
+ARG TARGETARCH
 
 WORKDIR /src
 
@@ -17,7 +24,8 @@ RUN go mod download
 COPY . .
 
 # Static, stripped binary; templates and static assets are embedded via web/embed.go.
-RUN CGO_ENABLED=0 GOOS=linux go build \
+RUN CGO_ENABLED=0 GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH:-amd64} go build \
+    -buildvcs=false \
     -trimpath \
     -ldflags="-s -w -X main.version=${VERSION}" \
     -o /out/mobiki \

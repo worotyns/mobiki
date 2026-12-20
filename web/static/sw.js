@@ -1,7 +1,7 @@
 /* Mobiki service worker — caches ONLY static assets, never HTML/API/assets/drafts. */
 'use strict';
 
-const CACHE_NAME = 'mobiki-static-v2';
+const CACHE_NAME = 'mobiki-static-v3';
 // Mermaid (mermaid.bundle.js) is intentionally NOT precached: it is only
 // fetched on demand by app.js on pages containing .mermaid-block, and the
 // runtime /static/ cache below stores it after the first request.
@@ -82,17 +82,24 @@ self.addEventListener('fetch', function (event) {
   if (url.origin !== self.location.origin) return;
   if (!isCacheablePath(url.pathname)) return;
 
+  // Network-first for static assets so a new deployment is picked up on the
+  // next load; the cache is the offline fallback. This avoids serving stale
+  // CSS/JS forever when the service worker itself has not changed.
   event.respondWith(
-    caches.open(CACHE_NAME).then(function (cache) {
-      return cache.match(request).then(function (cached) {
-        if (cached) return cached;
-        return fetch(request).then(function (response) {
-          if (response && response.ok && response.type === 'basic') {
-            cache.put(request, response.clone()).catch(function () {});
-          }
-          return response;
+    fetch(request, { cache: 'no-cache' })
+      .then(function (response) {
+        if (response && response.ok && response.type === 'basic') {
+          const copy = response.clone();
+          caches.open(CACHE_NAME).then(function (cache) {
+            cache.put(request, copy).catch(function () {});
+          });
+        }
+        return response;
+      })
+      .catch(function () {
+        return caches.open(CACHE_NAME).then(function (cache) {
+          return cache.match(request);
         });
-      });
-    })
+      })
   );
 });
