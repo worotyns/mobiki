@@ -5,6 +5,9 @@
 # is intentionally not part of the image build.
 FROM golang:1.26-alpine AS build
 
+# Version baked into the binary (release workflow passes the git tag).
+ARG VERSION=dev
+
 WORKDIR /src
 
 # Cache module downloads separately from the source tree.
@@ -16,7 +19,7 @@ COPY . .
 # Static, stripped binary; templates and static assets are embedded via web/embed.go.
 RUN CGO_ENABLED=0 GOOS=linux go build \
     -trimpath \
-    -ldflags="-s -w" \
+    -ldflags="-s -w -X main.version=${VERSION}" \
     -o /out/mobiki \
     ./cmd/mobiki
 

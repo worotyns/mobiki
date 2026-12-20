@@ -22,7 +22,9 @@ import (
 	"github.com/worotyns/mobiki/web"
 )
 
-const version = "0.1.0"
+// version is injected at build time via -ldflags "-X main.version=...".
+// Release builds pass the git tag; local builds keep "dev".
+var version = "dev"
 
 func main() {
 	if err := run(os.Args[1:]); err != nil {

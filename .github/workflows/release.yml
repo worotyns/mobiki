@@ -1,0 +1,150 @@
+name: Release
+
+# Publishes a multi-arch image to GitHub Container Registry and creates a
+# GitHub Release only for semver tags pushed to the repository (v1.0.0,
+# v1.0.0-rc.1, ...). Pull requests and branch pushes never publish anything.
+#
+# workflow_dispatch is a dry run: it runs the tests and builds the image
+# without logging in to GHCR, pushing, or creating a release.
+#
+# One-time GHCR visibility: new GitHub Container Registry packages can default
+# to private and GITHUB_TOKEN cannot reliably flip that setting. After the
+# first publish, an owner must open GitHub -> Packages -> ghcr.io/<owner>/mobiki
+# -> Package settings -> Change visibility -> Public. See README ("Run from
+# GHCR") for the anonymous pull verification (`docker pull` without login).
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+# Deny by default; jobs opt in to only what they need.
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  test:
+    name: Test and verify bundle
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+
+      - name: Vet (Go)
+        run: go vet ./...
+
+      - name: Test (Go)
+        run: go test ./...
+
+      - name: Test (editor)
+        run: |
+          npm ci
+          npm test
+
+      - name: Verify committed editor bundle is up to date
+        run: |
+          npm run build:editor
+          git diff --exit-code -- web/static/js/editor.bundle.js
+
+  release:
+    name: Build, push image and create release
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write      # GitHub Release
+      packages: write      # push to ghcr.io
+      attestations: write  # provenance/SBOM attestations
+      id-token: write      # OIDC for attestations
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Compute image name (lowercase owner)
+        id: image
+        run: |
+          owner="${GITHUB_REPOSITORY_OWNER,,}"
+          echo "name=ghcr.io/${owner}/mobiki" >> "$GITHUB_OUTPUT"
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v3
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        # Only tag pushes may publish; workflow_dispatch is build-only.
+        if: github.event_name == 'push'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Extract metadata (tags and labels)
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ steps.image.outputs.name }}
+          # Stable tag v1.2.3 -> 1.2.3, 1.2, 1, latest.
+          # Pre-release tag v1.2.3-rc.1 -> 1.2.3-rc.1 only (never latest or
+          # moving major/minor tracks).
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}},enable=${{ !contains(github.ref_name, '-') }}
+            type=semver,pattern={{major}},enable=${{ !contains(github.ref_name, '-') }}
+            type=raw,value=latest,enable=${{ !contains(github.ref_name, '-') }}
+            type=sha,prefix=sha-,format=short
+          labels: |
+            org.opencontainers.image.title=Mobiki
+            org.opencontainers.image.description=Mobiki — filesystem-first wiki with a WYSIWYG editor, assets and passkey login
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=${{ github.ref_name }}
+            org.opencontainers.image.licenses=MIT
+
+      - name: Build and push image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile
+          platforms: linux/amd64,linux/arm64
+          # workflow_dispatch only builds (no login, no push, no release).
+          push: ${{ github.event_name == 'push' }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          build-args: |
+            VERSION=${{ github.ref_name }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+          provenance: true
+          sbom: true
+
+      - name: Create GitHub Release
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            echo "Release $GITHUB_REF_NAME already exists; leaving it unchanged."
+          else
+            gh release create "$GITHUB_REF_NAME" \
+              --verify-tag \
+              --generate-notes \
+              --title "$GITHUB_REF_NAME"
+          fi

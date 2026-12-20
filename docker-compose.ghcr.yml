@@ -1,0 +1,35 @@
+# Run Mobiki from the prebuilt public image on GitHub Container Registry
+# (no local Go/Node toolchain or build needed).
+#
+# Copy config.docker.example.json to config.json and adjust site_name/base_url
+# before starting. Available tags: a pinned release such as 1.0.0 (recommended),
+# a minor/major track such as 1.0 or 1, or latest (stable releases only).
+# Replace the tag below with the version you want to run.
+#
+#   docker compose -f docker-compose.ghcr.yml pull
+#   docker compose -f docker-compose.ghcr.yml up -d
+#
+# Multi-arch images (linux/amd64, linux/arm64) are pulled automatically for
+# your host platform. To build locally instead, use docker-compose.yml.
+services:
+  mobiki:
+    image: ghcr.io/worotyns/mobiki:1.0.0
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    volumes:
+      # Named volume inherits /data ownership (UID/GID 10001) from the image.
+      # For a bind mount (./data:/data) see README: chown 10001:10001 ./data.
+      - mobiki-data:/data
+      # Copy config.docker.example.json to config.json and adjust base_url/site_name.
+      - ./config.json:/app/config.json:ro
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
+    stop_grace_period: 15s
+
+volumes:
+  mobiki-data:
