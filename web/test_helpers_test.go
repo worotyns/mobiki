@@ -45,6 +45,8 @@ func (c *fakeClock) Advance(d time.Duration) {
 type envConfig struct {
 	siteName      string
 	favicon       string
+	baseURL       string
+	seo           config.SEOConfig
 	maxAssetBytes int64
 	lockTTL       time.Duration
 	authRateLimit int
@@ -80,7 +82,11 @@ func newTestEnv(t *testing.T, opts ...func(*envConfig)) *testEnv {
 	cfg.DataDir = dir
 	cfg.SiteName = ec.siteName
 	cfg.Favicon = ec.favicon
+	cfg.SEO = ec.seo
 	cfg.BaseURL = "http://localhost:8080"
+	if ec.baseURL != "" {
+		cfg.BaseURL = ec.baseURL
+	}
 	cfg.MaxAssetBytes = ec.maxAssetBytes
 	cfg.PageLockTTL = ec.lockTTL.String()
 	cfg.PageLockTTLDuration = ec.lockTTL

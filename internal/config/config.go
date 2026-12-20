@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/worotyns/mobiki/internal/fsutil"
 )
@@ -26,19 +27,36 @@ const (
 	DefaultMaxAssetBytes = 10 << 20 // 10 MiB
 	DefaultAutosave      = 1500 * time.Millisecond
 	DefaultHeartbeat     = 60 * time.Second
+
+	DefaultSEOMode         = "auto"
+	SEOModeAuto            = "auto"
+	SEOModeManual          = "manual"
+	MaxSEOTitleRunes       = 120
+	MaxSEODescriptionRunes = 160
+	MaxSEOKeywords         = 15
+	MaxSEOKeywordRunes     = 60
 )
+
+// SEOConfig is the optional "seo" section of config.json.
+type SEOConfig struct {
+	Mode        string   `json:"mode,omitempty"`
+	Title       string   `json:"title,omitempty"`
+	Description string   `json:"description,omitempty"`
+	Keywords    []string `json:"keywords,omitempty"`
+}
 
 // Config is the runtime configuration. Durations are strings accepting Go duration syntax.
 type Config struct {
-	SiteName      string `json:"site_name"`
-	Favicon       string `json:"favicon,omitempty"`
-	BaseURL       string `json:"base_url"`
-	DataDir       string `json:"data_dir"`
-	ListenAddr    string `json:"listen_addr,omitempty"`
-	SessionTTL    string `json:"session_ttl,omitempty"`
-	PageLockTTL   string `json:"page_lock_ttl,omitempty"`
-	MaxAssetBytes int64  `json:"max_asset_bytes,omitempty"`
-	CookieSecure  *bool  `json:"cookie_secure,omitempty"`
+	SiteName      string    `json:"site_name"`
+	Favicon       string    `json:"favicon,omitempty"`
+	SEO           SEOConfig `json:"seo,omitempty"`
+	BaseURL       string    `json:"base_url"`
+	DataDir       string    `json:"data_dir"`
+	ListenAddr    string    `json:"listen_addr,omitempty"`
+	SessionTTL    string    `json:"session_ttl,omitempty"`
+	PageLockTTL   string    `json:"page_lock_ttl,omitempty"`
+	MaxAssetBytes int64     `json:"max_asset_bytes,omitempty"`
+	CookieSecure  *bool     `json:"cookie_secure,omitempty"`
 
 	SessionTTLDuration  time.Duration `json:"-"`
 	PageLockTTLDuration time.Duration `json:"-"`
@@ -56,6 +74,7 @@ func Default() Config {
 		MaxAssetBytes:       DefaultMaxAssetBytes,
 		SessionTTLDuration:  DefaultSessionTTL,
 		PageLockTTLDuration: DefaultPageLockTTL,
+		SEO:                 SEOConfig{Mode: DefaultSEOMode},
 	}
 }
 
@@ -140,11 +159,79 @@ func (c *Config) Validate() error {
 	if err := ValidateFavicon(c.Favicon); err != nil {
 		return err
 	}
+	if err := validateSEO(&c.SEO); err != nil {
+		return err
+	}
 	if c.CookieSecure != nil && *c.CookieSecure && u.Scheme != "https" {
 		// Allowed for local proxies, but warn only via documentation; no error.
 		_ = u
 	}
 	return nil
+}
+
+func validateSEO(seo *SEOConfig) error {
+	mode := strings.ToLower(strings.TrimSpace(seo.Mode))
+	if mode == "" {
+		mode = DefaultSEOMode
+	}
+	if mode != SEOModeAuto && mode != SEOModeManual {
+		return fmt.Errorf("invalid seo.mode %q: expected %q or %q", seo.Mode, SEOModeAuto, SEOModeManual)
+	}
+	seo.Mode = mode
+	if err := validateSEOText("seo.title", &seo.Title, MaxSEOTitleRunes); err != nil {
+		return err
+	}
+	if err := validateSEOText("seo.description", &seo.Description, MaxSEODescriptionRunes); err != nil {
+		return err
+	}
+	if len(seo.Keywords) > MaxSEOKeywords {
+		return fmt.Errorf("invalid seo.keywords: at most %d keywords allowed", MaxSEOKeywords)
+	}
+	out := make([]string, 0, len(seo.Keywords))
+	seen := make(map[string]struct{}, len(seo.Keywords))
+	for i, raw := range seo.Keywords {
+		if hasControlChars(raw) {
+			return fmt.Errorf("invalid seo.keywords[%d]: control characters are not allowed", i)
+		}
+		kw := strings.ToLower(strings.Join(strings.Fields(raw), " "))
+		if kw == "" {
+			continue
+		}
+		if utf8.RuneCountInString(kw) > MaxSEOKeywordRunes {
+			return fmt.Errorf("invalid seo.keywords[%d]: keyword is too long (max %d characters)", i, MaxSEOKeywordRunes)
+		}
+		if _, dup := seen[kw]; dup {
+			continue
+		}
+		seen[kw] = struct{}{}
+		out = append(out, kw)
+	}
+	if len(out) == 0 {
+		out = nil
+	}
+	seo.Keywords = out
+	return nil
+}
+
+func validateSEOText(field string, value *string, maxRunes int) error {
+	if hasControlChars(*value) {
+		return fmt.Errorf("invalid %s: control characters are not allowed", field)
+	}
+	clean := strings.Join(strings.Fields(*value), " ")
+	if utf8.RuneCountInString(clean) > maxRunes {
+		return fmt.Errorf("invalid %s: too long (max %d characters)", field, maxRunes)
+	}
+	*value = clean
+	return nil
+}
+
+func hasControlChars(s string) bool {
+	for _, r := range s {
+		if unicode.IsControl(r) {
+			return true
+		}
+	}
+	return false
 }
 
 // faviconStaticExtensions lists the raster/icon formats accepted for a

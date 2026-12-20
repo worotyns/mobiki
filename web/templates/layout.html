@@ -4,8 +4,11 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{{if .Title}}{{.Title}} · {{end}}{{.SiteName}}</title>
-  <meta name="description" content="A lightweight, self-hosted wiki.">
+  <title>{{.MetaTitle}}</title>
+  {{if .MetaDescription}}<meta name="description" content="{{.MetaDescription}}">{{end}}
+  {{if .MetaKeywords}}<meta name="keywords" content="{{.MetaKeywords}}">{{end}}
+  {{if .CanonicalURL}}<link rel="canonical" href="{{.CanonicalURL}}">{{end}}
+  {{if .NoIndex}}<meta name="robots" content="noindex">{{end}}
   <meta name="csrf-token" content="{{.CSRF}}">
   <meta name="theme-color" content="#1f4b8f">
   <link rel="manifest" href="/manifest.webmanifest">

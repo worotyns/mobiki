@@ -38,13 +38,22 @@ Przykład: [`config.example.json`](config.example.json).
 |---|---|---|
 | `site_name` | `Mobiki` | Nazwa wiki wyświetlana w UI i WebAuthn RP DisplayName. |
 | `favicon` | `/static/icons/icon-192.png` | Opcjonalny lokalny URL favicona: `/assets/asset-<id>` (obraz z asset store) lub `/static/...` (obraz z wbudowanych plików statycznych, np. dodany w `web/static/icons/`). Puste = domyślna ikona. Zewnętrzne URL-e, `data:` i ścieżki z `..` są odrzucane; brakujący/nie-obrazowy cel powoduje bezpieczny powrót do ikony domyślnej. |
-| `base_url` | `http://localhost:8080` | Publiczny adres bazowy; z niego wynikają RP ID/origin WebAuthn oraz domyślne `Secure` cookies (HTTPS). |
+| `seo` | `{"mode":"auto"}` | Opcjonalne metadane SEO: `mode` (`auto`/`manual`), `title`, `description`, `keywords` (`[]string`). Puste/nieobecne = `auto`. |
+| `base_url` | `http://localhost:8080` | Publiczny adres bazowy; z niego wynikają RP ID/origin WebAuthn, domyślne `Secure` cookies (HTTPS) i kanoniczne URL-e SEO. |
 | `data_dir` | `./data` | Katalog danych. |
 | `listen_addr` | `:8080` | Adres nasłuchu HTTP. |
 | `session_ttl` | `168h` | Czas życia sesji (duration Go). |
 | `page_lock_ttl` | `15m` | TTL blokady edycji od ostatniej rzeczywistej zmiany draftu. |
 | `max_asset_bytes` | `10485760` | Maksymalny rozmiar uploadu assetu. |
 | `cookie_secure` | auto (`true` dla https) | Opcjonalne wymuszenie flagi `Secure` cookies. |
+
+### SEO (title, description, keywords, canonical)
+
+Layout renderuje `<title>`, `<meta name="description">`, opcjonalne `<meta name="keywords">`, `<link rel="canonical">` (strony treści i strona główna) oraz `<meta name="robots" content="noindex">` na ekranach systemowych (logowanie, edytor, historia, wyszukiwanie, błędy). Wszystkie wartości przechodzą przez `html/template`, a treść Markdown jest redukowana do czystego tekstu (bez HTML/JS, z zachowaniem Unicode).
+
+- **`mode: "auto"`** (domyślny): `<title>` strony treści to `Tytuł strony · site_name` (pusty tytuł → `site_name`), strona główna/landing ma `<title>` równe `site_name`; `description` to pierwsze ~155 znaków czystego tekstu treści (przycinane na granicy słowa z wielokropkiem; fallback: `seo.description`, potem tagline/site_name); `keywords` to tagi strony + słowa z tytułu i początku treści (lowercase, bez duplikatów i prostych stopwords PL/EN, limit 15; fallback: `seo.keywords`).
+- **`mode: "manual"`**: niepuste `seo.title` nadpisuje globalnie `<title>`, `seo.description` i `seo.keywords` są używane globalnie zamiast wartości z treści; każde puste pole wraca do zachowania `auto`. `seo.keywords` to tablica stringów (`["wiki", "go"]`).
+- **Walidacja**: `seo.mode` tylko `auto`/`manual`; `seo.title` ≤ 120 znaków, `seo.description` ≤ 160, `seo.keywords` ≤ 15 pozycji po ≤ 60 znaków; znaki kontrolne i nadmiarowe białe znaki są odrzucane/normalizowane.
 
 ## Układ danych
 
@@ -138,7 +147,8 @@ lub `make test`, `make test-race`, `make vet`, `make build-editor`.
 
 ```text
 cmd/mobiki/          punkt wejścia, konfiguracja, graceful shutdown
-internal/config/     konfiguracja i inicjalizacja katalogu danych
+internal/config/     konfiguracja (w tym SEO) i inicjalizacja katalogu danych
+internal/seo/        czysta logika metadanych SEO (tekst z Markdown, description, keywords, canonical)
 internal/model/      wspólny model danych (strony, rewizje, drafty, dokument)
 internal/fsutil/     normalizacja ścieżek, SafeJoin, atomowy zapis + fsync
 internal/markdown/   parser/serializer kanonicznego Markdownu, bezpieczny renderer

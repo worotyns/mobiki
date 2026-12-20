@@ -14,6 +14,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/worotyns/mobiki/internal/auth"
+	"github.com/worotyns/mobiki/internal/index"
+	"github.com/worotyns/mobiki/internal/seo"
 )
 
 //go:embed templates static
@@ -27,8 +29,64 @@ type pageData struct {
 	Author      *auth.Author
 	Title       string
 	Path        string
-	Year        int
-	Data        any
+	// SEO metadata resolved by internal/seo. MetaTitle/MetaDescription are
+	// always populated before rendering; MetaKeywords and CanonicalURL are
+	// rendered only when non-empty. #26 (Open Graph) should derive og:title,
+	// og:description and og:url from MetaTitle, MetaDescription and
+	// CanonicalURL rather than re-extracting page content.
+	MetaTitle       string
+	MetaDescription string
+	MetaKeywords    string
+	CanonicalURL    string
+	NoIndex         bool
+	Year            int
+	Data            any
+}
+
+func (s *Server) seoSettings() seo.Settings {
+	return seo.Settings{
+		Mode:        s.cfg.SEO.Mode,
+		Title:       s.cfg.SEO.Title,
+		Description: s.cfg.SEO.Description,
+		Keywords:    s.cfg.SEO.Keywords,
+	}
+}
+
+func applySEOMeta(data *pageData, meta seo.Meta) {
+	data.MetaTitle = meta.Title
+	data.MetaDescription = meta.Description
+	data.MetaKeywords = strings.Join(meta.Keywords, ", ")
+	data.CanonicalURL = meta.CanonicalURL
+	data.NoIndex = meta.NoIndex
+}
+
+func (s *Server) withContentSEO(data pageData, path, title string, tags []string, content string) pageData {
+	meta := seo.ContentMeta(s.seoSettings(), s.cfg.SiteName, s.cfg.BaseURL, path, title, tags, content)
+	applySEOMeta(&data, meta)
+	return data
+}
+
+func (s *Server) withLandingSEO(data pageData, recent []*index.PageRecord) pageData {
+	titles := make([]string, 0, len(recent))
+	tags := make([]string, 0, len(recent))
+	for _, rec := range recent {
+		if rec == nil {
+			continue
+		}
+		if rec.Title != "" {
+			titles = append(titles, rec.Title)
+		}
+		tags = append(tags, rec.Tags...)
+	}
+	meta := seo.LandingMeta(s.seoSettings(), s.cfg.SiteName, s.cfg.BaseURL, titles, tags)
+	applySEOMeta(&data, meta)
+	return data
+}
+
+func (s *Server) withSystemSEO(data pageData, description string, noIndex bool) pageData {
+	meta := seo.SystemMeta(s.seoSettings(), s.cfg.SiteName, data.Title, description, noIndex)
+	applySEOMeta(&data, meta)
+	return data
 }
 
 func templateFuncs() template.FuncMap {
@@ -110,6 +168,16 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, status int, name
 		data.Favicon = spec.Href
 		data.FaviconType = spec.Type
 	}
+	if data.MetaTitle == "" {
+		if data.Title != "" {
+			data.MetaTitle = data.Title + " · " + data.SiteName
+		} else {
+			data.MetaTitle = data.SiteName
+		}
+	}
+	if data.MetaDescription == "" {
+		data.MetaDescription = seo.Tagline
+	}
 	tmpl := s.templates[name]
 	if tmpl == nil {
 		s.logger.Error("web: missing template", "template", name)
@@ -139,7 +207,7 @@ func (s *Server) renderError(w http.ResponseWriter, r *http.Request, status int,
 }
 
 func (s *Server) renderErrorWithLink(w http.ResponseWriter, r *http.Request, status int, heading, message, backURL, linkLabel string) {
-	s.render(w, r, status, "error.html", pageData{
+	data := pageData{
 		Title: heading,
 		Data: errorView{
 			Heading:   heading,
@@ -147,7 +215,9 @@ func (s *Server) renderErrorWithLink(w http.ResponseWriter, r *http.Request, sta
 			BackURL:   backURL,
 			LinkLabel: linkLabel,
 		},
-	})
+	}
+	data = s.withSystemSEO(data, message, true)
+	s.render(w, r, status, "error.html", data)
 }
 
 func (s *Server) renderCorruptPage(w http.ResponseWriter, r *http.Request, err error) {

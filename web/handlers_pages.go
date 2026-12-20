@@ -204,7 +204,7 @@ func (s *Server) buildPageList(records []*index.PageRecord) []pageListItem {
 func (s *Server) renderPageView(w http.ResponseWriter, r *http.Request, view *wiki.PageView, path string) {
 	canEdit := s.currentAuthor(r) != nil
 	loginURL := "/login?next=" + url.QueryEscape("/"+path+"/edit")
-	s.render(w, r, http.StatusOK, "page.html", pageData{
+	data := pageData{
 		Title: view.Snapshot.Meta.Title,
 		Path:  path,
 		Data: wikiPageView{
@@ -214,14 +214,16 @@ func (s *Server) renderPageView(w http.ResponseWriter, r *http.Request, view *wi
 			CanEdit:       canEdit,
 			LoginURL:      loginURL,
 		},
-	})
+	}
+	data = s.withContentSEO(data, path, view.Snapshot.Meta.Title, view.Snapshot.Meta.Tags, view.Snapshot.Content)
+	s.render(w, r, http.StatusOK, "page.html", data)
 }
 
 func (s *Server) renderNotFound(w http.ResponseWriter, r *http.Request, path string) {
 	canCreate := s.currentAuthor(r) != nil
 	editURL := "/" + path + "/edit"
 	loginURL := "/login?next=" + url.QueryEscape(editURL)
-	s.render(w, r, http.StatusNotFound, "notfound.html", pageData{
+	data := pageData{
 		Title: "Page not found",
 		Path:  path,
 		Data: notFoundView{
@@ -230,11 +232,13 @@ func (s *Server) renderNotFound(w http.ResponseWriter, r *http.Request, path str
 			EditURL:   editURL,
 			LoginURL:  loginURL,
 		},
-	})
+	}
+	data = s.withSystemSEO(data, "The requested page does not exist on "+s.cfg.SiteName+".", true)
+	s.render(w, r, http.StatusNotFound, "notfound.html", data)
 }
 
 func (s *Server) renderLocked(w http.ResponseWriter, r *http.Request, path string, lock wiki.LockInfo) {
-	s.render(w, r, http.StatusLocked, "locked.html", pageData{
+	data := pageData{
 		Title: "Page is locked",
 		Path:  path,
 		Data: lockedView{
@@ -245,7 +249,9 @@ func (s *Server) renderLocked(w http.ResponseWriter, r *http.Request, path strin
 			PageURL:       "/" + path,
 			HistoryURL:    "/" + path + "/history",
 		},
-	})
+	}
+	data = s.withSystemSEO(data, "This page is currently being edited on "+s.cfg.SiteName+".", true)
+	s.render(w, r, http.StatusLocked, "locked.html", data)
 }
 
 func (s *Server) handleHome(w http.ResponseWriter, r *http.Request) {
@@ -264,12 +270,14 @@ func (s *Server) handleHome(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	recent := s.wiki.Recent(10)
-	s.render(w, r, http.StatusOK, "home.html", pageData{
+	data := pageData{
 		Data: landingView{
 			Recent:    s.buildPageList(recent),
 			CanCreate: s.currentAuthor(r) != nil,
 		},
-	})
+	}
+	data = s.withLandingSEO(data, recent)
+	s.render(w, r, http.StatusOK, "home.html", data)
 }
 
 func (s *Server) handlePage(w http.ResponseWriter, r *http.Request, rawPath string) {
@@ -325,14 +333,16 @@ func (s *Server) handleEdit(w http.ResponseWriter, r *http.Request, rawPath stri
 	}
 	switch {
 	case errors.Is(err, wiki.ErrNotFound):
-		s.render(w, r, http.StatusOK, "create.html", pageData{
+		data := pageData{
 			Title: "Create page",
 			Path:  norm,
 			Data: createPageView{
 				Path:  norm,
 				Title: "",
 			},
-		})
+		}
+		data = s.withSystemSEO(data, "Create a new page on "+s.cfg.SiteName+".", true)
+		s.render(w, r, http.StatusOK, "create.html", data)
 	case errors.Is(err, wiki.ErrCorrupt):
 		s.renderCorruptPage(w, r, err)
 	case errors.Is(err, wiki.ErrInvalidPath):
@@ -385,7 +395,7 @@ func (s *Server) renderEditor(w http.ResponseWriter, r *http.Request, session *w
 		s.renderError(w, r, http.StatusInternalServerError, "Server error", "Something went wrong. Please try again.")
 		return
 	}
-	s.render(w, r, http.StatusOK, "editor.html", pageData{
+	data := pageData{
 		Title: "Edit " + session.Path,
 		Path:  session.Path,
 		CSRF:  csrf,
@@ -397,7 +407,9 @@ func (s *Server) renderEditor(w http.ResponseWriter, r *http.Request, session *w
 			Config:  encoded,
 			PageURL: "/" + session.Path,
 		},
-	})
+	}
+	data = s.withSystemSEO(data, "Edit "+session.Path+" on "+s.cfg.SiteName+".", true)
+	s.render(w, r, http.StatusOK, "editor.html", data)
 }
 
 func (s *Server) parseForm(w http.ResponseWriter, r *http.Request) bool {
@@ -464,7 +476,7 @@ func (s *Server) handleCreate(w http.ResponseWriter, r *http.Request, rawPath st
 		s.renderError(w, r, http.StatusInternalServerError, "Server error", "Something went wrong. Please try again.")
 		return
 	}
-	s.render(w, r, status, "create.html", pageData{
+	data := pageData{
 		Title: "Create page",
 		Path:  norm,
 		Data: createPageView{
@@ -472,7 +484,9 @@ func (s *Server) handleCreate(w http.ResponseWriter, r *http.Request, rawPath st
 			Title: title,
 			Error: message,
 		},
-	})
+	}
+	data = s.withSystemSEO(data, "Create a new page on "+s.cfg.SiteName+".", true)
+	s.render(w, r, status, "create.html", data)
 }
 
 func (s *Server) handleHistory(w http.ResponseWriter, r *http.Request, rawPath string) {
@@ -532,11 +546,13 @@ func (s *Server) handleHistory(w http.ResponseWriter, r *http.Request, rawPath s
 		view.LockAuthor = s.authorName(lock.AuthorID)
 	}
 	view.CanRestore = author != nil && view.Lock == nil
-	s.render(w, r, http.StatusOK, "history.html", pageData{
+	data := pageData{
 		Title: "History of " + view.Title,
 		Path:  norm,
 		Data:  view,
-	})
+	}
+	data = s.withSystemSEO(data, "Revision history of "+view.Title+" on "+s.cfg.SiteName+".", true)
+	s.render(w, r, http.StatusOK, "history.html", data)
 }
 
 func splitActionPath(raw, marker string) (string, string, bool) {
@@ -583,7 +599,7 @@ func (s *Server) handleRevision(w http.ResponseWriter, r *http.Request, rawPath,
 			}
 		}
 	}
-	s.render(w, r, http.StatusOK, "revision.html", pageData{
+	data := pageData{
 		Title: fmt.Sprintf("%s — revision %d", view.Snapshot.Meta.Title, rev),
 		Path:  norm,
 		Data: revisionView{
@@ -598,7 +614,9 @@ func (s *Server) handleRevision(w http.ResponseWriter, r *http.Request, rawPath,
 			HTML:             view.HTML,
 			IsCurrent:        rev == view.CurrentRevision,
 		},
-	})
+	}
+	data = s.withSystemSEO(data, fmt.Sprintf("Revision %d of %s on %s.", rev, view.Snapshot.Meta.Title, s.cfg.SiteName), true)
+	s.render(w, r, http.StatusOK, "revision.html", data)
 }
 
 func (s *Server) handleDiff(w http.ResponseWriter, r *http.Request, rawPath, rawFrom, rawTo string) {
@@ -639,7 +657,7 @@ func (s *Server) handleDiff(w http.ResponseWriter, r *http.Request, rawPath, raw
 			Title:     rev.Meta.Title,
 		}
 	}
-	s.render(w, r, http.StatusOK, "diff.html", pageData{
+	data := pageData{
 		Title: fmt.Sprintf("Changes to %s: revision %d to %d", norm, view.From.Revision, view.To.Revision),
 		Path:  norm,
 		Data: diffPageView{
@@ -652,7 +670,9 @@ func (s *Server) handleDiff(w http.ResponseWriter, r *http.Request, rawPath, raw
 			HistoryURL: "/" + norm + "/history",
 			Diff:       view.Diff,
 		},
-	})
+	}
+	data = s.withSystemSEO(data, fmt.Sprintf("Changes to %s from revision %d to %d on %s.", norm, view.From.Revision, view.To.Revision, s.cfg.SiteName), true)
+	s.render(w, r, http.StatusOK, "diff.html", data)
 }
 
 func (s *Server) handleRestore(w http.ResponseWriter, r *http.Request, rawPath, rawRev string) {
@@ -714,10 +734,12 @@ func (s *Server) handleRestore(w http.ResponseWriter, r *http.Request, rawPath, 
 }
 
 func (s *Server) handleRecent(w http.ResponseWriter, r *http.Request) {
-	s.render(w, r, http.StatusOK, "recent.html", pageData{
+	data := pageData{
 		Title: "Recent changes",
 		Data:  recentView{Pages: s.buildPageList(s.wiki.Recent(50))},
-	})
+	}
+	data = s.withSystemSEO(data, "Recently updated pages on "+s.cfg.SiteName+".", false)
+	s.render(w, r, http.StatusOK, "recent.html", data)
 }
 
 func (s *Server) handleRandom(w http.ResponseWriter, r *http.Request) {
@@ -736,10 +758,12 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 		view.Searched = true
 		view.Results = s.wiki.Search(q, 50)
 	}
-	s.render(w, r, http.StatusOK, "search.html", pageData{
+	data := pageData{
 		Title: "Search",
 		Data:  view,
-	})
+	}
+	data = s.withSystemSEO(data, "Search pages on "+s.cfg.SiteName+".", true)
+	s.render(w, r, http.StatusOK, "search.html", data)
 }
 
 func (s *Server) handleAuthor(w http.ResponseWriter, r *http.Request, authorID string) {
@@ -783,7 +807,7 @@ func (s *Server) handleAuthor(w http.ResponseWriter, r *http.Request, authorID s
 		pages = pages[:50]
 	}
 	current := s.currentAuthor(r)
-	s.render(w, r, http.StatusOK, "author.html", pageData{
+	data := pageData{
 		Title: profile.DisplayName,
 		Data: authorProfileView{
 			Profile: profile,
@@ -791,7 +815,9 @@ func (s *Server) handleAuthor(w http.ResponseWriter, r *http.Request, authorID s
 			Pages:   pages,
 			IsSelf:  current != nil && current.AuthorID == authorID,
 		},
-	})
+	}
+	data = s.withSystemSEO(data, "Published contributions by "+profile.DisplayName+" on "+s.cfg.SiteName+".", false)
+	s.render(w, r, http.StatusOK, "author.html", data)
 }
 
 func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request, mode string) {
@@ -800,17 +826,26 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request, mode string
 		http.Redirect(w, r, next, http.StatusFound)
 		return
 	}
-	s.render(w, r, http.StatusOK, "login.html", pageData{
-		Title: map[string]string{"register": "Create author", "login": "Sign in"}[mode],
+	title := map[string]string{"register": "Create author", "login": "Sign in"}[mode]
+	description := "Sign in to " + s.cfg.SiteName + " with a passkey."
+	if mode == "register" {
+		description = "Create an author account on " + s.cfg.SiteName + " with a passkey."
+	}
+	data := pageData{
+		Title: title,
 		Data:  loginView{Mode: mode, Next: next},
-	})
+	}
+	data = s.withSystemSEO(data, description, true)
+	s.render(w, r, http.StatusOK, "login.html", data)
 }
 
 func (s *Server) handleLogoutScreen(w http.ResponseWriter, r *http.Request) {
-	s.render(w, r, http.StatusOK, "logout.html", pageData{
+	data := pageData{
 		Title: "Sign out",
 		Data:  logoutView{SignedIn: s.currentAuthor(r) != nil},
-	})
+	}
+	data = s.withSystemSEO(data, "Sign out of "+s.cfg.SiteName+".", true)
+	s.render(w, r, http.StatusOK, "logout.html", data)
 }
 
 func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
@@ -828,13 +863,15 @@ func (s *Server) handleNewPageForm(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/login?next=%2Fnew", http.StatusFound)
 		return
 	}
-	s.render(w, r, http.StatusOK, "new.html", pageData{
+	data := pageData{
 		Title: "New page",
 		Data: newPageView{
 			Path:  strings.TrimSpace(r.URL.Query().Get("path")),
 			Title: "",
 		},
-	})
+	}
+	data = s.withSystemSEO(data, "Create a new page on "+s.cfg.SiteName+".", true)
+	s.render(w, r, http.StatusOK, "new.html", data)
 }
 
 func (s *Server) handleNewPage(w http.ResponseWriter, r *http.Request) {
@@ -850,14 +887,16 @@ func (s *Server) handleNewPage(w http.ResponseWriter, r *http.Request) {
 	title := r.PostForm.Get("title")
 	norm, err := fsutil.NormalizePagePath(rawPath)
 	if err != nil {
-		s.render(w, r, http.StatusBadRequest, "new.html", pageData{
+		data := pageData{
 			Title: "New page",
 			Data: newPageView{
 				Path:  rawPath,
 				Title: title,
 				Error: "Invalid page path. Use lowercase letters, digits, hyphens and slashes, e.g. getting-started.",
 			},
-		})
+		}
+		data = s.withSystemSEO(data, "Create a new page on "+s.cfg.SiteName+".", true)
+		s.render(w, r, http.StatusBadRequest, "new.html", data)
 		return
 	}
 	_, err = s.wiki.StartNewPage(norm, author.AuthorID, title)
@@ -895,12 +934,14 @@ func (s *Server) handleNewPage(w http.ResponseWriter, r *http.Request) {
 		s.renderError(w, r, http.StatusInternalServerError, "Server error", "Something went wrong. Please try again.")
 		return
 	}
-	s.render(w, r, status, "new.html", pageData{
+	data := pageData{
 		Title: "New page",
 		Data: newPageView{
 			Path:  rawPath,
 			Title: title,
 			Error: message,
 		},
-	})
+	}
+	data = s.withSystemSEO(data, "Create a new page on "+s.cfg.SiteName+".", true)
+	s.render(w, r, status, "new.html", data)
 }

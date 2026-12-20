@@ -1,6 +1,12 @@
 {
   "site_name": "Mobiki",
   "favicon": "",
+  "seo": {
+    "mode": "auto",
+    "title": "",
+    "description": "",
+    "keywords": []
+  },
   "base_url": "http://localhost:8080",
   "data_dir": "./data",
   "listen_addr": ":8080",
