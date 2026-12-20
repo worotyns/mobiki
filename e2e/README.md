@@ -23,7 +23,7 @@ launches the system Chrome/Chromium in headless mode.
 
 ```sh
 npm install
-npm run test:e2e        # or: npm run e2e / make e2e
+npm run test:e2e        # or: npm run e2e / task e2e
 ```
 
 Useful environment variables:

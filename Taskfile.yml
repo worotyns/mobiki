@@ -1,0 +1,51 @@
+version: '3'
+
+# Task runner (https://taskfile.dev). Install with: brew install go-task
+# Run `task --list` to see available tasks.
+
+tasks:
+  default:
+    desc: List available tasks
+    cmds:
+      - task --list
+
+  run:
+    desc: Run Mobiki locally with config.example.json
+    cmds:
+      - go run ./cmd/mobiki -config config.example.json
+
+  build:
+    desc: Build the mobiki binary into bin/mobiki
+    cmds:
+      - go build -o bin/mobiki ./cmd/mobiki
+
+  test:
+    desc: Run Go and editor (Node) unit tests
+    cmds:
+      - go test ./...
+      - npm test
+
+  test-race:
+    desc: Run race tests for concurrency-sensitive packages
+    cmds:
+      - go test -race ./internal/storage/... ./internal/index/... ./internal/auth/... ./internal/wiki/... ./web/...
+
+  vet:
+    desc: Run go vet
+    cmds:
+      - go vet ./...
+
+  build-editor:
+    desc: Build the self-hosted editor and Mermaid bundles
+    cmds:
+      - npm run build
+
+  test-editor:
+    desc: Run editor JS tests
+    cmds:
+      - npm test
+
+  e2e:
+    desc: Run the mobile E2E suite (screenshots stay in ignored docs/e2e)
+    cmds:
+      - npm run test:e2e
