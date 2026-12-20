@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"html/template"
 	"log/slog"
 	"net/http"
@@ -45,9 +46,14 @@ const (
 
 // Options customizes the web server, primarily for tests.
 type Options struct {
-	Logger      *slog.Logger
-	Now         func() time.Time
+	Logger *slog.Logger
+	Now    func() time.Time
+	// RateLimiter overrides the auth API rate limiter.
 	RateLimiter *auth.RateLimiter
+	// WorkerLauncher starts processing of an asynchronous upload job. The
+	// production binary injects a subprocess launcher (mobiki worker assets);
+	// tests can inject an in-process or no-op launcher.
+	WorkerLauncher func(jobID string) error
 }
 
 // Option is a functional option for New.
@@ -78,18 +84,28 @@ func WithAuthRateLimiter(rl *auth.RateLimiter) Option {
 	}
 }
 
+// WithWorkerLauncher overrides how asynchronous upload jobs are started.
+// Production uses a subprocess launcher so S3 uploads never block the server.
+func WithWorkerLauncher(fn func(jobID string) error) Option {
+	return func(o *Options) {
+		o.WorkerLauncher = fn
+	}
+}
+
 // Server serves the Mobiki web UI, auth API and content API.
 type Server struct {
-	cfg         config.Config
-	wiki        *wiki.Service
-	auth        *auth.Service
-	assets      *assets.Store
-	mcpSvc      *mcp.Service
-	logger      *slog.Logger
-	now         func() time.Time
-	authLimiter *auth.RateLimiter
-	templates   map[string]*template.Template
-	handler     http.Handler
+	cfg          config.Config
+	wiki         *wiki.Service
+	auth         *auth.Service
+	assets       *assets.Store
+	uploadJobs   *assets.JobManager
+	workerLaunch func(jobID string) error
+	mcpSvc       *mcp.Service
+	logger       *slog.Logger
+	now          func() time.Time
+	authLimiter  *auth.RateLimiter
+	templates    map[string]*template.Template
+	handler      http.Handler
 }
 
 // New constructs the HTTP layer over already-initialized wiki, auth and asset
@@ -112,6 +128,12 @@ func New(cfg config.Config, wikiSvc *wiki.Service, authSvc *auth.Service, assetS
 	}
 	if cfg.MaxVideoBytes <= 0 {
 		cfg.MaxVideoBytes = config.DefaultMaxVideoBytes
+	}
+	if cfg.UploadAsyncThresholdBytes <= 0 {
+		cfg.UploadAsyncThresholdBytes = config.DefaultUploadAsyncThresholdBytes
+	}
+	if cfg.DataDir == "" {
+		cfg.DataDir = config.DefaultDataDir
 	}
 	options := Options{}
 	for _, opt := range opts {
@@ -136,16 +158,33 @@ func New(cfg config.Config, wikiSvc *wiki.Service, authSvc *auth.Service, assetS
 	if err != nil {
 		return nil, err
 	}
+	jobManager, err := assets.NewJobManager(cfg.DataDir, assetStore)
+	if err != nil {
+		return nil, fmt.Errorf("web: initialize upload jobs: %w", err)
+	}
+	workerLaunch := options.WorkerLauncher
+	if workerLaunch == nil {
+		workerLaunch = func(jobID string) error {
+			go func() {
+				if err := jobManager.ProcessJob(context.Background(), jobID); err != nil {
+					options.Logger.Error("web: in-process upload worker failed", "job_id", jobID, "error", err)
+				}
+			}()
+			return nil
+		}
+	}
 	s := &Server{
-		cfg:         cfg,
-		wiki:        wikiSvc,
-		auth:        authSvc,
-		assets:      assetStore,
-		mcpSvc:      mcpSvc,
-		logger:      options.Logger,
-		now:         options.Now,
-		authLimiter: options.RateLimiter,
-		templates:   templates,
+		cfg:          cfg,
+		wiki:         wikiSvc,
+		auth:         authSvc,
+		assets:       assetStore,
+		uploadJobs:   jobManager,
+		workerLaunch: workerLaunch,
+		mcpSvc:       mcpSvc,
+		logger:       options.Logger,
+		now:          options.Now,
+		authLimiter:  options.RateLimiter,
+		templates:    templates,
 	}
 	router := http.HandlerFunc(s.route)
 	handler := s.securityHeaders(s.withRecover(s.withBodyLimit(s.withSession(s.withRateLimit(s.withCSRF(router))))))
@@ -155,6 +194,9 @@ func New(cfg config.Config, wikiSvc *wiki.Service, authSvc *auth.Service, assetS
 
 // Handler returns the fully wrapped HTTP handler.
 func (s *Server) Handler() http.Handler { return s.handler }
+
+// UploadJobs returns the durable upload job manager used by this server.
+func (s *Server) UploadJobs() *assets.JobManager { return s.uploadJobs }
 
 // ServeHTTP serves requests through the configured middleware chain.
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {

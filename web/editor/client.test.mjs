@@ -167,6 +167,160 @@ test('uploadAsset posts multipart FormData with CSRF and no manual Content-Type'
   assert.equal(await uploaded.text(), 'abcd');
 });
 
+test('uploadAsset polls 202 job status until ready with bounded backoff', async () => {
+  const requests = [];
+  const delays = [];
+  const stages = [];
+  const asset = {
+    id: 'asset-abcdef123456',
+    url: '/assets/asset-abcdef123456',
+    kind: 'video',
+    content_type: 'video/webm',
+    size: 10,
+  };
+  let poll = 0;
+  const api = createEditorApi({
+    config: makeConfig(),
+    sleepFn: async (ms) => {
+      delays.push(ms);
+    },
+    fetchImpl: async (url, options) => {
+      requests.push({ url, options });
+      if (options.method === 'POST') {
+        return jsonResponse(202, {
+          id: 'job-abcdef1234567890abcdef12',
+          status: 'pending',
+          status_url: '/api/assets/uploads/job-abcdef1234567890abcdef12',
+        });
+      }
+      poll += 1;
+      if (poll === 1) {
+        return jsonResponse(200, { id: 'job-abcdef1234567890abcdef12', status: 'pending' });
+      }
+      if (poll === 2) {
+        return jsonResponse(200, { id: 'job-abcdef1234567890abcdef12', status: 'processing' });
+      }
+      return jsonResponse(200, {
+        id: 'job-abcdef1234567890abcdef12',
+        status: 'ready',
+        asset,
+      });
+    },
+  });
+  const result = await api.uploadAsset(new File(['webm'], 'clip.webm', { type: 'video/webm' }), {
+    onStatus: (status) => stages.push(status),
+  });
+  assert.deepEqual(result, asset);
+  assert.equal(requests.length, 4);
+  assert.equal(requests[0].options.method, 'POST');
+  assert.equal(requests[0].options.headers['X-CSRF-Token'], 'csrf-token');
+  for (const request of requests.slice(1)) {
+    assert.equal(request.url, '/api/assets/uploads/job-abcdef1234567890abcdef12');
+    assert.equal(request.options.method, 'GET');
+    assert.equal(request.options.credentials, 'same-origin');
+    assert.equal(request.options.headers['X-CSRF-Token'], undefined);
+  }
+  assert.deepEqual(delays, [500, 1000]);
+  assert.equal(stages[0], 'processing');
+  assert.ok(stages.includes('pending'));
+});
+
+test('uploadAsset rejects 202 job error responses with readable messages', async () => {
+  const api = createEditorApi({
+    config: makeConfig(),
+    sleepFn: async () => {},
+    fetchImpl: async (url, options) => {
+      if (options.method === 'POST') {
+        return jsonResponse(202, {
+          id: 'job-abcdef1234567890abcdef12',
+          status: 'pending',
+          status_url: '/api/assets/uploads/job-abcdef1234567890abcdef12',
+        });
+      }
+      return jsonResponse(200, {
+        id: 'job-abcdef1234567890abcdef12',
+        status: 'error',
+        error: 'Unsupported file type',
+        code: 'unsupported_media_type',
+      });
+    },
+  });
+  await assert.rejects(
+    () => api.uploadAsset(new File(['x'], 'x.html')),
+    (error) => {
+      assert.ok(error instanceof ApiError);
+      assert.equal(error.message, 'Unsupported file type');
+      assert.equal(error.code, 'unsupported_media_type');
+      return true;
+    },
+  );
+});
+
+test('uploadAsset times out while polling a pending job', async () => {
+  let now = 0;
+  let polls = 0;
+  const api = createEditorApi({
+    config: makeConfig(),
+    uploadTimeoutMs: 1000,
+    pollInitialDelayMs: 500,
+    pollMaxDelayMs: 500,
+    nowFn: () => now,
+    sleepFn: async (ms) => {
+      now += ms;
+    },
+    fetchImpl: async (url, options) => {
+      if (options.method === 'POST') {
+        return jsonResponse(202, {
+          id: 'job-abcdef1234567890abcdef12',
+          status: 'pending',
+          status_url: '/api/assets/uploads/job-abcdef1234567890abcdef12',
+        });
+      }
+      polls += 1;
+      return jsonResponse(200, { id: 'job-abcdef1234567890abcdef12', status: 'pending' });
+    },
+  });
+  await assert.rejects(
+    () => api.uploadAsset(new File(['x'], 'x.png')),
+    /timed out/i,
+  );
+  assert.equal(polls, 2);
+});
+
+test('uploadAsset maps 413 responses and expired job status polls', async () => {
+  const api413 = createEditorApi({
+    config: makeConfig(),
+    fetchImpl: async () =>
+      jsonResponse(413, { error: 'File too large', code: 'too_large' }),
+  });
+  await assert.rejects(
+    () => api413.uploadAsset(new File(['x'], 'huge.webm')),
+    /File too large/,
+  );
+
+  let calls = 0;
+  const api404 = createEditorApi({
+    config: makeConfig(),
+    sleepFn: async () => {},
+    fetchImpl: async (url, options) => {
+      calls += 1;
+      if (options.method === 'POST') {
+        return jsonResponse(202, {
+          id: 'job-abcdef1234567890abcdef12',
+          status: 'pending',
+          status_url: '/api/assets/uploads/job-abcdef1234567890abcdef12',
+        });
+      }
+      return jsonResponse(404, { error: 'Not found', code: 'not_found' });
+    },
+  });
+  await assert.rejects(
+    () => api404.uploadAsset(new File(['x'], 'x.png')),
+    /expired or not found/i,
+  );
+  assert.equal(calls, 2);
+});
+
 test('API maps HTTP errors to ApiError with readable messages', async () => {
   const api = createEditorApi({
     config: makeConfig(),

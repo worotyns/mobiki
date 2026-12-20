@@ -79,7 +79,7 @@ Important optional environment:
   RESTIC_BIN                  restic binary path (default: restic)
 
 Backup includes:
-  data/ (excluding indexes/, cache/, sessions/, secrets/, tmp/, temp/, .env*, *.tmp, .tmp-*)
+  data/ (excluding indexes/, cache/, sessions/, secrets/, tmp/, temp/, upload-jobs/, .env*, *.tmp, .tmp-*)
   and the config file, unless it is located inside data/ or MOBIKI_CONFIG_FILE is empty.
 
 Snapshots are labeled with --host "$RESTIC_HOST" --tag "$RESTIC_TAG".
@@ -178,6 +178,7 @@ prepare_targets() {
     --exclude "${data_abs}/cache"
     --exclude "${data_abs}/sessions"
     --exclude "${data_abs}/secrets"
+    --exclude "${data_abs}/upload-jobs"
     --exclude "${data_abs}/.env"
     --exclude "${data_abs}/.env.*"
     --exclude '*.tmp'

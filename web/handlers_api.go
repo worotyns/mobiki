@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"path"
 	"strconv"
 	"strings"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/worotyns/mobiki/internal/assets"
 	"github.com/worotyns/mobiki/internal/auth"
+	"github.com/worotyns/mobiki/internal/config"
 )
 
 func isTooLargeError(err error) bool {
@@ -375,11 +377,18 @@ func (s *Server) handleAPIUploadAsset(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	jobID, err := assets.GenerateJobID()
+	if err != nil {
+		s.logger.Error("web: generate upload job id failed", "error", err)
+		writeJSONError(w, http.StatusInternalServerError, "Internal server error", "internal_error")
+		return
+	}
 
 	// If the CSRF middleware already parsed the multipart form (form-field
 	// token rather than the header), reuse its file handle. Otherwise stream
-	// the multipart part directly into the asset store so large videos never
-	// pass through an in-memory multipart buffer or a second temporary copy.
+	// the multipart part directly to private staging on disk so large videos
+	// never pass through an in-memory multipart buffer or a second temporary
+	// copy.
 	if r.MultipartForm != nil {
 		file, header, err := r.FormFile("file")
 		if err != nil {
@@ -388,12 +397,7 @@ func (s *Server) handleAPIUploadAsset(w http.ResponseWriter, r *http.Request) {
 		}
 		defer file.Close()
 		defer r.MultipartForm.RemoveAll()
-		meta, err := s.assets.Save(file, header.Filename, author.AuthorID)
-		if err != nil {
-			s.writeAssetUploadSaveError(w, r, err)
-			return
-		}
-		s.writeAssetUploaded(w, meta)
+		s.handleStagedAssetUpload(w, r, author, jobID, header.Filename, file)
 		return
 	}
 
@@ -416,8 +420,83 @@ func (s *Server) handleAPIUploadAsset(w http.ResponseWriter, r *http.Request) {
 			_ = part.Close()
 			continue
 		}
-		meta, saveErr := s.assets.Save(part, part.FileName(), author.AuthorID)
+		s.handleStagedAssetUpload(w, r, author, jobID, part.FileName(), part)
 		_ = part.Close()
+		return
+	}
+}
+
+func (s *Server) stageUploadFile(jobID string, r io.Reader) (int64, error) {
+	f, path, err := s.uploadJobs.NewStagingFile(jobID)
+	if err != nil {
+		return 0, err
+	}
+	success := false
+	defer func() {
+		if !success {
+			_ = f.Close()
+			_ = os.Remove(path)
+		}
+	}()
+	limit := s.cfg.MaxAssetBytes
+	if s.cfg.MaxVideoBytes > limit {
+		limit = s.cfg.MaxVideoBytes
+	}
+	if limit <= 0 {
+		limit = config.DefaultMaxVideoBytes
+	}
+	written, err := io.Copy(f, io.LimitReader(r, limit+1))
+	if err != nil {
+		return 0, err
+	}
+	if written > limit {
+		return 0, assets.ErrTooLarge
+	}
+	if err := f.Sync(); err != nil {
+		return 0, fmt.Errorf("assets: sync upload staging file: %w", err)
+	}
+	if err := f.Close(); err != nil {
+		return 0, fmt.Errorf("assets: close upload staging file: %w", err)
+	}
+	success = true
+	return written, nil
+}
+
+func (s *Server) handleStagedAssetUpload(w http.ResponseWriter, r *http.Request, author *auth.Author, jobID, filename string, reader io.Reader) {
+	size, err := s.stageUploadFile(jobID, reader)
+	if err != nil {
+		_ = s.uploadJobs.RemoveStaging(jobID)
+		if errors.Is(err, assets.ErrTooLarge) || isTooLargeError(err) {
+			writeJSONError(w, http.StatusRequestEntityTooLarge, "File too large", "too_large")
+			return
+		}
+		s.logger.Error("web: stage asset upload failed", "job_id", jobID, "error", err)
+		writeJSONError(w, http.StatusBadRequest, "Invalid multipart upload", "invalid_upload")
+		return
+	}
+
+	threshold := s.cfg.UploadAsyncThresholdBytes
+	if threshold <= 0 {
+		threshold = config.DefaultUploadAsyncThresholdBytes
+	}
+	if s.assets.BackendKind() == "filesystem" && size <= threshold {
+		stagingPath, err := s.uploadJobs.StagingPath(jobID)
+		if err != nil {
+			_ = s.uploadJobs.RemoveStaging(jobID)
+			s.logger.Error("web: resolve staging path failed", "job_id", jobID, "error", err)
+			writeJSONError(w, http.StatusInternalServerError, "Internal server error", "internal_error")
+			return
+		}
+		f, err := os.Open(stagingPath)
+		if err != nil {
+			_ = s.uploadJobs.RemoveStaging(jobID)
+			s.logger.Error("web: open staged upload failed", "job_id", jobID, "error", err)
+			writeJSONError(w, http.StatusInternalServerError, "Internal server error", "internal_error")
+			return
+		}
+		meta, saveErr := s.assets.Save(f, filename, author.AuthorID)
+		_ = f.Close()
+		_ = s.uploadJobs.RemoveStaging(jobID)
 		if saveErr != nil {
 			s.writeAssetUploadSaveError(w, r, saveErr)
 			return
@@ -425,6 +504,78 @@ func (s *Server) handleAPIUploadAsset(w http.ResponseWriter, r *http.Request) {
 		s.writeAssetUploaded(w, meta)
 		return
 	}
+
+	job, err := s.uploadJobs.CreateJob(assets.UploadJob{
+		ID:       jobID,
+		OwnerID:  author.AuthorID,
+		Filename: filename,
+		Size:     size,
+		Backend:  s.assets.BackendKind(),
+	})
+	if err != nil {
+		_ = s.uploadJobs.RemoveStaging(jobID)
+		s.logger.Error("web: create upload job failed", "job_id", jobID, "error", err)
+		writeJSONError(w, http.StatusInternalServerError, "Internal server error", "internal_error")
+		return
+	}
+	if err := s.workerLaunch(job.ID); err != nil {
+		_ = s.uploadJobs.MarkJobError(job.ID, "worker_failed", "Could not start upload worker")
+		_ = s.uploadJobs.RemoveStaging(job.ID)
+		s.logger.Error("web: launch upload worker failed", "job_id", job.ID, "error", err)
+		writeJSONError(w, http.StatusInternalServerError, "Internal server error", "internal_error")
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusAccepted, map[string]any{
+		"id":         job.ID,
+		"status":     assets.JobStatusPending,
+		"status_url": "/api/assets/uploads/" + job.ID,
+	})
+}
+
+func (s *Server) handleAPIUploadStatus(w http.ResponseWriter, r *http.Request, jobID string) {
+	if !s.allow(w, r, http.MethodGet) {
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	author, ok := s.requireAuthorJSON(w, r)
+	if !ok {
+		return
+	}
+	job, err := s.uploadJobs.LoadJobForOwner(jobID, author.AuthorID)
+	if err != nil {
+		if errors.Is(err, assets.ErrJobNotFound) || errors.Is(err, assets.ErrJobCorrupt) {
+			writeJSONError(w, http.StatusNotFound, "Not found", "not_found")
+			return
+		}
+		s.logger.Error("web: load upload job failed", "job_id", jobID, "error", err)
+		writeJSONError(w, http.StatusInternalServerError, "Internal server error", "internal_error")
+		return
+	}
+	resp := map[string]any{
+		"id":     job.ID,
+		"status": job.Status,
+	}
+	if job.Status == assets.JobStatusReady && job.Asset != nil {
+		resp["asset"] = map[string]any{
+			"id":           job.Asset.AssetID,
+			"url":          "/assets/" + job.Asset.AssetID,
+			"kind":         assetKindName(job.Asset.Kind),
+			"content_type": job.Asset.ContentType,
+			"size":         job.Asset.Size,
+		}
+	}
+	if job.Status == assets.JobStatusError {
+		msg := job.Error
+		if msg == "" {
+			msg = "Upload processing failed"
+		}
+		resp["error"] = msg
+		if job.ErrorCode != "" {
+			resp["code"] = job.ErrorCode
+		}
+	}
+	writeJSON(w, http.StatusOK, resp)
 }
 
 func (s *Server) handleAPIReindex(w http.ResponseWriter, r *http.Request) {
@@ -475,18 +626,21 @@ func (s *Server) handleAsset(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Asset not found", http.StatusNotFound)
 		return
 	}
-	meta, f, err := s.assets.OpenContent(id)
+	meta, rc, err := s.assets.OpenContent(id)
 	if err != nil {
 		switch {
 		case errors.Is(err, assets.ErrNotFound), errors.Is(err, assets.ErrInvalidID):
 			http.Error(w, "Asset not found", http.StatusNotFound)
+		case errors.Is(err, assets.ErrBackend):
+			s.logger.Error("web: asset backend unavailable", "asset_id", id, "error", err)
+			http.Error(w, "Asset unavailable", http.StatusBadGateway)
 		default:
 			s.logger.Error("web: open asset failed", "asset_id", id, "error", err)
 			http.Error(w, "Asset unavailable", http.StatusInternalServerError)
 		}
 		return
 	}
-	defer f.Close()
+	defer rc.Close()
 	disposition := "attachment"
 	if meta.Kind == "images" || meta.Kind == "audio" || meta.Kind == "video" {
 		disposition = "inline"
@@ -496,8 +650,12 @@ func (s *Server) handleAsset(w http.ResponseWriter, r *http.Request) {
 	h.Set("Content-Length", strconv.FormatInt(meta.Size, 10))
 	h.Set("Cache-Control", "public, max-age=31536000, immutable")
 	h.Set("Content-Disposition", formatContentDisposition(disposition, meta.Filename))
+	h.Set("X-Content-Type-Options", "nosniff")
 	w.WriteHeader(http.StatusOK)
-	_, _ = io.Copy(w, f)
+	if r.Method == http.MethodHead {
+		return
+	}
+	_, _ = io.Copy(w, rc)
 }
 
 func contentTypeForStatic(name string) string {

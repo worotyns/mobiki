@@ -2,6 +2,7 @@
 package config
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -9,6 +10,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 	"unicode"
@@ -34,6 +36,10 @@ const (
 	DefaultAutosave      = 1500 * time.Millisecond
 	DefaultHeartbeat     = 60 * time.Second
 
+	DefaultUploadAsyncThresholdBytes int64 = 8 << 20 // 8 MiB
+
+	AssetStorageFilesystem = "filesystem"
+	AssetStorageS3         = "s3"
 	DefaultSEOMode         = "auto"
 	SEOModeAuto            = "auto"
 	SEOModeManual          = "manual"
@@ -64,21 +70,110 @@ type SEOConfig struct {
 	Keywords    []string `json:"keywords,omitempty"`
 }
 
+// AssetStorageConfig selects where asset content and metadata are stored.
+// The default "filesystem" backend keeps the historical data/assets layout.
+// The "s3" backend stores objects in an S3-compatible bucket. Credentials are
+// deliberately not part of config.json: they come from the environment
+// (MOBIKI_S3_* or AWS_*) or the standard AWS credential chain.
+type AssetStorageConfig struct {
+	Backend string          `json:"backend,omitempty"`
+	S3      S3StorageConfig `json:"s3,omitempty"`
+}
+
+// S3StorageConfig is the optional "asset_storage.s3" section.
+type S3StorageConfig struct {
+	Endpoint  string `json:"endpoint,omitempty"`
+	Bucket    string `json:"bucket,omitempty"`
+	Region    string `json:"region,omitempty"`
+	Prefix    string `json:"prefix,omitempty"`
+	PathStyle *bool  `json:"path_style,omitempty"`
+}
+
+// EffectivePathStyle returns the configured path-style setting (default true
+// for broad S3-compatible compatibility, including Garage/R2/B2 endpoints).
+func (s S3StorageConfig) EffectivePathStyle() bool {
+	if s.PathStyle == nil {
+		return true
+	}
+	return *s.PathStyle
+}
+
+func looksLikeSecretField(name string) bool {
+	lower := strings.ToLower(strings.TrimSpace(name))
+	for _, token := range []string{"secret", "access_key", "accesskey", "session_token", "credential", "password"} {
+		if strings.Contains(lower, token) {
+			return true
+		}
+	}
+	return false
+}
+
+// UnmarshalJSON rejects unknown keys and any credential-like fields so secrets
+// can never be placed in config.json by accident.
+func (c *AssetStorageConfig) UnmarshalJSON(data []byte) error {
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return fmt.Errorf("invalid asset_storage: %w", err)
+	}
+	for key := range raw {
+		if looksLikeSecretField(key) {
+			return fmt.Errorf("invalid asset_storage.%s: secrets are not allowed in config; use MOBIKI_S3_* or standard AWS environment variables", key)
+		}
+	}
+	type plain AssetStorageConfig
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+	var decoded plain
+	if err := dec.Decode(&decoded); err != nil {
+		return fmt.Errorf("invalid asset_storage: %w", err)
+	}
+	*c = AssetStorageConfig(decoded)
+	return nil
+}
+
+// UnmarshalJSON rejects unknown keys and credential-like fields in the S3
+// configuration section.
+func (s *S3StorageConfig) UnmarshalJSON(data []byte) error {
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return fmt.Errorf("invalid asset_storage.s3: %w", err)
+	}
+	for key := range raw {
+		if looksLikeSecretField(key) {
+			return fmt.Errorf("invalid asset_storage.s3.%s: secrets are not allowed in config; use MOBIKI_S3_* or standard AWS environment variables", key)
+		}
+	}
+	type plain S3StorageConfig
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+	var decoded plain
+	if err := dec.Decode(&decoded); err != nil {
+		return fmt.Errorf("invalid asset_storage.s3: %w", err)
+	}
+	*s = S3StorageConfig(decoded)
+	return nil
+}
+
 // Config is the runtime configuration. Durations are strings accepting Go duration syntax.
 type Config struct {
-	SiteName      string          `json:"site_name"`
-	Favicon       string          `json:"favicon,omitempty"`
-	OGImage       string          `json:"og_image,omitempty"`
-	SEO           SEOConfig       `json:"seo,omitempty"`
-	Sections      []SectionConfig `json:"sections,omitempty"`
-	BaseURL       string          `json:"base_url"`
-	DataDir       string          `json:"data_dir"`
-	ListenAddr    string          `json:"listen_addr,omitempty"`
-	SessionTTL    string          `json:"session_ttl,omitempty"`
-	PageLockTTL   string          `json:"page_lock_ttl,omitempty"`
-	MaxAssetBytes int64           `json:"max_asset_bytes,omitempty"`
-	MaxVideoBytes int64           `json:"max_video_bytes,omitempty"`
-	CookieSecure  *bool           `json:"cookie_secure,omitempty"`
+	SiteName      string             `json:"site_name"`
+	Favicon       string             `json:"favicon,omitempty"`
+	OGImage       string             `json:"og_image,omitempty"`
+	SEO           SEOConfig          `json:"seo,omitempty"`
+	Sections      []SectionConfig    `json:"sections,omitempty"`
+	BaseURL       string             `json:"base_url"`
+	DataDir       string             `json:"data_dir"`
+	ListenAddr    string             `json:"listen_addr,omitempty"`
+	SessionTTL    string             `json:"session_ttl,omitempty"`
+	PageLockTTL   string             `json:"page_lock_ttl,omitempty"`
+	MaxAssetBytes int64              `json:"max_asset_bytes,omitempty"`
+	MaxVideoBytes int64              `json:"max_video_bytes,omitempty"`
+	AssetStorage  AssetStorageConfig `json:"asset_storage,omitempty"`
+	// UploadAsyncThresholdBytes is the maximum upload size (in bytes) that a
+	// filesystem-backed server saves synchronously. Larger uploads, and every
+	// upload with the S3 backend, run through a durable job and worker.
+	UploadAsyncThresholdBytes int64 `json:"upload_async_threshold_bytes,omitempty"`
+	CookieSecure              *bool `json:"cookie_secure,omitempty"`
 
 	SessionTTLDuration  time.Duration `json:"-"`
 	PageLockTTLDuration time.Duration `json:"-"`
@@ -87,18 +182,20 @@ type Config struct {
 // Default returns configuration with all defaults filled in.
 func Default() Config {
 	return Config{
-		SiteName:            DefaultSiteName,
-		OGImage:             DefaultOGImage,
-		BaseURL:             DefaultBaseURL,
-		DataDir:             DefaultDataDir,
-		ListenAddr:          DefaultListenAddr,
-		SessionTTL:          DefaultSessionTTL.String(),
-		PageLockTTL:         DefaultPageLockTTL.String(),
-		MaxAssetBytes:       DefaultMaxAssetBytes,
-		MaxVideoBytes:       DefaultMaxVideoBytes,
-		SessionTTLDuration:  DefaultSessionTTL,
-		PageLockTTLDuration: DefaultPageLockTTL,
-		SEO:                 SEOConfig{Mode: DefaultSEOMode},
+		SiteName:                  DefaultSiteName,
+		OGImage:                   DefaultOGImage,
+		BaseURL:                   DefaultBaseURL,
+		DataDir:                   DefaultDataDir,
+		ListenAddr:                DefaultListenAddr,
+		SessionTTL:                DefaultSessionTTL.String(),
+		PageLockTTL:               DefaultPageLockTTL.String(),
+		MaxAssetBytes:             DefaultMaxAssetBytes,
+		MaxVideoBytes:             DefaultMaxVideoBytes,
+		UploadAsyncThresholdBytes: DefaultUploadAsyncThresholdBytes,
+		AssetStorage:              AssetStorageConfig{Backend: AssetStorageFilesystem},
+		SessionTTLDuration:        DefaultSessionTTL,
+		PageLockTTLDuration:       DefaultPageLockTTL,
+		SEO:                       SEOConfig{Mode: DefaultSEOMode},
 	}
 }
 
@@ -192,6 +289,15 @@ func (c *Config) Validate() error {
 	if c.MaxVideoBytes > MaxVideoBytesLimit {
 		return fmt.Errorf("invalid max_video_bytes: must not exceed %d bytes", MaxVideoBytesLimit)
 	}
+	if c.UploadAsyncThresholdBytes == 0 {
+		c.UploadAsyncThresholdBytes = DefaultUploadAsyncThresholdBytes
+	}
+	if c.UploadAsyncThresholdBytes < 0 {
+		return fmt.Errorf("invalid upload_async_threshold_bytes: must be positive")
+	}
+	if err := normalizeAssetStorage(&c.AssetStorage); err != nil {
+		return err
+	}
 	if err := ValidateFavicon(c.Favicon); err != nil {
 		return err
 	}
@@ -213,6 +319,101 @@ func (c *Config) Validate() error {
 		_ = u
 	}
 	return nil
+}
+
+var (
+	assetStorageBucketRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,254}$`)
+	assetStorageRegionRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`)
+	assetStoragePrefixRe = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
+)
+
+func normalizeAssetStorage(c *AssetStorageConfig) error {
+	backend := strings.ToLower(strings.TrimSpace(c.Backend))
+	if backend == "" {
+		backend = AssetStorageFilesystem
+	}
+	switch backend {
+	case AssetStorageFilesystem, AssetStorageS3:
+		c.Backend = backend
+	default:
+		return fmt.Errorf("invalid asset_storage.backend %q: expected %q or %q", c.Backend, AssetStorageFilesystem, AssetStorageS3)
+	}
+
+	s3 := &c.S3
+	s3.Endpoint = strings.TrimSpace(s3.Endpoint)
+	s3.Bucket = strings.TrimSpace(s3.Bucket)
+	s3.Region = strings.TrimSpace(s3.Region)
+	prefix := strings.TrimSpace(s3.Prefix)
+	normPrefix, err := normalizeS3Prefix(prefix)
+	if err != nil {
+		return err
+	}
+	s3.Prefix = normPrefix
+	if backend != AssetStorageS3 {
+		// S3 fields are optional with the filesystem backend; validate an
+		// endpoint if one is supplied so typos are caught early.
+		if s3.Endpoint != "" {
+			if err := validateS3Endpoint(s3.Endpoint); err != nil {
+				return err
+			}
+			s3.Endpoint = strings.TrimRight(s3.Endpoint, "/")
+		}
+		return nil
+	}
+	if s3.Bucket == "" {
+		return errors.New("invalid asset_storage.s3.bucket: required for s3 backend")
+	}
+	if !assetStorageBucketRe.MatchString(s3.Bucket) || strings.Contains(s3.Bucket, "..") {
+		return fmt.Errorf("invalid asset_storage.s3.bucket %q: expected letters, digits, '.', '_' or '-'", s3.Bucket)
+	}
+	if s3.Region == "" {
+		return errors.New("invalid asset_storage.s3.region: required for s3 backend")
+	}
+	if !assetStorageRegionRe.MatchString(s3.Region) {
+		return fmt.Errorf("invalid asset_storage.s3.region %q: expected letters, digits, '_' or '-'", s3.Region)
+	}
+	if s3.Endpoint != "" {
+		if err := validateS3Endpoint(s3.Endpoint); err != nil {
+			return err
+		}
+		s3.Endpoint = strings.TrimRight(s3.Endpoint, "/")
+	}
+	return nil
+}
+
+func validateS3Endpoint(endpoint string) error {
+	u, err := url.Parse(endpoint)
+	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
+		return fmt.Errorf("invalid asset_storage.s3.endpoint %q: expected http(s)://host[:port] or empty for AWS S3", endpoint)
+	}
+	if u.User != nil || u.RawQuery != "" || u.Fragment != "" || (u.Path != "" && u.Path != "/") {
+		return fmt.Errorf("invalid asset_storage.s3.endpoint %q: userinfo, path, query and fragment are not allowed", endpoint)
+	}
+	if strings.ContainsAny(endpoint, " \t\r\n") {
+		return fmt.Errorf("invalid asset_storage.s3.endpoint %q: whitespace is not allowed", endpoint)
+	}
+	return nil
+}
+
+func normalizeS3Prefix(raw string) (string, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return "", nil
+	}
+	if strings.HasPrefix(raw, "/") || strings.ContainsAny(raw, `\?#% `) || hasControlChars(raw) {
+		return "", fmt.Errorf("invalid asset_storage.s3.prefix %q: use a relative slash-separated prefix without whitespace, '..' or control characters", raw)
+	}
+	raw = strings.TrimRight(raw, "/")
+	if raw == "" {
+		return "", fmt.Errorf("invalid asset_storage.s3.prefix %q: prefix must contain at least one segment", raw)
+	}
+	segments := strings.Split(raw, "/")
+	for _, seg := range segments {
+		if seg == "" || seg == "." || seg == ".." || !assetStoragePrefixRe.MatchString(seg) {
+			return "", fmt.Errorf("invalid asset_storage.s3.prefix %q: invalid path segment %q", raw, seg)
+		}
+	}
+	return raw + "/", nil
 }
 
 // PrettifySegment turns a path segment such as "o-projekcie" or "how_to" into
@@ -536,6 +737,7 @@ func InitDataDir(dataDir string) error {
 		filepath.Join(dataDir, "assets", "audio"),
 		filepath.Join(dataDir, "assets", "video"),
 		filepath.Join(dataDir, "assets", "attachments"),
+		filepath.Join(dataDir, "upload-jobs", "staging"),
 		filepath.Join(dataDir, "indexes"),
 	}
 	for _, d := range dirs {
@@ -543,9 +745,14 @@ func InitDataDir(dataDir string) error {
 			return fmt.Errorf("create %s: %w", d, err)
 		}
 	}
+	for _, d := range []string{filepath.Join(dataDir, "upload-jobs"), filepath.Join(dataDir, "upload-jobs", "staging")} {
+		if err := os.Chmod(d, 0o700); err != nil {
+			return fmt.Errorf("chmod %s: %w", d, err)
+		}
+	}
 	gitignorePath := filepath.Join(dataDir, ".gitignore")
 	if _, err := os.Stat(gitignorePath); errors.Is(err, os.ErrNotExist) {
-		content := "# Runtime\n*.log\n*.pid\n\n# Secrets and sessions\n.env\n.env.*\nsecrets/\nsessions/\n\n# Temporary data\ntmp/\ntemp/\n*.tmp\nlogs/\n\n# Cache and rebuildable data\ncache/\nindexes/\n\n# Drafts are excluded from Git backups by default; scripts/git-backup.sh\n# can include them with GIT_BACKUP_INCLUDE_DRAFTS=1.\ndrafts/\n"
+		content := "# Runtime\n*.log\n*.pid\n\n# Secrets and sessions\n.env\n.env.*\nsecrets/\nsessions/\n\n# Temporary data\ntmp/\ntemp/\nupload-jobs/\n*.tmp\nlogs/\n\n# Cache and rebuildable data\ncache/\nindexes/\n\n# Drafts are excluded from Git backups by default; scripts/git-backup.sh\n# can include them with GIT_BACKUP_INCLUDE_DRAFTS=1.\ndrafts/\n"
 		if err := os.WriteFile(gitignorePath, []byte(content), 0o644); err != nil {
 			return fmt.Errorf("write %s: %w", gitignorePath, err)
 		}

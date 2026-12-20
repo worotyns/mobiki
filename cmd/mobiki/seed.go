@@ -9,7 +9,6 @@ import (
 	"os"
 	"strings"
 
-	"github.com/worotyns/mobiki/internal/assets"
 	"github.com/worotyns/mobiki/internal/config"
 	"github.com/worotyns/mobiki/internal/seed"
 	"github.com/worotyns/mobiki/internal/storage"
@@ -77,7 +76,7 @@ func runSeed(args []string) error {
 		if err != nil {
 			return fmt.Errorf("initialize draft store: %w", err)
 		}
-		assetStore, err := assets.NewStore(cfg.DataDir, cfg.MaxAssetBytes, assets.WithMaxVideoBytes(cfg.MaxVideoBytes))
+		assetStore, err := openAssetStore(cfg)
 		if err != nil {
 			return fmt.Errorf("initialize asset store: %w", err)
 		}

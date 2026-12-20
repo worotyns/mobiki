@@ -48,6 +48,8 @@ Przykład: [`config.example.json`](config.example.json).
 | `page_lock_ttl` | `15m` | TTL blokady edycji od ostatniej rzeczywistej zmiany draftu. |
 | `max_asset_bytes` | `10485760` | Maksymalny rozmiar uploadu obrazów, audio i załączników (domyślnie 10 MiB). |
 | `max_video_bytes` | `262144000` | Maksymalny rozmiar uploadu pliku wideo (domyślnie 250 MiB = `250 * 1024 * 1024`). Upload jest strumieniowy (bez wczytywania całego pliku do RAM); przekroczenie limitu zwraca `413`. |
+| `upload_async_threshold_bytes` | `8388608` | Próg synchronizacji uploadu dla backendu filesystem (domyślnie 8 MiB); większe pliki i wszystkie uploady S3 idą przez job + worker (`202`). |
+| `asset_storage` | `{"backend":"filesystem",...}` | Opcjonalny backend assetów: `filesystem` (domyślnie) lub `s3` (S3-compatible: AWS S3, R2, B2, Garage). Sekrety wyłącznie z env `MOBIKI_S3_*`; szczegóły: [`docs/OBJECT_STORAGE.md`](docs/OBJECT_STORAGE.md). |
 | `cookie_secure` | auto (`true` dla https) | Opcjonalne wymuszenie flagi `Secure` cookies. |
 
 ### SEO (title, description, keywords, canonical)

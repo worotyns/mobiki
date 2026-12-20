@@ -221,6 +221,13 @@ func (s *Server) routeAPI(w http.ResponseWriter, r *http.Request) {
 			s.allow(w, r, http.MethodGet, http.MethodPost)
 		}
 	default:
+		if strings.HasPrefix(r.URL.Path, "/api/assets/uploads/") {
+			jobID := strings.TrimPrefix(r.URL.Path, "/api/assets/uploads/")
+			if jobID != "" && !strings.Contains(jobID, "/") {
+				s.handleAPIUploadStatus(w, r, jobID)
+				return
+			}
+		}
 		if strings.HasPrefix(r.URL.Path, "/api/mcp/tokens/") {
 			rest := strings.TrimPrefix(r.URL.Path, "/api/mcp/tokens/")
 			if strings.HasSuffix(rest, "/revoke") {

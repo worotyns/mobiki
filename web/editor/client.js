@@ -65,7 +65,23 @@ function normalizeBlockIdsPayload(blockIds, snakeFallback) {
   return Array.isArray(value) ? value.slice() : [];
 }
 
-export function createEditorApi({ config, fetchImpl } = {}) {
+function safeStatusUrl(raw) {
+  if (typeof raw !== 'string' || raw === '') return '';
+  if (!raw.startsWith('/api/assets/uploads/')) return '';
+  if (raw.startsWith('//') || raw.includes('\\') || raw.includes('..')) return '';
+  if (/[\r\n\x00]/.test(raw)) return '';
+  return raw;
+}
+
+export function createEditorApi({
+  config,
+  fetchImpl,
+  sleepFn,
+  nowFn,
+  pollInitialDelayMs = 500,
+  pollMaxDelayMs = 2000,
+  uploadTimeoutMs = 15 * 60 * 1000,
+} = {}) {
   if (!config || typeof config !== 'object') {
     throw new TypeError('createEditorApi requires a normalized config');
   }
@@ -73,6 +89,11 @@ export function createEditorApi({ config, fetchImpl } = {}) {
     typeof fetchImpl === 'function'
       ? fetchImpl
       : (url, options) => globalThis.fetch(url, options);
+  const sleep =
+    typeof sleepFn === 'function'
+      ? sleepFn
+      : (ms) => new Promise((resolve) => globalThis.setTimeout(resolve, ms));
+  const now = typeof nowFn === 'function' ? nowFn : () => Date.now();
 
   async function handleJsonResponse(response) {
     const body = await readResponseBody(response);
@@ -95,6 +116,59 @@ export function createEditorApi({ config, fetchImpl } = {}) {
       body: JSON.stringify(payload),
     });
     return handleJsonResponse(response);
+  }
+
+  async function pollUploadStatus(statusUrl, { onStatus } = {}) {
+    const deadline = now() + uploadTimeoutMs;
+    let delay = pollInitialDelayMs;
+    for (;;) {
+      if (now() >= deadline) {
+        throw new ApiError(0, 'Upload processing timed out — try again', {
+          code: 'upload_timeout',
+        });
+      }
+      const response = await doFetch(statusUrl, {
+        method: 'GET',
+        credentials: 'same-origin',
+        headers: { Accept: 'application/json' },
+      });
+      const body = await readResponseBody(response);
+      if (!responseIsOk(response)) {
+        const status =
+          response && typeof response.status === 'number' ? response.status : 0;
+        if (status === 404) {
+          throw new ApiError(404, 'Upload job expired or not found', body);
+        }
+        throw new ApiError(status, describeHttpError(status, body), body);
+      }
+      const data = body && typeof body === 'object' ? body : {};
+      const jobStatus = typeof data.status === 'string' ? data.status : '';
+      if (jobStatus === 'ready') {
+        if (!data.asset || typeof data.asset !== 'object') {
+          throw new ApiError(0, 'Upload response did not include asset details', data);
+        }
+        return data.asset;
+      }
+      if (jobStatus === 'error') {
+        const message =
+          typeof data.error === 'string' && data.error.trim() !== ''
+            ? data.error.trim()
+            : 'Upload processing failed';
+        throw new ApiError(0, message, data);
+      }
+      if (jobStatus !== 'pending' && jobStatus !== 'processing') {
+        throw new ApiError(0, 'Upload returned an unexpected status', data);
+      }
+      if (typeof onStatus === 'function') onStatus(jobStatus);
+      const remaining = deadline - now();
+      if (remaining <= 0) {
+        throw new ApiError(0, 'Upload processing timed out — try again', {
+          code: 'upload_timeout',
+        });
+      }
+      await sleep(Math.min(delay, remaining));
+      delay = Math.min(delay * 2, pollMaxDelayMs);
+    }
   }
 
   return {
@@ -134,7 +208,7 @@ export function createEditorApi({ config, fetchImpl } = {}) {
       });
     },
 
-    async uploadAsset(file) {
+    async uploadAsset(file, options = {}) {
       const form = new FormData();
       form.append('file', file);
       const response = await doFetch(config.endpoints.assets, {
@@ -146,7 +220,25 @@ export function createEditorApi({ config, fetchImpl } = {}) {
         },
         body: form,
       });
-      return handleJsonResponse(response);
+      const body = await readResponseBody(response);
+      const status =
+        response && typeof response.status === 'number' ? response.status : 0;
+      if (status === 202) {
+        const data = body && typeof body === 'object' ? body : {};
+        if (typeof options.onStatus === 'function') options.onStatus('processing');
+        let statusUrl = safeStatusUrl(data.status_url);
+        if (!statusUrl) {
+          if (typeof data.id !== 'string' || data.id === '') {
+            throw new ApiError(0, 'Upload response did not include a status URL', data);
+          }
+          statusUrl = '/api/assets/uploads/' + encodeURIComponent(data.id);
+        }
+        return pollUploadStatus(statusUrl, options);
+      }
+      if (!responseIsOk(response)) {
+        throw new ApiError(status, describeHttpError(status, body), body);
+      }
+      return body && typeof body === 'object' ? body : {};
     },
   };
 }

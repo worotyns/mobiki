@@ -89,7 +89,11 @@ export async function runAssetUpload({ kind, file, upload, insertContent, setSta
   const name = file.name || 'file';
   if (typeof setStatus === 'function') setStatus(`Uploading ${name}…`, 'uploading');
   try {
-    const data = await upload(file);
+    const data = await upload(file, (stage) => {
+      if (stage === 'processing' && typeof setStatus === 'function') {
+        setStatus(`Processing ${name}…`, 'processing');
+      }
+    });
     const content = planUploadedAssetInsertion(kind, file, data);
     if (typeof insertContent === 'function') insertContent(content);
     if (typeof setStatus === 'function') setStatus(`Uploaded ${name}`, 'saved');

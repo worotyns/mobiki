@@ -6,6 +6,7 @@
 package assets
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -48,6 +49,22 @@ var (
 
 var assetKinds = []string{"images", "audio", "video", "attachments"}
 
+func isAssetKind(kind string) bool {
+	for _, k := range assetKinds {
+		if k == kind {
+			return true
+		}
+	}
+	return false
+}
+
+func validateAssetID(id string) error {
+	if err := fsutil.ValidateAssetID(id); err != nil {
+		return fmt.Errorf("%w: %v", ErrInvalidID, err)
+	}
+	return nil
+}
+
 // AssetMeta is the persisted metadata for a single asset.
 type AssetMeta struct {
 	SchemaVersion int       `json:"schema_version"`
@@ -60,9 +77,12 @@ type AssetMeta struct {
 	CreatedBy     string    `json:"created_by"`
 }
 
-// Store is a local filesystem-backed asset store.
+// Store is an asset store backed by the local filesystem (default) or an
+// S3-compatible backend. Validation, size limits and metadata rules are
+// identical for every backend.
 type Store struct {
 	root          string
+	backend       Backend
 	maxBytes      int64
 	maxVideoBytes int64
 	now           func() time.Time
@@ -79,6 +99,39 @@ func WithMaxVideoBytes(limit int64) Option {
 			s.maxVideoBytes = limit
 		}
 	}
+}
+
+// WithBackend selects a non-filesystem asset backend (for example an
+// S3Backend). Passing nil restores the local filesystem backend.
+func WithBackend(backend Backend) Option {
+	return func(s *Store) {
+		s.backend = backend
+	}
+}
+
+func (s *Store) isFilesystem() bool {
+	return s.backend == nil || s.backend.Name() == "filesystem"
+}
+
+// BackendKind reports the active backend name: "filesystem" or "s3".
+func (s *Store) BackendKind() string {
+	if s == nil || s.backend == nil {
+		return "filesystem"
+	}
+	return s.backend.Name()
+}
+
+func (s *Store) limitForKind(kind string) int64 {
+	if kind == "video" {
+		if s.maxVideoBytes > 0 {
+			return s.maxVideoBytes
+		}
+		return DefaultMaxVideoBytes
+	}
+	if s.maxBytes > 0 {
+		return s.maxBytes
+	}
+	return DefaultMaxBytes
 }
 
 // NewStore creates the asset directory layout under dataDir and returns a store.
@@ -105,6 +158,9 @@ func NewStore(dataDir string, maxBytes int64, opts ...Option) (*Store, error) {
 		if opt != nil {
 			opt(s)
 		}
+	}
+	if s.backend == nil {
+		s.backend = newFSBackend(root)
 	}
 	for _, kind := range assetKinds {
 		dir := filepath.Join(root, kind)
@@ -160,11 +216,58 @@ func cleanTempDirs(dir string) error {
 	return nil
 }
 
+type uploadPlan struct {
+	name        string
+	ext         string
+	contentType string
+	kind        string
+}
+
+func classifyUpload(filename string, prefix []byte) (uploadPlan, error) {
+	if len(prefix) == 0 {
+		return uploadPlan{}, fmt.Errorf("%w: empty file", ErrUnsupported)
+	}
+	name := sanitizeFilename(filename)
+	ext := strings.ToLower(filepath.Ext(name))
+	if ext != "" && isDeniedExtension(ext) {
+		return uploadPlan{}, fmt.Errorf("%w: forbidden extension %q", ErrUnsupported, ext)
+	}
+	contentType := detectContentType(prefix, ext)
+	if contentType == "" {
+		return uploadPlan{}, fmt.Errorf("%w: unknown content type", ErrUnsupported)
+	}
+	if isDeniedMIME(contentType) {
+		return uploadPlan{}, fmt.Errorf("%w: forbidden content type %q", ErrUnsupported, contentType)
+	}
+	spec, ok := allowedTypes[contentType]
+	if !ok {
+		return uploadPlan{}, fmt.Errorf("%w: content type %q", ErrUnsupported, contentType)
+	}
+	if name == "" {
+		if spec.kind == "attachments" {
+			name = "attachment"
+			ext = ""
+		} else {
+			name = "attachment" + spec.defaultExt
+			ext = spec.defaultExt
+		}
+	}
+	if ext == "" {
+		if spec.kind != "attachments" {
+			return uploadPlan{}, fmt.Errorf("%w: missing extension for %q", ErrUnsupported, contentType)
+		}
+	} else if _, ok := spec.exts[ext]; !ok {
+		return uploadPlan{}, fmt.Errorf("%w: extension %q does not match content type %q", ErrUnsupported, ext, contentType)
+	}
+	return uploadPlan{name: name, ext: ext, contentType: contentType, kind: spec.kind}, nil
+}
+
 // Save validates r and stores it as a new asset. filename is sanitized to a
 // basename; extension and sniffed content type must agree. The upload is
 // streamed to a staging file in bounded memory; video uploads use the video
-// limit, all other kinds use the general asset limit. The content is published
-// atomically via a staging directory.
+// limit, all other kinds use the general asset limit. For the filesystem
+// backend the content is published atomically via a staging directory. For S3
+// the staged file is streamed to the bucket and removed afterwards.
 func (s *Store) Save(r io.Reader, filename, createdBy string) (*AssetMeta, error) {
 	if s == nil || s.root == "" {
 		return nil, errors.New("assets: nil store")
@@ -189,46 +292,12 @@ func (s *Store) Save(r io.Reader, filename, createdBy string) (*AssetMeta, error
 	if len(prefix) == 0 {
 		return nil, fmt.Errorf("%w: empty file", ErrUnsupported)
 	}
-
-	contentType := detectContentType(prefix, ext)
-	if contentType == "" {
-		return nil, fmt.Errorf("%w: unknown content type", ErrUnsupported)
+	plan, err := classifyUpload(filename, prefix)
+	if err != nil {
+		return nil, err
 	}
-	if isDeniedMIME(contentType) {
-		return nil, fmt.Errorf("%w: forbidden content type %q", ErrUnsupported, contentType)
-	}
-	spec, ok := allowedTypes[contentType]
-	if !ok {
-		return nil, fmt.Errorf("%w: content type %q", ErrUnsupported, contentType)
-	}
-	if name == "" {
-		if spec.kind == "attachments" {
-			name = "attachment"
-			ext = ""
-		} else {
-			name = "attachment" + spec.defaultExt
-			ext = spec.defaultExt
-		}
-	}
-	if ext == "" {
-		if spec.kind != "attachments" {
-			return nil, fmt.Errorf("%w: missing extension for %q", ErrUnsupported, contentType)
-		}
-	} else if _, ok := spec.exts[ext]; !ok {
-		return nil, fmt.Errorf("%w: extension %q does not match content type %q", ErrUnsupported, ext, contentType)
-	}
-
-	kind := spec.kind
-	limit := s.maxBytes
-	if kind == "video" {
-		limit = s.maxVideoBytes
-		if limit <= 0 {
-			limit = DefaultMaxVideoBytes
-		}
-	}
-	if limit <= 0 {
-		limit = DefaultMaxBytes
-	}
+	kind := plan.kind
+	limit := s.limitForKind(kind)
 	if int64(len(prefix)) > limit {
 		return nil, ErrTooLarge
 	}
@@ -253,6 +322,10 @@ func (s *Store) Save(r io.Reader, filename, createdBy string) (*AssetMeta, error
 			_ = os.RemoveAll(staging)
 		}
 	}()
+
+	if !s.isFilesystem() {
+		return s.putS3FromFile(context.Background(), filepath.Join(staging, "content"), size, plan, createdBy)
+	}
 
 	now := time.Now
 	if s.now != nil {
@@ -280,8 +353,8 @@ func (s *Store) Save(r io.Reader, filename, createdBy string) (*AssetMeta, error
 			SchemaVersion: model.SchemaVersion,
 			AssetID:       id,
 			Kind:          kind,
-			Filename:      name,
-			ContentType:   contentType,
+			Filename:      plan.name,
+			ContentType:   plan.contentType,
 			Size:          size,
 			CreatedAt:     now().UTC(),
 			CreatedBy:     createdBy,
@@ -380,8 +453,11 @@ func (s *Store) LoadMeta(assetID string) (*AssetMeta, error) {
 	if s == nil || s.root == "" {
 		return nil, errors.New("assets: nil store")
 	}
-	if err := fsutil.ValidateAssetID(assetID); err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrInvalidID, err)
+	if err := validateAssetID(assetID); err != nil {
+		return nil, err
+	}
+	if !s.isFilesystem() {
+		return s.loadMetaBackend(assetID)
 	}
 	for _, kind := range assetKinds {
 		dirPath, err := fsutil.SafeJoin(s.root, filepath.Join(kind, assetID))
@@ -425,13 +501,47 @@ func (s *Store) LoadMeta(assetID string) (*AssetMeta, error) {
 	return nil, fmt.Errorf("%w: %s", ErrNotFound, assetID)
 }
 
+func (s *Store) loadMetaBackend(assetID string) (*AssetMeta, error) {
+	ctx := context.Background()
+	for _, kind := range assetKinds {
+		key, err := s.backend.ObjectKey(kind, assetID, "asset.json")
+		if err != nil {
+			return nil, err
+		}
+		rc, err := s.backend.Get(ctx, key)
+		if err != nil {
+			if IsNotFound(err) {
+				continue
+			}
+			return nil, wrapBackendError("get metadata", err)
+		}
+		data, readErr := io.ReadAll(rc)
+		_ = rc.Close()
+		if readErr != nil {
+			return nil, fmt.Errorf("%w: read asset.json: %v", ErrCorrupt, readErr)
+		}
+		var meta AssetMeta
+		if err := json.Unmarshal(data, &meta); err != nil {
+			return nil, fmt.Errorf("%w: decode asset.json: %v", ErrCorrupt, err)
+		}
+		if err := validateMeta(&meta, kind, assetID); err != nil {
+			return nil, fmt.Errorf("%w: %v", ErrCorrupt, err)
+		}
+		return &meta, nil
+	}
+	return nil, fmt.Errorf("%w: %s", ErrNotFound, assetID)
+}
+
 // OpenContent validates metadata and content integrity and returns the metadata
-// together with an open read-only handle to the raw content. The caller must
-// close the returned file.
-func (s *Store) OpenContent(assetID string) (*AssetMeta, *os.File, error) {
+// together with an open read-only stream to the raw content. The caller must
+// close the returned reader.
+func (s *Store) OpenContent(assetID string) (*AssetMeta, io.ReadCloser, error) {
 	meta, err := s.LoadMeta(assetID)
 	if err != nil {
 		return nil, nil, err
+	}
+	if !s.isFilesystem() {
+		return s.openContentBackend(meta)
 	}
 	contentPath, err := fsutil.SafeJoin(s.root, filepath.Join(meta.Kind, assetID, "content"))
 	if err != nil {
@@ -471,6 +581,32 @@ func (s *Store) OpenContent(assetID string) (*AssetMeta, *os.File, error) {
 		return nil, nil, fmt.Errorf("%w: content changed while opening", ErrCorrupt)
 	}
 	return meta, f, nil
+}
+
+func (s *Store) openContentBackend(meta *AssetMeta) (*AssetMeta, io.ReadCloser, error) {
+	ctx := context.Background()
+	contentKey, err := s.backend.ObjectKey(meta.Kind, meta.AssetID, "content")
+	if err != nil {
+		return nil, nil, err
+	}
+	size, err := s.backend.Stat(ctx, contentKey)
+	if err != nil {
+		if IsNotFound(err) {
+			return nil, nil, fmt.Errorf("%w: missing content", ErrCorrupt)
+		}
+		return nil, nil, wrapBackendError("stat content", err)
+	}
+	if size != meta.Size {
+		return nil, nil, fmt.Errorf("%w: content size %d does not match metadata %d", ErrCorrupt, size, meta.Size)
+	}
+	rc, err := s.backend.Get(ctx, contentKey)
+	if err != nil {
+		if IsNotFound(err) {
+			return nil, nil, fmt.Errorf("%w: missing content", ErrCorrupt)
+		}
+		return nil, nil, wrapBackendError("get content", err)
+	}
+	return meta, rc, nil
 }
 
 func validateMeta(meta *AssetMeta, kind, assetID string) error {

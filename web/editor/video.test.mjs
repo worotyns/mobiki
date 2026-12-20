@@ -230,6 +230,39 @@ test('video upload success inserts local video block and serializes :::video', a
   assert.equal(attrs.src, '/assets/asset-video123456');
 });
 
+test('async upload reports Processing status and inserts the returned asset', async () => {
+  const statuses = [];
+  const inserted = [];
+  const file = new File(['png-bytes'], 'pic.png', { type: 'image/png' });
+  const result = await runAssetUpload({
+    kind: 'image',
+    file,
+    upload: async (f, onStatus) => {
+      if (typeof onStatus === 'function') onStatus('processing');
+      return {
+        id: 'asset-image123456',
+        url: '/assets/asset-image123456',
+        kind: 'image',
+        content_type: 'image/png',
+        size: 9,
+      };
+    },
+    insertContent: (content) => inserted.push(content),
+    setStatus: (text, state) => statuses.push({ text, state }),
+  });
+  assert.equal(result.kind, 'uploaded');
+  assert.deepEqual(inserted, [
+    { type: 'image', attrs: { src: '/assets/asset-image123456', alt: 'pic.png' } },
+  ]);
+  assert.deepEqual(
+    statuses.map((s) => s.state),
+    ['uploading', 'processing', 'saved'],
+  );
+  assert.match(statuses[0].text, /Uploading pic\.png/);
+  assert.match(statuses[1].text, /Processing pic\.png/);
+  assert.match(statuses[2].text, /Uploaded pic\.png/);
+});
+
 test('video upload failure reports error status and inserts nothing', async () => {
   const statuses = [];
   const inserted = [];

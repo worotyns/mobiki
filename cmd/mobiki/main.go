@@ -14,7 +14,6 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/worotyns/mobiki/internal/assets"
 	"github.com/worotyns/mobiki/internal/auth"
 	"github.com/worotyns/mobiki/internal/config"
 	"github.com/worotyns/mobiki/internal/storage"
@@ -34,8 +33,13 @@ func main() {
 }
 
 func run(args []string) error {
-	if len(args) > 0 && args[0] == "seed" {
-		return runSeed(args[1:])
+	if len(args) > 0 {
+		switch args[0] {
+		case "seed":
+			return runSeed(args[1:])
+		case "worker":
+			return runWorker(args[1:])
+		}
 	}
 	fs := flag.NewFlagSet("mobiki", flag.ContinueOnError)
 	fs.SetOutput(os.Stderr)
@@ -46,7 +50,7 @@ func run(args []string) error {
 		showVersion = fs.Bool("version", false, "print version and exit")
 	)
 	fs.Usage = func() {
-		fmt.Fprintf(fs.Output(), "Usage: mobiki [flags]\n       mobiki seed [flags]\n\nFlags:\n")
+		fmt.Fprintf(fs.Output(), "Usage: mobiki [flags]\n       mobiki seed [flags]\n       mobiki worker assets [--once] [flags]\n\nFlags:\n")
 		fs.PrintDefaults()
 	}
 	if err := fs.Parse(args); err != nil {
@@ -89,7 +93,7 @@ func run(args []string) error {
 	if err != nil {
 		return fmt.Errorf("initialize draft store: %w", err)
 	}
-	assetStore, err := assets.NewStore(cfg.DataDir, cfg.MaxAssetBytes, assets.WithMaxVideoBytes(cfg.MaxVideoBytes))
+	assetStore, err := openAssetStore(cfg)
 	if err != nil {
 		return fmt.Errorf("initialize asset store: %w", err)
 	}
@@ -118,9 +122,20 @@ func run(args []string) error {
 		logger.Error("corrupt page data detected at startup", "path", path, "error", msg)
 	}
 
-	webSrv, err := web.New(cfg, wikiSvc, authSvc, assetStore, web.WithLogger(logger))
+	workerLauncher := newUploadWorkerLauncher(*configPath, cfg.DataDir)
+	webSrv, err := web.New(cfg, wikiSvc, authSvc, assetStore,
+		web.WithLogger(logger),
+		web.WithWorkerLauncher(workerLauncher),
+	)
 	if err != nil {
 		return fmt.Errorf("initialize web server: %w", err)
+	}
+	// Resume pending upload jobs left behind by a restart/crash in a worker
+	// subprocess rather than blocking server startup.
+	if pending, err := webSrv.UploadJobs().HasPending(); err == nil && pending {
+		if err := workerLauncher(""); err != nil {
+			logger.Warn("could not launch upload worker for pending jobs", "error", err)
+		}
 	}
 
 	httpSrv := &http.Server{

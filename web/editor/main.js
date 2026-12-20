@@ -575,7 +575,7 @@ export function mountEditor(app, rawConfig) {
       void runAssetUpload({
         kind,
         file,
-        upload: (f) => api.uploadAsset(f),
+        upload: (f, onStatus) => api.uploadAsset(f, { onStatus }),
         insertContent: (content) => editor.chain().focus().insertContent(content).run(),
         setStatus,
       }).then(() => updateToolbarState());

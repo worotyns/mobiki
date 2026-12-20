@@ -28,8 +28,11 @@ Opcjonalny backup z użyciem Git (auto-commit/push, zasady bezpieczeństwa) opis
 | `data/drafts/` | Niepublikowane szkice (`<page_id>.json`). **Opcjonalnie** — to świadoma decyzja użytkownika. Przykłady w tym dokumencie domyślnie je uwzględniają, żeby nie tracić pracy w toku; jeśli nie chcesz ich backupować, wyklucz `drafts/` (patrz niżej). |
 | `config.json` (lub ścieżka z `-config`) | Konfiguracja aplikacji, w tym `base_url`, z którego wynikają RP ID/origin WebAuthn oraz domyślne `Secure` cookies. Backupuj razem z danymi lub osobno. Jeśli plik konfiguracyjny leży wewnątrz `data/`, zostanie objęty backupem katalogu danych. |
 
+| `data/upload-jobs/` | Robocze pliki staging i statusy asynchronicznych uploadów (krótkotrwałe, wykluczone z backupu). |
+
 Dodatkowe uwagi:
 
+- **Opcjonalny object storage (`asset_storage.backend: "s3"`):** jeśli assety są w S3-compatible (AWS S3/R2/B2/Garage), `data/assets/` nie zawiera treści ani metadanych assetów — backupuj je mechanizmami bucketu (versioning, replikacja, lifecycle) lub osobnym backupem obiektów. Resticy nadal obejmuje strony, rewizje, autorów, szkice i `config.json`. Szczegóły, konfiguracja, worker i ograniczenia: [`docs/OBJECT_STORAGE.md`](OBJECT_STORAGE.md).
 - `data/.gitignore` jest nieszkodliwy — może zostać w snapshocie.
 - `data/indexes/` nie jest potrzebny w backupie; patrz niżej.
 - Jeśli używasz własnej ścieżki `-config` lub `data_dir` innej niż `./data`, odpowiednio ustaw montowania w `docker-compose.backup.yml` albo zmienne `MOBIKI_CONFIG_FILE` / `MOBIKI_DATA_DIR` skryptu.
@@ -39,6 +42,7 @@ Dodatkowe uwagi:
 | Ścieżka / wzorzec | Powód |
 |---|---|
 | `data/indexes/` | Cache indeksów (`pages.json`, `search.json`, `backlinks.json`, `authors.json`) — w pełni odbudowywalny z plików stron przy starcie (oraz przez uwierzytelniony `POST /api/reindex`). |
+| `data/upload-jobs/` | Krótkotrwałe joby/staging asynchronicznych uploadów (`data/upload-jobs/staging/<job-id>.part`, statusy `ready`/`error` do 24 h). Nie backupuj; przy S3 treść assetów jest w bucketcie. |
 | `data/tmp/`, `data/temp/`, `data/cache/`, `*.tmp`, `.tmp-*` | Pliki tymczasowe, staging i pozostałości zapisów. Są wykluczane z backupu. |
 | `data/.env`, `data/.env.*`, `.env` w repo, `secrets/` | Sekrety i konfiguracja środowiska. Nie commituj ich i nie umieszczaj w backupie, chyba że świadomie szyfrujesz je razem z danymi w restic. |
 | `data/sessions/`, `sessions/` | Sesje Mobiki żyją wyłącznie w pamięci procesu i nie są zapisywane na dysku; ewentualne katalogi to pozostałość `.gitignore`. Po restore i tak trzeba zalogować się ponownie. |
@@ -138,6 +142,7 @@ docker compose -f docker-compose.backup.yml run --rm restic backup \
   --exclude '*.tmp' --exclude '.tmp-*' \
   --exclude /data/indexes --exclude /data/tmp --exclude /data/temp \
   --exclude /data/cache --exclude /data/sessions --exclude /data/secrets \
+  --exclude /data/upload-jobs \
   --exclude /data/.env --exclude '/data/.env.*' \
   /data /config.json
 ```

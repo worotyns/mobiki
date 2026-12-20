@@ -307,6 +307,103 @@ func TestSectionsInvalidConfigRejected(t *testing.T) {
 	}
 }
 
+func TestAssetStorageConfigDefaultsAndS3Validation(t *testing.T) {
+	cfg := Default()
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("default Validate: %v", err)
+	}
+	if cfg.AssetStorage.Backend != AssetStorageFilesystem {
+		t.Fatalf("default backend = %q", cfg.AssetStorage.Backend)
+	}
+	if cfg.UploadAsyncThresholdBytes != DefaultUploadAsyncThresholdBytes {
+		t.Fatalf("default threshold = %d", cfg.UploadAsyncThresholdBytes)
+	}
+
+	dir := t.TempDir()
+	write := func(raw string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, "config.json"), []byte(raw), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	valid := []string{
+		`{"asset_storage":{"backend":"filesystem","s3":{}}}`,
+		`{"asset_storage":{"backend":"filesystem","s3":{"prefix":"assets/","path_style":true}}}`,
+		`{"asset_storage":{"backend":"s3","s3":{"bucket":"mobiki-assets","region":"us-east-1"}}}`,
+		`{"asset_storage":{"backend":"s3","s3":{"endpoint":"https://abc.r2.cloudflarestorage.com","bucket":"mobiki-assets","region":"auto","prefix":"wiki/assets/","path_style":true}}}`,
+		`{"asset_storage":{"backend":"s3","s3":{"endpoint":"http://127.0.0.1:3900/","bucket":"mobiki-assets","region":"garage","prefix":"","path_style":true}}}`,
+		`{"upload_async_threshold_bytes":1048576}`,
+	}
+	for i, raw := range valid {
+		write(raw)
+		c, err := Load(filepath.Join(dir, "config.json"))
+		if err != nil {
+			t.Errorf("valid case %d rejected: %v (%s)", i, err, raw)
+			continue
+		}
+		if i == 4 && c.AssetStorage.S3.Endpoint != "http://127.0.0.1:3900" {
+			t.Errorf("endpoint not trimmed: %q", c.AssetStorage.S3.Endpoint)
+		}
+		if i == 3 && c.AssetStorage.S3.Prefix != "wiki/assets/" {
+			t.Errorf("prefix = %q", c.AssetStorage.S3.Prefix)
+		}
+		if i == 2 && !c.AssetStorage.S3.EffectivePathStyle() {
+			t.Error("path_style default should be true")
+		}
+	}
+
+	invalid := []struct {
+		raw  string
+		want string
+	}{
+		{`{"asset_storage":{"backend":"gcs"}}`, "backend"},
+		{`{"asset_storage":{"backend":"s3","s3":{"bucket":"","region":"us-east-1"}}}`, "bucket"},
+		{`{"asset_storage":{"backend":"s3","s3":{"bucket":"bad/bucket","region":"us-east-1"}}}`, "bucket"},
+		{`{"asset_storage":{"backend":"s3","s3":{"bucket":"b","region":""}}}`, "region"},
+		{`{"asset_storage":{"backend":"s3","s3":{"bucket":"b","region":"bad region"}}}`, "region"},
+		{`{"asset_storage":{"backend":"s3","s3":{"endpoint":"ftp://example.com","bucket":"b","region":"r"}}}`, "endpoint"},
+		{`{"asset_storage":{"backend":"s3","s3":{"endpoint":"https://user:pass@example.com","bucket":"b","region":"r"}}}`, "endpoint"},
+		{`{"asset_storage":{"backend":"s3","s3":{"endpoint":"https://example.com/path","bucket":"b","region":"r"}}}`, "endpoint"},
+		{`{"asset_storage":{"backend":"s3","s3":{"bucket":"b","region":"r","prefix":"../x"}}}`, "prefix"},
+		{`{"asset_storage":{"backend":"s3","s3":{"bucket":"b","region":"r","prefix":"/abs"}}}`, "prefix"},
+		{`{"asset_storage":{"backend":"s3","s3":{"bucket":"b","region":"r","prefix":"bad space/"}}}`, "prefix"},
+		{`{"asset_storage":{"backend":"s3","s3":{"bucket":"b","region":"r","prefix":"a//b"}}}`, "prefix"},
+		{`{"asset_storage":{"backend":"s3","s3":{"bucket":"b","region":"r","access_key_id":"x"}}}`, "secret"},
+		{`{"asset_storage":{"backend":"s3","s3":{"bucket":"b","region":"r","secret_access_key":"x"}}}`, "secret"},
+		{`{"asset_storage":{"backend":"s3","s3":{"bucket":"b","region":"r","session_token":"x"}}}`, "secret"},
+		{`{"asset_storage":{"backend":"filesystem","secret_key":"x"}}`, "secret"},
+		{`{"upload_async_threshold_bytes":-1}`, "upload_async_threshold_bytes"},
+	}
+	for i, tc := range invalid {
+		write(tc.raw)
+		_, err := Load(filepath.Join(dir, "config.json"))
+		if err == nil {
+			t.Errorf("invalid case %d accepted: %s", i, tc.raw)
+			continue
+		}
+		if !strings.Contains(strings.ToLower(err.Error()), tc.want) {
+			t.Errorf("invalid case %d error %q does not contain %q", i, err, tc.want)
+		}
+	}
+}
+
+func TestExampleConfigFilesLoad(t *testing.T) {
+	for _, name := range []string{"config.example.json", "config.docker.example.json"} {
+		path := filepath.Join("..", "..", name)
+		cfg, err := Load(path)
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+			continue
+		}
+		if cfg.AssetStorage.Backend != AssetStorageFilesystem {
+			t.Errorf("%s backend = %q", name, cfg.AssetStorage.Backend)
+		}
+		if cfg.UploadAsyncThresholdBytes != DefaultUploadAsyncThresholdBytes {
+			t.Errorf("%s threshold = %d", name, cfg.UploadAsyncThresholdBytes)
+		}
+	}
+}
+
 func TestPrettifySegment(t *testing.T) {
 	cases := map[string]string{
 		"lokale":      "Lokale",

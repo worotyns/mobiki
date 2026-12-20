@@ -15,5 +15,16 @@
   "session_ttl": "168h",
   "page_lock_ttl": "15m",
   "max_asset_bytes": 10485760,
-  "max_video_bytes": 262144000
+  "max_video_bytes": 262144000,
+  "upload_async_threshold_bytes": 8388608,
+  "asset_storage": {
+    "backend": "filesystem",
+    "s3": {
+      "endpoint": "",
+      "bucket": "",
+      "region": "",
+      "prefix": "assets/",
+      "path_style": true
+    }
+  }
 }

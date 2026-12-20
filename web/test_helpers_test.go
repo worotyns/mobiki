@@ -43,17 +43,20 @@ func (c *fakeClock) Advance(d time.Duration) {
 }
 
 type envConfig struct {
-	siteName      string
-	favicon       string
-	ogImage       string
-	baseURL       string
-	seo           config.SEOConfig
-	sections      []config.SectionConfig
-	maxAssetBytes int64
-	maxVideoBytes int64
-	lockTTL       time.Duration
-	authRateLimit int
-	authRateWin   time.Duration
+	siteName        string
+	favicon         string
+	ogImage         string
+	baseURL         string
+	seo             config.SEOConfig
+	sections        []config.SectionConfig
+	maxAssetBytes   int64
+	maxVideoBytes   int64
+	lockTTL         time.Duration
+	authRateLimit   int
+	authRateWin     time.Duration
+	uploadThreshold int64
+	assetBackend    assets.Backend
+	workerLauncher  func(jobID string) error
 }
 
 type testEnv struct {
@@ -96,6 +99,9 @@ func newTestEnv(t *testing.T, opts ...func(*envConfig)) *testEnv {
 	if ec.maxVideoBytes != 0 {
 		cfg.MaxVideoBytes = ec.maxVideoBytes
 	}
+	if ec.uploadThreshold != 0 {
+		cfg.UploadAsyncThresholdBytes = ec.uploadThreshold
+	}
 	cfg.PageLockTTL = ec.lockTTL.String()
 	cfg.PageLockTTLDuration = ec.lockTTL
 	if err := cfg.Validate(); err != nil {
@@ -112,7 +118,11 @@ func newTestEnv(t *testing.T, opts ...func(*envConfig)) *testEnv {
 	if err != nil {
 		t.Fatalf("NewDraftStore: %v", err)
 	}
-	assetStore, err := assets.NewStore(dir, cfg.MaxAssetBytes, assets.WithMaxVideoBytes(cfg.MaxVideoBytes))
+	assetOpts := []assets.Option{assets.WithMaxVideoBytes(cfg.MaxVideoBytes)}
+	if ec.assetBackend != nil {
+		assetOpts = append(assetOpts, assets.WithBackend(ec.assetBackend))
+	}
+	assetStore, err := assets.NewStore(dir, cfg.MaxAssetBytes, assetOpts...)
 	if err != nil {
 		t.Fatalf("assets.NewStore: %v", err)
 	}
@@ -144,10 +154,14 @@ func newTestEnv(t *testing.T, opts ...func(*envConfig)) *testEnv {
 	if err != nil {
 		t.Fatalf("auth.NewService: %v", err)
 	}
-	srv, err := New(cfg, wikiSvc, authSvc, assetStore,
+	serverOpts := []Option{
 		WithLogger(logger),
 		WithClock(clock.Now),
-	)
+	}
+	if ec.workerLauncher != nil {
+		serverOpts = append(serverOpts, WithWorkerLauncher(ec.workerLauncher))
+	}
+	srv, err := New(cfg, wikiSvc, authSvc, assetStore, serverOpts...)
 	if err != nil {
 		t.Fatalf("web.New: %v", err)
 	}

@@ -11,6 +11,11 @@ services:
       - mobiki-data:/data
       # Copy config.docker.example.json to config.json and adjust base_url/site_name.
       - ./config.json:/app/config.json:ro
+    environment:
+      # Optional S3-compatible asset storage credentials (leave empty for filesystem).
+      MOBIKI_S3_ACCESS_KEY_ID: "${MOBIKI_S3_ACCESS_KEY_ID:-}"
+      MOBIKI_S3_SECRET_ACCESS_KEY: "${MOBIKI_S3_SECRET_ACCESS_KEY:-}"
+      MOBIKI_S3_SESSION_TOKEN: "${MOBIKI_S3_SESSION_TOKEN:-}"
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
       interval: 30s
