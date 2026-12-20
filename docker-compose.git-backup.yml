@@ -1,0 +1,42 @@
+# Optional Git backup sidecar for Mobiki (#29).
+#
+# Run manually or from a host cron/systemd timer, e.g.:
+#   docker compose -f docker-compose.yml -f docker-compose.git-backup.yml \
+#     --profile git-backup run --rm \
+#     -e GIT_REMOTE_URL=git@github.com:you/mobiki-backup.git \
+#     -e GIT_SSH_KEY_FILE=/root/.ssh/id_ed25519 \
+#     git-backup
+#
+# Put SSH key/known_hosts in ./secrets/git-backup/ (ignored by .gitignore,
+# never commit them). For HTTPS remotes set GIT_REMOTE_URL and provide
+# credentials via GIT_ASKPASS/credential helper outside this file.
+# See docs/GIT_BACKUP.md.
+services:
+  git-backup:
+    image: alpine/git:latest
+    profiles: ["git-backup"]
+    restart: "no"
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -eu
+        command -v bash >/dev/null 2>&1 || apk add --no-cache bash >/dev/null
+        exec bash /usr/local/bin/git-backup.sh
+    environment:
+      MOBIKI_DATA_DIR: /data
+      GIT_REMOTE_URL: ${GIT_REMOTE_URL:-}
+      GIT_BRANCH: ${GIT_BRANCH:-main}
+      GIT_USER_NAME: ${GIT_USER_NAME:-Mobiki Backup}
+      GIT_USER_EMAIL: ${GIT_USER_EMAIL:-mobiki-backup@localhost}
+      GIT_BACKUP_INCLUDE_DRAFTS: ${GIT_BACKUP_INCLUDE_DRAFTS:-0}
+      GIT_BACKUP_INCLUDE_ASSETS: ${GIT_BACKUP_INCLUDE_ASSETS:-1}
+      GIT_SSH_KEY_FILE: ${GIT_SSH_KEY_FILE:-}
+      GIT_SSH_COMMAND: ${GIT_SSH_COMMAND:-}
+    volumes:
+      - ./scripts/git-backup.sh:/usr/local/bin/git-backup.sh:ro
+      - mobiki-data:/data
+      - ./secrets/git-backup:/root/.ssh:ro
+    working_dir: /data
+
+volumes:
+  mobiki-data:

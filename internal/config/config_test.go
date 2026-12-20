@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -88,5 +89,33 @@ func TestInitDataDirIdempotent(t *testing.T) {
 	}
 	if _, err := os.Stat(marker); err != nil {
 		t.Fatal("existing data removed")
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, ".gitignore"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	gitignore := string(raw)
+	for _, want := range []string{"indexes/", "drafts/", ".env", "tmp/", "secrets/"} {
+		if !strings.Contains(gitignore, want) {
+			t.Errorf("generated .gitignore missing %q:\n%s", want, gitignore)
+		}
+	}
+}
+
+func TestInitDataDirPreservesExistingGitignore(t *testing.T) {
+	dir := t.TempDir()
+	custom := "# user-managed\npages/secret.md\n"
+	if err := os.WriteFile(filepath.Join(dir, ".gitignore"), []byte(custom), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := InitDataDir(dir); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, ".gitignore"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(raw) != custom {
+		t.Fatalf("existing .gitignore overwritten: %q", string(raw))
 	}
 }

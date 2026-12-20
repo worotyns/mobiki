@@ -180,7 +180,7 @@ func InitDataDir(dataDir string) error {
 	}
 	gitignorePath := filepath.Join(dataDir, ".gitignore")
 	if _, err := os.Stat(gitignorePath); errors.Is(err, os.ErrNotExist) {
-		content := "# Runtime\n*.log\n*.pid\n\n# Secrets\n.env\nsecrets/\nsessions/\n\n# Temporary data\ntmp/\ntemp/\n*.tmp\n\n# Cache\ncache/\n"
+		content := "# Runtime\n*.log\n*.pid\n\n# Secrets and sessions\n.env\n.env.*\nsecrets/\nsessions/\n\n# Temporary data\ntmp/\ntemp/\n*.tmp\nlogs/\n\n# Cache and rebuildable data\ncache/\nindexes/\n\n# Drafts are excluded from Git backups by default; scripts/git-backup.sh\n# can include them with GIT_BACKUP_INCLUDE_DRAFTS=1.\ndrafts/\n"
 		if err := os.WriteFile(gitignorePath, []byte(content), 0o644); err != nil {
 			return fmt.Errorf("write %s: %w", gitignorePath, err)
 		}
