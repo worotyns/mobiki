@@ -207,11 +207,12 @@ func (s *Server) withSession(next http.Handler) http.Handler {
 				a, err := s.auth.GetAuthor(validated.AuthorID)
 				if err == nil {
 					author = a
-				} else if errors.Is(err, auth.ErrNotFound) {
+				} else {
+					if !errors.Is(err, auth.ErrNotFound) {
+						s.logger.Error("web: failed to load session author", "author_id", validated.AuthorID, "error", err)
+					}
 					s.auth.DestroySession(token)
 					sess = nil
-				} else {
-					s.logger.Error("web: failed to load session author", "author_id", validated.AuthorID, "error", err)
 				}
 			}
 		}
@@ -303,6 +304,14 @@ func (s *Server) allow(w http.ResponseWriter, r *http.Request, methods ...string
 	for _, m := range methods {
 		if r.Method == m {
 			return true
+		}
+	}
+	// HEAD is implicitly supported wherever GET is supported.
+	if r.Method == http.MethodHead {
+		for _, m := range methods {
+			if m == http.MethodGet {
+				return true
+			}
 		}
 	}
 	w.Header().Set("Allow", strings.Join(methods, ", "))

@@ -1,0 +1,16 @@
+# Dependencies
+node_modules/
+
+# Local runtime data and logs
+/data/
+*.log
+*.pid
+.env
+secrets/
+sessions/
+tmp/
+temp/
+*.tmp
+cache/
+
+# Editor build output is committed on purpose (web/static/js/editor.bundle.js)

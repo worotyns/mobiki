@@ -28,7 +28,7 @@ self.addEventListener('install', function (event) {
       .then(function (cache) {
         return Promise.all(
           PRECACHE_URLS.map(function (url) {
-            return fetch(url, { credentials: 'same-origin' })
+            return fetch(url, { credentials: 'same-origin', cache: 'reload' })
               .then(function (response) {
                 if (response && response.ok) return cache.put(url, response);
                 return undefined;

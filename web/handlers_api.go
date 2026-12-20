@@ -495,9 +495,15 @@ func (s *Server) handleStatic(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rel := strings.TrimPrefix(r.URL.Path, "/static/")
-	if rel == "" || strings.HasSuffix(rel, "/") || strings.Contains(rel, "\\") {
+	if rel == "" || strings.HasSuffix(rel, "/") || strings.ContainsAny(rel, "\\\x00") {
 		http.NotFound(w, r)
 		return
+	}
+	for _, seg := range strings.Split(rel, "/") {
+		if seg == "" || seg == "." || seg == ".." {
+			http.NotFound(w, r)
+			return
+		}
 	}
 	data, err := readEmbedded("static/" + rel)
 	if err != nil {
@@ -505,6 +511,8 @@ func (s *Server) handleStatic(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", contentTypeForStatic(rel))
-	w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+	// Static filenames are not content-hashed, so allow revalidation instead of
+	// marking them immutable. The asset store below uses immutable caching.
+	w.Header().Set("Cache-Control", "public, max-age=300, must-revalidate")
 	http.ServeContent(w, r, path.Base(rel), time.Time{}, bytes.NewReader(data))
 }

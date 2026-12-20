@@ -1,1 +1,161 @@
-# mobiki
+# Mobiki
+
+Mobiki to lekki, mobilny, self-hostowany silnik wiki ogólnego przeznaczenia napisany w Go. Jest projektowany jako pojedynczy proces z jednym katalogiem danych: bez SQLite, bez SPA, bez mikroserwisów i bez zależności od zewnętrznych usług.
+
+- **Filesystem-first** — źródłem prawdy są zwykłe pliki (Markdown + JSON), które można czytać, kopiować, backupować i wersjonować w Git.
+- **Single-process** — jedna instancja Mobiki obsługuje jeden katalog danych.
+- **Serwer renderuje HTML** — strony są czytelne bez JavaScriptu; Alpine.js obsługuje tylko drobne interakcje, a Tiptap/ProseMirror jest ładowany wyłącznie na ekranie edycji.
+- **Passkeys** — uwierzytelnianie przez WebAuthn, bez haseł.
+- **Mobile-first + PWA** — responsywny interfejs i instalowalna aplikacja z cache wyłącznie statycznych zasobów.
+
+Pełny koncept projektu znajduje się w [`concept.md`](concept.md).
+
+## Wymagania
+
+- Go **1.26+** (do uruchomienia i testów backendu),
+- Node.js **20+** tylko opcjonalnie — do przebudowy edytora (`npm run build:editor`) i testów JS. Zbudowany bundle `web/static/js/editor.bundle.js` jest commitowany, więc `go run` działa bez npm.
+
+## Szybki start
+
+```sh
+cp config.example.json config.json
+go run ./cmd/mobiki -config config.json
+```
+
+Otwórz `http://localhost:8080`. Przy pierwszym uruchomieniu utwórz konto przez passkey na ekranie **Login / Register** (na `localhost` WebAuthn działa również po HTTP; w produkcji wymagane jest HTTPS). Możesz też utworzyć nową stronę przez `/new` albo wpisując nieistniejącą ścieżkę, np. `/getting-started`.
+
+Flagi `cmd/mobiki`:
+
+- `-config` — ścieżka konfiguracji (domyślnie `config.json`; brak pliku oznacza wartości domyślne),
+- `-addr` — nadpisuje `listen_addr`,
+- `-data` — nadpisuje `data_dir`.
+
+## Konfiguracja
+
+Przykład: [`config.example.json`](config.example.json).
+
+| Pole | Domyślnie | Opis |
+|---|---|---|
+| `site_name` | `Mobiki` | Nazwa wiki wyświetlana w UI i WebAuthn RP DisplayName. |
+| `base_url` | `http://localhost:8080` | Publiczny adres bazowy; z niego wynikają RP ID/origin WebAuthn oraz domyślne `Secure` cookies (HTTPS). |
+| `data_dir` | `./data` | Katalog danych. |
+| `listen_addr` | `:8080` | Adres nasłuchu HTTP. |
+| `session_ttl` | `168h` | Czas życia sesji (duration Go). |
+| `page_lock_ttl` | `15m` | TTL blokady edycji od ostatniej rzeczywistej zmiany draftu. |
+| `max_asset_bytes` | `10485760` | Maksymalny rozmiar uploadu assetu. |
+| `cookie_secure` | auto (`true` dla https) | Opcjonalne wymuszenie flagi `Secure` cookies. |
+
+## Układ danych
+
+```text
+data/
+├── .gitignore
+├── authors/<author_id>.json
+├── pages/<page-path>/
+│   ├── current.json                 # manifest wskazujący aktywną rewizję
+│   └── revisions/NNNNNN/
+│       ├── page.md                  # treść w kanonicznym Markdown
+│       └── page.json                # metadane strony i bloków
+├── drafts/<page_id>.json            # niepublikowane szkice (nie są indeksowane)
+├── assets/<kind>/<asset-id>/
+│   ├── content                      # surowe bajty
+│   └── asset.json                   # metadane assetu
+└── indexes/                         # odbudowywalny cache (pages/search/backlinks/authors)
+```
+
+- Opublikowana rewizja jest niezmiennym snapshotem. `current.json` jest atomowo podmieniany (temp + fsync + rename + fsync katalogu), więc nigdy nie powstaje mieszanka `page.md` z jednej rewizji i `page.json` z innej.
+- `indexes/` nie jest źródłem prawdy — można go usunąć; start aplikacji zawsze odbudowuje indeksy z plików stron i rewizji.
+- `drafts/` nie jest widoczne publicznie, nie trafia do wyszukiwarki ani indeksów.
+- `authors/` zawiera wyłącznie publiczne credentiale WebAuthn; sesje i tokeny są przechowywane tylko w pamięci procesu.
+
+## Format treści
+
+`page.md` używa standardowego, czytelnego Markdownu z jawnymi rozszerzeniami:
+
+- każdy blok top-level poprzedzony markerem `<!-- block:<id> -->` (stabilne ID bloków),
+- nagłówki H1–H3, akapity, listy wypunktowane/numerowane, cytaty, bloki kodu, linia pozioma,
+- obrazy `![alt](/assets/<asset-id>)`, wideo w dyrektywie `:::video ... :::`,
+- inline: `**bold**`, `*italic*`, linki `[tekst](url)`, wiki-linki `[[page-path]]`,
+- linki wyłącznie `http`, `https`, `mailto` lub ścieżki lokalne; assety wyłącznie z lokalnego store.
+
+`page.json` przechowuje metadane strony (stabilny `page_id`, ścieżkę, tytuł, daty, autorów, numer rewizji, tagi, listę assetów) oraz metadane bloków (ID, typ, autor utworzenia/edycji, daty). Format jest testowany pod kątem bezstratnego round-tripu między edytorem Tiptap/ProseMirror a Markdownem (wspólne fixture `internal/markdown/testdata/roundtrip.json` dla Go i JS).
+
+Renderowanie treści po stronie serwera jest bezpieczne: treść użytkownika nigdy nie jest traktowana jako zaufany HTML, surowy HTML/JS nie jest interpretowany, niebezpieczne URL-e są odrzucane, a wszystkie teksty i atrybuty są escapowane.
+
+## Edycja, blokady, publikowanie i rewizje
+
+1. Otwarcie edytora (`/{path}/edit`) wymaga zalogowania i zakłada blokadę strony powiązaną z autorem oraz losowym tokenem (serwer przechowuje tylko hash tokenu).
+2. Blokada ma TTL `page_lock_ttl` od ostatniej rzeczywistej zmiany draftu. Heartbeat co 60 s nie przedłuża TTL. Po restarcie procesu blokady są unieważniane.
+3. Autosave zapisuje wyłącznie draft (debounce ~1,5 s) i wymaga poprawnego tokenu oraz wersji draftu. Spóźnione autosave'y i zapisy po wygaśnięciu blokady są odrzucane.
+4. Publikacja jest jawna: sprawdza autora, ważność blokady i tokenu, wersję draftu oraz oczekiwaną wersję strony, waliduje dokument, tworzy nową niezmienną rewizję przez atomowy snapshot, aktualizuje indeksy, usuwa draft i zwalnia blokadę.
+5. Historia (`/{path}/history`) pozwala oglądać i przywracać rewizje. Restore nie usuwa nowszych rewizji — tworzy nową rewizję opartą na wybranym stanie (i jest odrzucany, gdy strona ma aktywną blokadę lub zmieniła się wersja).
+
+## Konta i bezpieczeństwo
+
+- Uwierzytelnianie wyłącznie przez WebAuthn/passkeys (rejestracja nowego autora, logowanie discoverable, dodawanie kolejnych passkeys na profilu). Brak haseł i brak „odzyskiwania” konta po pseudonimie — utrata wszystkich passkeys oznacza utratę konta.
+- Sesje w pamięci procesu, token w cookie `HttpOnly`, `SameSite=Lax`, `Secure` dla HTTPS; w mapie serwera przechowywany jest tylko hash tokenu. Wylogowanie unieważnia sesję.
+- CSRF: wszystkie mutujące żądania (formularze i API) wymagają tokenu sesyjnego lub anonimowego cookie (nagłówek `X-CSRF-Token` / pole `csrf_token`), porównywanego stałoczasowo.
+- Rate limiting endpointów uwierzytelniania per IP.
+- Nagłówki bezpieczeństwa: CSP bez inline scriptów, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Permissions-Policy`.
+- Ścieżki stron przechodzą przez centralną normalizację (`internal/fsutil`), z ochroną przed path traversal, separatorami, rezerwowanymi ścieżkami i symlinkami.
+- Assety: ścisła allowlista typów MIME i rozszerzeń, odrzucanie HTML/SVG/JS/XML/plików wykonywalnych, limit rozmiaru, losowe ID, serwowanie z `nosniff` i bezpiecznym `Content-Disposition`.
+
+W produkcji ustaw `base_url` na adres HTTPS (np. `https://wiki.example.com`) i uruchamiaj za reverse proxy z TLS.
+
+## Wyszukiwanie, backlinks i statystyki
+
+Indeksy w pamięci RAM są budowane przy starcie z plików stron i rewizji oraz aktualizowane po każdej publikacji/restore:
+
+- wyszukiwanie pełnotekstowe (tokeny Unicode, ranking tytuł > treść, AND),
+- backlinks (wiki-linki i linki wewnętrzne, w tym usuwanie nieaktualnych linków),
+- lista ostatnio zmienionych i losowa strona,
+- statystyki wkładu autorów liczone tylko z opublikowanych rewizji: utworzone bloki, unikalne edytowane bloki, opublikowane zmiany bloków, aktualnie obecne bloki; puste zmiany są pomijane, a usunięte bloki pozostają w historii wkładu.
+
+## Zmiany poza aplikacją i backup
+
+Pliki można edytować ręcznie, ale Mobiki nie monitoruje ich w czasie rzeczywistym. Po zmianach zewnętrznych zrestartuj aplikację lub wywołaj uwierzytelniony `POST /api/reindex` (ręczne odświeżenie indeksów). Uszkodzone strony są raportowane jako błąd danych zamiast po cichu nadpisywane lub traktowane jak nieistniejące.
+
+Git jest opcjonalnym mechanizmem backupu i nie jest wymagany do działania. Historia rewizji Mobiki działa niezależnie od Git. Nie commituj sekretów, sesji ani katalogu `indexes/` (cache), jeśli nie chcesz go w historii; `indexes/` można zawsze odbudować. Katalog `drafts/` zawiera niepublikowane szkice — zdecyduj świadomie, czy chcesz go backupować.
+
+## PWA
+
+Aplikacja dostarcza manifest i service worker, które cache'ują wyłącznie statyczne zasoby (`/static/...`, ikony, manifest). Service worker nie cache'uje HTML stron, API, assetów, draftów ani odpowiedzi zależnych od sesji. Pełny offline editing nie jest częścią MVP.
+
+## Testy i rozwój
+
+```sh
+go test ./...
+go test -race ./internal/storage/... ./internal/index/... ./internal/auth/... ./internal/wiki/... ./web/...
+go vet ./...
+npm test
+npm run build:editor
+```
+
+lub `make test`, `make test-race`, `make vet`, `make build-editor`.
+
+## Architektura
+
+```text
+cmd/mobiki/          punkt wejścia, konfiguracja, graceful shutdown
+internal/config/     konfiguracja i inicjalizacja katalogu danych
+internal/model/      wspólny model danych (strony, rewizje, drafty, dokument)
+internal/fsutil/     normalizacja ścieżek, SafeJoin, atomowy zapis + fsync
+internal/markdown/   parser/serializer kanonicznego Markdownu, bezpieczny renderer
+internal/storage/    snapshoty stron, manifesty, rewizje, drafty
+internal/assets/     walidowany lokalny store assetów
+internal/index/      indeksy RAM: strony, search, backlinks, statystyki
+internal/auth/       autorzy, WebAuthn/passkeys, sesje, CSRF, rate limiting
+internal/wiki/       blokady, autosave, publikowanie, restore, spójność indeksów
+web/                 handlery HTTP, szablony html/template, statyki/PWA, edytor
+```
+
+## Zakres MVP i świadome decyzje
+
+Zaimplementowano funkcje z sekcji 22 `concept.md`: serwer HTTP w Go i `html/template`, responsywny layout, Alpine.js, PWA, filesystem-first storage, strukturę stron, Markdown + JSON, tworzenie/odczyt/edycję/publikowanie stron, historię i restore rewizji, WebAuthn/passkeys, autorów, blokady edycji, autosave draftów, wyszukiwanie, backlinks, recent, random, statystyki autorów, assety, bezpieczne renderowanie treści i odbudowę indeksów po restarcie.
+
+Świadome decyzje/ograniczenia MVP:
+
+- brak współbieżnej edycji, WebSocketów, CRDT, prywatnych stron, ról, komentarzy, lajków, reputacji, gamifikacji, wielu instancji w procesie, S3, pełnego offline, pluginów i funkcji domenowych;
+- blokady edycji są ulotne (in-memory), zgodnie z `concept.md`;
+- sesje są ulotne (restart wylogowuje), a sekrety nie są zapisywane na dysku;
+- edytor obsługuje podstawowy zestaw bloków z sekcji 7.1; cytaty i elementy listy są ograniczone do jednego akapitu, aby zagwarantować bezstratny round-trip.
