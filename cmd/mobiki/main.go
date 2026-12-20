@@ -34,6 +34,9 @@ func main() {
 }
 
 func run(args []string) error {
+	if len(args) > 0 && args[0] == "seed" {
+		return runSeed(args[1:])
+	}
 	fs := flag.NewFlagSet("mobiki", flag.ContinueOnError)
 	fs.SetOutput(os.Stderr)
 	var (
@@ -43,7 +46,7 @@ func run(args []string) error {
 		showVersion = fs.Bool("version", false, "print version and exit")
 	)
 	fs.Usage = func() {
-		fmt.Fprintf(fs.Output(), "Usage: mobiki [flags]\n\nFlags:\n")
+		fmt.Fprintf(fs.Output(), "Usage: mobiki [flags]\n       mobiki seed [flags]\n\nFlags:\n")
 		fs.PrintDefaults()
 	}
 	if err := fs.Parse(args); err != nil {
