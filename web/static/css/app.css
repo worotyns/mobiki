@@ -413,6 +413,22 @@ label {
   margin: 1.5rem 0;
 }
 
+/* External links: a decorative, self-hosted "open in new" glyph rendered via a
+   CSS mask so it inherits the theme link color and stays out of copied text. */
+a.external-link::after,
+.ProseMirror a.external-link::after {
+  content: "";
+  display: inline-block;
+  width: 0.72em;
+  height: 0.72em;
+  margin-left: 0.2em;
+  vertical-align: -0.04em;
+  background-color: currentColor;
+  -webkit-mask: url("/static/icons/external-link.svg") no-repeat center / contain;
+  mask: url("/static/icons/external-link.svg") no-repeat center / contain;
+  pointer-events: none;
+}
+
 .figure,
 .wiki-image,
 .wiki-video {

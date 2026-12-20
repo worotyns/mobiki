@@ -91,7 +91,9 @@ const MobikiLink = Link.extend({
     if (!validateLinkUrl(href)) {
       return ['span', { 'data-invalid-link': 'true' }, 0];
     }
-    return ['a', { href, rel: 'noopener noreferrer' }, 0];
+    const attrs = { href, rel: 'noopener noreferrer' };
+    if (/^https?:\/\//i.test(href)) attrs.class = 'external-link';
+    return ['a', attrs, 0];
   },
 }).configure({
   openOnClick: false,

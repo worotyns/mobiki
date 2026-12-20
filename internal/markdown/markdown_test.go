@@ -434,6 +434,50 @@ func TestBlockHashAndSubstantive(t *testing.T) {
 	}
 }
 
+func TestRenderMarksOnlyExternalLinksWithClass(t *testing.T) {
+	src := "[external](https://example.com/a?b=1&c=2) [plain](http://example.org) [local](/getting-started) [mail](mailto:a@example.com) [unsafe](javascript:alert(1))\n"
+	doc, err := Parse(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rendered, err := Render(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := string(rendered)
+	want := []string{
+		`<a href="https://example.com/a?b=1&amp;c=2" class="external-link" rel="noopener noreferrer">external</a>`,
+		`<a href="http://example.org" class="external-link" rel="noopener noreferrer">plain</a>`,
+		`<a href="/getting-started">local</a>`,
+		`<a href="mailto:a@example.com">mail</a>`,
+	}
+	for _, fragment := range want {
+		if !strings.Contains(out, fragment) {
+			t.Errorf("rendered output missing %q:\n%s", fragment, out)
+		}
+	}
+	if strings.Contains(out, `href="javascript:`) {
+		t.Errorf("unsafe link rendered as anchor:\n%s", out)
+	}
+	if strings.Count(out, "external-link") != 2 {
+		t.Errorf("expected exactly 2 external-link classes:\n%s", out)
+	}
+	if strings.Count(out, `rel="noopener noreferrer"`) != 2 {
+		t.Errorf("expected rel only on external links:\n%s", out)
+	}
+	// Rendering must not leak the presentation class into stored Markdown.
+	md, err := Serialize(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if md != src {
+		t.Errorf("serialize after render changed markdown:\n%s", md)
+	}
+	if strings.Contains(md, "external-link") {
+		t.Errorf("markdown contains render-only class:\n%s", md)
+	}
+}
+
 func TestValidateLinkURL(t *testing.T) {
 	good := []string{"https://example.com", "http://localhost:8080/a?b=c#d", "mailto:a@example.com", "/getting-started", "/topics/example?x=1"}
 	bad := []string{"javascript:alert(1)", "data:text/html,x", "//evil.example/x", "relative/path", "https://example.com/a b", "/foo/../bar", "vbscript:x", ""}

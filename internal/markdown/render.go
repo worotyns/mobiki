@@ -228,6 +228,13 @@ func safeAssetSrc(src string) (string, error) {
 	return "/assets/" + id, nil
 }
 
+// isExternalLinkURL reports whether a validated link leaves the wiki. It is
+// render-only: stored Markdown never encodes this class.
+func isExternalLinkURL(raw string) bool {
+	lower := strings.ToLower(raw)
+	return strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://")
+}
+
 func renderInlines(inlines []model.Inline) (string, error) {
 	var b strings.Builder
 	for _, in := range inlines {
@@ -239,8 +246,8 @@ func renderInlines(inlines []model.Inline) (string, error) {
 			label := html.EscapeString(in.Text)
 			if ValidateLinkURL(in.Href) {
 				inner = `<a href="` + html.EscapeString(in.Href) + `"`
-				if strings.HasPrefix(strings.ToLower(in.Href), "http://") || strings.HasPrefix(strings.ToLower(in.Href), "https://") {
-					inner += ` rel="noopener noreferrer"`
+				if isExternalLinkURL(in.Href) {
+					inner += ` class="external-link" rel="noopener noreferrer"`
 				}
 				inner += `>` + label + `</a>`
 			} else {
