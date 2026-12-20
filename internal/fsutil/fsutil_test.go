@@ -28,6 +28,7 @@ func TestNormalizePagePath(t *testing.T) {
 		"recent", "recent/foo", "api/x", "assets/x", "static/x", "og", "og/foo",
 		"login", "logout", "index", "index/foo", "index/bar/baz", "create", "create/foo",
 		"new", "new/foo", "mcp", "mcp/foo", "mcp/bar/baz",
+		"on-this-day", "on-this-day/foo",
 		"foo/edit", "foo/history", "foo/revisions", "foo/restore", "foo/edit/bar",
 		string(make([]byte, 65)),
 		"a/" + strings.Repeat("b", 65),

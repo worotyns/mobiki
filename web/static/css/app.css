@@ -1612,3 +1612,37 @@ table.diff-table {
     grid-template-columns: 1fr;
   }
 }
+
+/* On this day */
+.on-this-day-shell .page-header {
+  margin-bottom: 1.25rem;
+}
+
+.on-this-day-year {
+  margin: 1.5rem 0 0;
+}
+
+.on-this-day-year h2 {
+  margin: 0 0 0.6rem;
+  padding-bottom: 0.35rem;
+  border-bottom: 1px solid var(--border);
+  font-size: 1.25rem;
+}
+
+.on-this-day-list .list-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.15rem 0.5rem;
+}
+
+.on-this-day-list .tags {
+  margin-top: 0.5rem;
+}
+
+@media (max-width: 480px) {
+  .on-this-day-list .list-meta {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}

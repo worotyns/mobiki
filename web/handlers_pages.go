@@ -171,6 +171,29 @@ type recentView struct {
 	Pages []pageListItem
 }
 
+type onThisDayItem struct {
+	Path        string
+	Title       string
+	Revision    int
+	UpdatedAt   time.Time
+	AuthorID    string
+	AuthorName  string
+	PageURL     string
+	RevisionURL string
+	Tags        []string
+}
+
+type onThisDayYearGroup struct {
+	Year    int
+	Entries []onThisDayItem
+}
+
+type onThisDayView struct {
+	Today    string
+	TodayISO string
+	Groups   []onThisDayYearGroup
+}
+
 type searchView struct {
 	Query    string
 	Searched bool
@@ -1031,6 +1054,46 @@ func (s *Server) handleRecent(w http.ResponseWriter, r *http.Request) {
 	}
 	data = s.withSystemSEO(data, "Recently updated pages on "+s.cfg.SiteName+".", false)
 	s.render(w, r, http.StatusOK, "recent.html", data)
+}
+
+func (s *Server) handleOnThisDay(w http.ResponseWriter, r *http.Request) {
+	now := s.now()
+	entries, err := s.wiki.OnThisDay(now)
+	if err != nil {
+		s.logger.Error("web: on this day load failed", "error", err)
+		s.renderError(w, r, http.StatusInternalServerError, "Server error", "Something went wrong. Please try again.")
+		return
+	}
+	view := onThisDayView{
+		Today:    now.Format("2 January"),
+		TodayISO: now.Format("2006-01-02"),
+		Groups:   make([]onThisDayYearGroup, 0),
+	}
+	for _, entry := range entries {
+		item := onThisDayItem{
+			Path:        entry.Path,
+			Title:       entry.Title,
+			Revision:    entry.Revision,
+			UpdatedAt:   entry.UpdatedAt,
+			AuthorID:    entry.UpdatedBy,
+			AuthorName:  s.authorName(entry.UpdatedBy),
+			PageURL:     "/" + entry.Path,
+			RevisionURL: "/" + entry.Path + "/revisions/" + strconv.Itoa(entry.Revision),
+			Tags:        entry.Tags,
+		}
+		if n := len(view.Groups); n > 0 && view.Groups[n-1].Year == entry.Year {
+			view.Groups[n-1].Entries = append(view.Groups[n-1].Entries, item)
+		} else {
+			view.Groups = append(view.Groups, onThisDayYearGroup{Year: entry.Year, Entries: []onThisDayItem{item}})
+		}
+	}
+	data := pageData{
+		Title: "On this day",
+		Path:  "on-this-day",
+		Data:  view,
+	}
+	data = s.withSystemSEO(data, "Pages edited on this day in previous years on "+s.cfg.SiteName+".", false)
+	s.render(w, r, http.StatusOK, "on_this_day.html", data)
 }
 
 func (s *Server) handleRandom(w http.ResponseWriter, r *http.Request) {

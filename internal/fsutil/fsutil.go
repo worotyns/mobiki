@@ -29,8 +29,8 @@ var (
 	reservedTop = map[string]struct{}{
 		"api": {}, "assets": {}, "static": {}, "og": {}, "recent": {}, "random": {},
 		"search": {}, "author": {}, "login": {}, "logout": {}, "register": {},
-		"new": {}, "create": {}, "index": {}, "mcp": {}, "healthz": {}, "favicon.ico": {}, "manifest.webmanifest": {},
-		"sw.js": {},
+		"new": {}, "create": {}, "index": {}, "mcp": {}, "healthz": {}, "on-this-day": {},
+		"favicon.ico": {}, "manifest.webmanifest": {}, "sw.js": {},
 	}
 	reservedActionSegments = map[string]struct{}{
 		"edit": {}, "history": {}, "revisions": {}, "restore": {},

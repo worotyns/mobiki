@@ -33,6 +33,12 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) {
 		}
 		s.handleRecent(w, r)
 		return
+	case "/on-this-day":
+		if !s.allow(w, r, http.MethodGet) {
+			return
+		}
+		s.handleOnThisDay(w, r)
+		return
 	case "/index":
 		if !s.allow(w, r, http.MethodGet) {
 			return

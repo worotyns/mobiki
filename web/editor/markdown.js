@@ -39,8 +39,8 @@ const WIKI_SEGMENT_RE = /^[a-z0-9]+(?:[-_][a-z0-9]+)*$/;
 
 const RESERVED_TOP_SEGMENTS = new Set([
   'api', 'assets', 'static', 'og', 'recent', 'random', 'search', 'author',
-  'login', 'logout', 'register', 'new', 'create', 'index', 'mcp', 'healthz', 'favicon.ico',
-  'manifest.webmanifest', 'sw.js',
+  'login', 'logout', 'register', 'new', 'create', 'index', 'mcp', 'healthz', 'on-this-day',
+  'favicon.ico', 'manifest.webmanifest', 'sw.js',
 ]);
 const RESERVED_ACTION_SEGMENTS = new Set([
   'edit', 'history', 'revisions', 'restore',

@@ -195,12 +195,15 @@ func TestFooterLinksAttributionAndTopAnchor(t *testing.T) {
 		t.Errorf("attribution link missing readable project name: %s", anchor)
 	}
 
-	// Footer targets that exist now work; /on-this-day arrives with #32.
+	// Footer targets that exist all resolve.
 	if rec := env.get("/index"); rec.Code != http.StatusOK {
 		t.Errorf("GET /index = %d, want 200", rec.Code)
 	}
 	if rec := env.get("/recent"); rec.Code != http.StatusOK {
 		t.Errorf("GET /recent = %d, want 200", rec.Code)
+	}
+	if rec := env.get("/on-this-day"); rec.Code != http.StatusOK {
+		t.Errorf("GET /on-this-day = %d, want 200", rec.Code)
 	}
 	if rec := env.get("/random"); rec.Code != http.StatusFound {
 		t.Errorf("GET /random = %d, want 302", rec.Code)

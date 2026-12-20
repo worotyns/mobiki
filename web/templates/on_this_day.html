@@ -1,0 +1,35 @@
+{{define "content"}}
+<div class="page-shell on-this-day-shell">
+  <header class="page-header">
+    <h1>On this day</h1>
+    <p class="page-meta">Pages edited on <time datetime="{{.Data.TodayISO}}">{{.Data.Today}}</time> in previous years.</p>
+  </header>
+  {{if .Data.Groups}}
+  {{range .Data.Groups}}
+  <section class="on-this-day-year" aria-labelledby="on-this-day-year-{{.Year}}">
+    <h2 id="on-this-day-year-{{.Year}}">{{.Year}}</h2>
+    <ul class="list-reset page-list on-this-day-list">
+      {{range .Entries}}
+      <li>
+        <a class="list-title" href="{{.PageURL}}">{{if .Title}}{{.Title}}{{else}}{{.Path}}{{end}}</a>
+        <div class="list-meta">
+          <span><code>{{.Path}}</code></span>
+          <span>edited <time datetime="{{isoDate .UpdatedAt}}">{{formatDate .UpdatedAt}}</time></span>
+          {{if .AuthorID}}<span>by <a href="{{authorURL .AuthorID}}">{{.AuthorName}}</a></span>{{end}}
+          <span><a href="{{.RevisionURL}}">Revision {{.Revision}}</a></span>
+        </div>
+        {{if .Tags}}
+        <ul class="tags" aria-label="Tags">
+          {{range .Tags}}<li class="tag">{{.}}</li>{{end}}
+        </ul>
+        {{end}}
+      </li>
+      {{end}}
+    </ul>
+  </section>
+  {{end}}
+  {{else}}
+  <p class="empty-state">No pages were edited on this day in previous years.</p>
+  {{end}}
+</div>
+{{end}}
