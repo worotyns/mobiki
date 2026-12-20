@@ -148,6 +148,27 @@ func (s *Server) routeAPI(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) routePage(w http.ResponseWriter, r *http.Request, p string) {
+	// /{path}/diff/{from}/{to}
+	if strings.Contains(p, "/diff/") {
+		pagePath, rest, ok := splitActionPath(p, "/diff/")
+		if ok && rest != "" {
+			parts := strings.Split(rest, "/")
+			if len(parts) == 2 && parts[0] != "" && parts[1] != "" {
+				if !s.allow(w, r, http.MethodGet) {
+					return
+				}
+				s.handleDiff(w, r, pagePath, parts[0], parts[1])
+				return
+			}
+			if len(parts) > 2 {
+				if !s.allow(w, r, http.MethodGet) {
+					return
+				}
+				s.handleDiff(w, r, pagePath, "", "")
+				return
+			}
+		}
+	}
 	// /{path}/revisions/{revision}
 	if strings.Contains(p, "/revisions/") {
 		pagePath, rawRev, ok := splitActionPath(p, "/revisions/")

@@ -1,0 +1,65 @@
+{{define "content"}}
+<div class="page-shell">
+  <div class="page-header">
+    <h1>Changes: {{if .Data.To.Title}}{{.Data.To.Title}}{{else}}{{.Data.Path}}{{end}}</h1>
+    <p class="page-meta"><code>{{.Data.Path}}</code></p>
+  </div>
+
+  <div class="action-bar">
+    <a class="button" href="{{.Data.HistoryURL}}">Back to history</a>
+    <a class="button" href="{{.Data.PageURL}}">View current page</a>
+  </div>
+
+  <div class="diff-meta">
+    <section class="card" aria-labelledby="diff-from-heading">
+      <h2 id="diff-from-heading">From revision {{.Data.From.Number}}</h2>
+      <p class="page-meta">
+        <span>Updated <time datetime="{{isoDate .Data.From.UpdatedAt}}">{{formatDate .Data.From.UpdatedAt}}</time></span>
+        <span>by <a href="{{authorURL .Data.From.AuthorID}}">{{.Data.From.Author}}</a></span>
+      </p>
+      <p class="page-meta">Title: {{if .Data.From.Title}}{{.Data.From.Title}}{{else}}(untitled){{end}}</p>
+      <p><a href="{{.Data.FromURL}}">View revision {{.Data.From.Number}}</a></p>
+    </section>
+    <section class="card" aria-labelledby="diff-to-heading">
+      <h2 id="diff-to-heading">To revision {{.Data.To.Number}}</h2>
+      <p class="page-meta">
+        <span>Updated <time datetime="{{isoDate .Data.To.UpdatedAt}}">{{formatDate .Data.To.UpdatedAt}}</time></span>
+        <span>by <a href="{{authorURL .Data.To.AuthorID}}">{{.Data.To.Author}}</a></span>
+      </p>
+      <p class="page-meta">Title: {{if .Data.To.Title}}{{.Data.To.Title}}{{else}}(untitled){{end}}</p>
+      <p><a href="{{.Data.ToURL}}">View revision {{.Data.To.Number}}</a></p>
+    </section>
+  </div>
+
+  {{if .Data.Diff.Changed}}
+  <p class="diff-summary">
+    <span class="diff-count diff-count-add">+{{.Data.Diff.Added}} added</span>
+    <span class="diff-count diff-count-del">-{{.Data.Diff.Removed}} removed</span>
+  </p>
+  <div class="diff-wrap" tabindex="0" role="region" aria-label="Unified diff">
+    <table class="diff-table">
+      <caption class="visually-hidden">Line-by-line differences from revision {{.Data.From.Number}} to revision {{.Data.To.Number}}</caption>
+      {{range .Data.Diff.Hunks}}
+      <tbody>
+        <tr class="diff-hunk-header">
+          <td colspan="4">@@ -{{.OldStart}},{{.OldCount}} +{{.NewStart}},{{.NewCount}} @@</td>
+        </tr>
+        {{range .Lines}}
+        <tr class="diff-line {{.Class}}">
+          <td class="diff-num">{{if .OldLine}}{{.OldLine}}{{end}}</td>
+          <td class="diff-num">{{if .NewLine}}{{.NewLine}}{{end}}</td>
+          <td class="diff-sign" aria-hidden="true">{{.Sign}}</td>
+          <td class="diff-code"><pre>{{.Text}}</pre></td>
+        </tr>
+        {{end}}
+      </tbody>
+      {{end}}
+    </table>
+  </div>
+  {{else}}
+  <div class="banner banner-info" role="status">
+    <p>No changes between revision {{.Data.From.Number}} and revision {{.Data.To.Number}}.</p>
+  </div>
+  {{end}}
+</div>
+{{end}}

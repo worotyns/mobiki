@@ -43,6 +43,12 @@
           <td>{{.Title}}</td>
           <td>
             <a class="button" href="{{pageURL $.Data.Path}}/revisions/{{.Number}}">View</a>
+            {{if .PreviousRevision}}
+            <a class="button" href="{{pageURL $.Data.Path}}/diff/{{.PreviousRevision}}/{{.Number}}">Changes</a>
+            {{end}}
+            {{if and (not .IsCurrent) $.Data.CurrentRevision}}
+            <a class="button" href="{{pageURL $.Data.Path}}/diff/{{.Number}}/{{$.Data.CurrentRevision}}">Changes to current</a>
+            {{end}}
             {{if and $.Data.CanRestore (not .IsCurrent)}}
             <form method="post" action="{{pageURL $.Data.Path}}/restore/{{.Number}}" data-confirm="Restore revision {{.Number}}? This creates a new revision based on the selected revision." x-data="confirmSubmit" @submit="confirm">
               <input type="hidden" name="csrf_token" value="{{$.CSRF}}">

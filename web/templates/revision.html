@@ -13,6 +13,15 @@
       <span>by <a href="{{authorURL .Data.AuthorID}}">{{.Data.Author}}</a></span>
     </p>
   </header>
+  <div class="action-bar">
+    {{if .Data.PreviousRevision}}
+    <a class="button" href="{{pageURL .Data.Path}}/diff/{{.Data.PreviousRevision}}/{{.Data.Revision}}">Changes vs previous</a>
+    {{end}}
+    {{if not .Data.IsCurrent}}
+    <a class="button" href="{{pageURL .Data.Path}}/diff/{{.Data.Revision}}/{{.Data.CurrentRevision}}">Changes vs current</a>
+    {{end}}
+    <a class="button" href="{{pageURL .Data.Path}}/history">History</a>
+  </div>
   <div class="prose">
     {{.Data.HTML}}
   </div>

@@ -13,6 +13,7 @@ import (
 
 	"github.com/worotyns/mobiki/internal/auth"
 	"github.com/worotyns/mobiki/internal/config"
+	"github.com/worotyns/mobiki/internal/diff"
 	"github.com/worotyns/mobiki/internal/fsutil"
 	"github.com/worotyns/mobiki/internal/index"
 	"github.com/worotyns/mobiki/internal/wiki"
@@ -69,12 +70,13 @@ type newPageView struct {
 }
 
 type historyRevisionItem struct {
-	Number    int
-	UpdatedAt time.Time
-	AuthorID  string
-	Author    string
-	Title     string
-	IsCurrent bool
+	Number           int
+	PreviousRevision int
+	UpdatedAt        time.Time
+	AuthorID         string
+	Author           string
+	Title            string
+	IsCurrent        bool
 }
 
 type historyView struct {
@@ -91,15 +93,35 @@ type historyView struct {
 }
 
 type revisionView struct {
-	Path            string
-	Revision        int
-	CurrentRevision int
-	Title           string
-	UpdatedAt       time.Time
-	AuthorID        string
-	Author          string
-	HTML            template.HTML
-	IsCurrent       bool
+	Path             string
+	Revision         int
+	PreviousRevision int
+	CurrentRevision  int
+	Title            string
+	UpdatedAt        time.Time
+	AuthorID         string
+	Author           string
+	HTML             template.HTML
+	IsCurrent        bool
+}
+
+type diffRevisionItem struct {
+	Number    int
+	UpdatedAt time.Time
+	AuthorID  string
+	Author    string
+	Title     string
+}
+
+type diffPageView struct {
+	Path       string
+	From       diffRevisionItem
+	To         diffRevisionItem
+	FromURL    string
+	ToURL      string
+	PageURL    string
+	HistoryURL string
+	Diff       diff.Result
 }
 
 type recentView struct {
@@ -480,14 +502,19 @@ func (s *Server) handleHistory(w http.ResponseWriter, r *http.Request, rawPath s
 		current = infos[0].Revision
 	}
 	items := make([]historyRevisionItem, 0, len(infos))
-	for _, info := range infos {
+	for i, info := range infos {
+		prev := 0
+		if i+1 < len(infos) {
+			prev = infos[i+1].Revision
+		}
 		items = append(items, historyRevisionItem{
-			Number:    info.Revision,
-			UpdatedAt: info.Meta.UpdatedAt,
-			AuthorID:  info.Meta.UpdatedBy,
-			Author:    s.authorName(info.Meta.UpdatedBy),
-			Title:     info.Meta.Title,
-			IsCurrent: info.Revision == current,
+			Number:           info.Revision,
+			PreviousRevision: prev,
+			UpdatedAt:        info.Meta.UpdatedAt,
+			AuthorID:         info.Meta.UpdatedBy,
+			Author:           s.authorName(info.Meta.UpdatedBy),
+			Title:            info.Meta.Title,
+			IsCurrent:        info.Revision == current,
 		})
 	}
 	view := historyView{
@@ -548,19 +575,82 @@ func (s *Server) handleRevision(w http.ResponseWriter, r *http.Request, rawPath,
 		}
 		return
 	}
+	prev := 0
+	if hist, herr := s.wiki.History(norm); herr == nil {
+		for _, info := range hist {
+			if info.Revision < rev && info.Revision > prev {
+				prev = info.Revision
+			}
+		}
+	}
 	s.render(w, r, http.StatusOK, "revision.html", pageData{
 		Title: fmt.Sprintf("%s — revision %d", view.Snapshot.Meta.Title, rev),
 		Path:  norm,
 		Data: revisionView{
-			Path:            norm,
-			Revision:        rev,
-			CurrentRevision: view.CurrentRevision,
-			Title:           view.Snapshot.Meta.Title,
-			UpdatedAt:       view.Snapshot.Meta.UpdatedAt,
-			AuthorID:        view.Snapshot.Meta.UpdatedBy,
-			Author:          s.authorName(view.Snapshot.Meta.UpdatedBy),
-			HTML:            view.HTML,
-			IsCurrent:       rev == view.CurrentRevision,
+			Path:             norm,
+			Revision:         rev,
+			PreviousRevision: prev,
+			CurrentRevision:  view.CurrentRevision,
+			Title:            view.Snapshot.Meta.Title,
+			UpdatedAt:        view.Snapshot.Meta.UpdatedAt,
+			AuthorID:         view.Snapshot.Meta.UpdatedBy,
+			Author:           s.authorName(view.Snapshot.Meta.UpdatedBy),
+			HTML:             view.HTML,
+			IsCurrent:        rev == view.CurrentRevision,
+		},
+	})
+}
+
+func (s *Server) handleDiff(w http.ResponseWriter, r *http.Request, rawPath, rawFrom, rawTo string) {
+	norm, err := fsutil.NormalizePagePath(rawPath)
+	if err != nil {
+		s.renderError(w, r, http.StatusBadRequest, "Invalid page path", "The requested URL is not a valid page path.")
+		return
+	}
+	from, errFrom := strconv.Atoi(rawFrom)
+	to, errTo := strconv.Atoi(rawTo)
+	if errFrom != nil || errTo != nil || from < 1 || to < 1 {
+		s.renderErrorWithLink(w, r, http.StatusBadRequest, "Invalid revision",
+			"Revision numbers must be positive integers.", "/"+norm+"/history", "Back to history")
+		return
+	}
+	view, err := s.wiki.Diff(norm, from, to)
+	if err != nil {
+		switch {
+		case errors.Is(err, wiki.ErrNotFound), errors.Is(err, wiki.ErrRevisionNotFound):
+			s.renderErrorWithLink(w, r, http.StatusNotFound, "Revision not found",
+				"The requested revision does not exist.", "/"+norm+"/history", "Back to history")
+		case errors.Is(err, wiki.ErrCorrupt):
+			s.renderCorruptPage(w, r, err)
+		case errors.Is(err, wiki.ErrInvalidPath), errors.Is(err, wiki.ErrInvalidInput):
+			s.renderError(w, r, http.StatusBadRequest, "Invalid page path", "The requested URL is not a valid page path.")
+		default:
+			s.logger.Error("web: diff load failed", "path", norm, "from", from, "to", to, "error", err)
+			s.renderError(w, r, http.StatusInternalServerError, "Server error", "Something went wrong. Please try again.")
+		}
+		return
+	}
+	item := func(rev wiki.DiffRevision) diffRevisionItem {
+		return diffRevisionItem{
+			Number:    rev.Revision,
+			UpdatedAt: rev.Meta.UpdatedAt,
+			AuthorID:  rev.Meta.UpdatedBy,
+			Author:    s.authorName(rev.Meta.UpdatedBy),
+			Title:     rev.Meta.Title,
+		}
+	}
+	s.render(w, r, http.StatusOK, "diff.html", pageData{
+		Title: fmt.Sprintf("Changes to %s: revision %d to %d", norm, view.From.Revision, view.To.Revision),
+		Path:  norm,
+		Data: diffPageView{
+			Path:       norm,
+			From:       item(view.From),
+			To:         item(view.To),
+			FromURL:    "/" + norm + "/revisions/" + strconv.Itoa(view.From.Revision),
+			ToURL:      "/" + norm + "/revisions/" + strconv.Itoa(view.To.Revision),
+			PageURL:    "/" + norm,
+			HistoryURL: "/" + norm + "/history",
+			Diff:       view.Diff,
 		},
 	})
 }
