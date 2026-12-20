@@ -29,8 +29,11 @@ const (
 )
 
 // Content-Security-Policy keeps scripts and styles self-hosted only. Alpine.js
-// is the official CSP build, so no 'unsafe-eval' is required.
-const contentSecurityPolicy = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; media-src 'self'; frame-src https://www.youtube-nocookie.com https://player.vimeo.com; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+// is the official CSP build, so no 'unsafe-eval' is required. Mermaid renders
+// SVG with inline <style> elements and style attributes (it refuses to render
+// otherwise), so style-src deliberately allows 'unsafe-inline' for styles
+// only; script-src stays strictly 'self' without 'unsafe-inline'/'unsafe-eval'.
+const contentSecurityPolicy = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; media-src 'self'; frame-src https://www.youtube-nocookie.com https://player.vimeo.com; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
 
 type ctxKey int
 

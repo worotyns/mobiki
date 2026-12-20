@@ -58,6 +58,12 @@ export const TOOLBAR_ICONS = Object.freeze({
     '<path d="m8 7-5 5 5 5M16 7l5 5-5 5"/>' +
       '<path d="m13.5 5-3 14"/>',
   ),
+  mermaid: svg(
+    '<rect x="8" y="3" width="8" height="5" rx="1"/>' +
+      '<rect x="2" y="16" width="8" height="5" rx="1"/>' +
+      '<rect x="14" y="16" width="8" height="5" rx="1"/>' +
+      '<path d="M12 8v3M6 16v-2a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v2"/>',
+  ),
   divider: svg(
     '<path d="M3 12h18"/>' +
       '<circle cx="12" cy="6" r="1" fill="currentColor" stroke="none"/>' +

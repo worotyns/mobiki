@@ -450,6 +450,49 @@ a.external-link::after,
   border: 0;
 }
 
+/* Mermaid diagrams: server renders escaped source as a no-JS fallback;
+   app.js lazy-loads the self-hosted bundle and swaps in sanitized SVG. */
+.mermaid-block {
+  margin: 1rem 0;
+  max-width: 100%;
+}
+
+.mermaid-block [hidden] {
+  display: none !important;
+}
+
+.mermaid-block .mermaid-source {
+  margin: 0;
+}
+
+.mermaid-output {
+  max-width: 100%;
+  overflow-x: auto;
+  margin: 1rem 0;
+  padding: 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.mermaid-output svg {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 0 auto;
+}
+
+.mermaid-output.mermaid-error {
+  padding: 0.75rem 1rem;
+  border-color: var(--danger);
+  background: var(--danger-bg);
+  color: var(--danger);
+  font-family: var(--font-mono);
+  font-size: 0.9rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .tags {
   display: flex;
   flex-wrap: wrap;
@@ -731,6 +774,27 @@ table.data-table {
 }
 
 .mobiki-toolbar-button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.mobiki-toolbar-language-group {
+  align-items: center;
+}
+
+.mobiki-toolbar-select {
+  min-height: 44px;
+  max-width: 10rem;
+  padding: 0.25rem 0.5rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.85rem;
+}
+
+.mobiki-toolbar-select:disabled {
   opacity: 0.45;
   cursor: not-allowed;
 }

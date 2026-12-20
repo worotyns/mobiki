@@ -370,9 +370,18 @@ func assertSecurityHeaders(t *testing.T, rec *httptest.ResponseRecorder) {
 			t.Errorf("CSP %q missing %q", csp, want)
 		}
 	}
-	for _, bad := range []string{"unsafe-inline", "unsafe-eval"} {
-		if strings.Contains(csp, bad) {
-			t.Errorf("CSP must not contain %q: %q", bad, csp)
+	if strings.Contains(csp, "unsafe-eval") {
+		t.Errorf("CSP must not contain unsafe-eval: %q", csp)
+	}
+	// Mermaid requires inline styles in its SVG; only style-src may contain
+	// 'unsafe-inline' and script-src must remain strictly 'self'.
+	if !strings.Contains(csp, "style-src 'self' 'unsafe-inline'") {
+		t.Errorf("CSP style-src missing narrow inline-style allowance: %q", csp)
+	}
+	for _, directive := range strings.Split(csp, ";") {
+		directive = strings.TrimSpace(directive)
+		if strings.Contains(directive, "unsafe-inline") && !strings.HasPrefix(directive, "style-src ") {
+			t.Errorf("CSP directive may not allow unsafe-inline: %q", directive)
 		}
 	}
 	if got := rec.Header().Get("X-Content-Type-Options"); got != "nosniff" {

@@ -196,6 +196,16 @@ func Render(doc model.Document) (template.HTML, error) {
 			}
 			b.WriteString("<blockquote" + idAttr + "><p>" + inline + "</p></blockquote>\n")
 		case model.BlockCodeBlock:
+			if isMermaidLanguage(block.Language) {
+				// Mermaid blocks keep their source escaped and visible as a
+				// no-JS fallback; app.js lazy-loads the renderer only when such
+				// blocks are present and replaces the source with SVG.
+				b.WriteString(`<div class="mermaid-block"` + idAttr + `>` + "\n")
+				b.WriteString(`<pre class="mermaid-source"><code class="language-mermaid">` + html.EscapeString(block.Code) + `</code></pre>` + "\n")
+				b.WriteString(`<div class="mermaid-output" hidden></div>` + "\n")
+				b.WriteString("</div>\n")
+				break
+			}
 			class := ""
 			if block.Language != "" && langRe.MatchString(block.Language) {
 				class = ` class="language-` + html.EscapeString(block.Language) + `"`
@@ -230,6 +240,13 @@ func Render(doc model.Document) (template.HTML, error) {
 		}
 	}
 	return template.HTML(b.String()), nil
+}
+
+// isMermaidLanguage reports whether a code block language selects the Mermaid
+// diagram renderer. Matching is case-insensitive; the stored language keeps its
+// original spelling for lossless serialization.
+func isMermaidLanguage(lang string) bool {
+	return strings.EqualFold(lang, "mermaid")
 }
 
 func safeAssetSrc(src string) (string, error) {

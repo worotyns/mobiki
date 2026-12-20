@@ -4,6 +4,10 @@
     "markdown": "# Getting started\n\nThis is **bold**, *italic*, ***both***, [link](https://example.com) and [[getting-started]].\n\n- first item\n- second **item**\n\n1. one\n2. two\n\n> quoted line\n> second line\n\n```go\npackage main\n\nfunc main() {}\n```\n\n---\n\n![A diagram](/assets/asset-abcdef123456)\n\n:::video\n/assets/asset-video123456\n:::\n"
   },
   {
+    "name": "mermaid",
+    "markdown": "```mermaid\ngraph TD\n  A[Start] --> B{Decide}\n  B -->|Yes| C[OK]\n  B -->|No| D[Fix]\n```\n"
+  },
+  {
     "name": "video-embeds",
     "markdown": ":::video\nhttps://www.youtube-nocookie.com/embed/dQw4w9WgXcQ\n:::\n\n:::video\nhttps://player.vimeo.com/video/76979871\n:::\n\n:::video\n/assets/asset-video123456\n:::\n"
   },

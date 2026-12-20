@@ -9,12 +9,14 @@ import {
   collectDocumentErrors,
   ensureBlockIds,
   getTopLevelBlockIds,
+  isMermaidLanguage,
   isValidBlockId,
   newBlockId,
   normalizeVideoUrl,
   parseMarkdown,
   serializeMarkdown,
   validateAssetUrl,
+  validateCodeLanguage,
   validateDocument,
   validateLinkUrl,
   validateVideoUrl,
@@ -508,6 +510,41 @@ test('code blocks with HTML/JS and backticks round-trip with a longer fence', ()
   assert.equal(parsed.content[0].attrs.blockId, '');
   assert.equal(parsed.content[0].content[0].text, code);
   assert.equal(serializeMarkdown(parsed), md);
+});
+
+test('mermaid code blocks round-trip with language, block ID and validation', () => {
+  const src =
+    '```mermaid\ngraph TD\n  A[Start] --> B{Decide}\n  B -->|Yes| C[OK]\n```\n\n' +
+    '```go\nfmt.Println("hi")\n```\n';
+  const doc = parseMarkdown(src);
+  assert.deepEqual(doc.content.map((b) => b.type), ['codeBlock', 'codeBlock']);
+  assert.equal(doc.content[0].attrs.language, 'mermaid');
+  assert.equal(doc.content[0].content[0].text, 'graph TD\n  A[Start] --> B{Decide}\n  B -->|Yes| C[OK]');
+  ensureBlockIds(doc, ['block-mermaid', 'block-go']);
+  assert.deepEqual(getTopLevelBlockIds(doc), ['block-mermaid', 'block-go']);
+  assert.equal(validateDocument(doc), true);
+  assert.equal(serializeMarkdown(doc), src);
+
+  const reparsed = parseMarkdown(serializeMarkdown(doc));
+  ensureBlockIds(reparsed, getTopLevelBlockIds(doc));
+  assert.deepEqual(getTopLevelBlockIds(reparsed), ['block-mermaid', 'block-go']);
+  assert.equal(reparsed.content[0].attrs.language, 'mermaid');
+  assert.equal(serializeMarkdown(reparsed), src);
+  assert.equal(validateDocument(reparsed), true);
+
+  // Language matching is case-insensitive, stored spelling preserved.
+  const upper = parseMarkdown('```Mermaid\ngraph TD\n  A-->B\n```\n');
+  assert.equal(upper.content[0].attrs.language, 'Mermaid');
+  assert.equal(isMermaidLanguage(upper.content[0].attrs.language), true);
+  assert.equal(serializeMarkdown(upper), '```Mermaid\ngraph TD\n  A-->B\n```\n');
+
+  assert.equal(validateCodeLanguage('mermaid'), true);
+  assert.equal(validateCodeLanguage('go'), true);
+  assert.equal(validateCodeLanguage(''), true);
+  assert.equal(validateCodeLanguage('bad lang'), false);
+  assert.equal(validateCodeLanguage('x'.repeat(33)), false);
+  assert.equal(isMermaidLanguage('MERMAID'), true);
+  assert.equal(isMermaidLanguage('mermaidx'), false);
 });
 
 test('lists, blockquotes and video directives keep their shape', () => {

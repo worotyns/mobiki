@@ -15,12 +15,14 @@ import {
   validateWikiTarget,
 } from './markdown.js';
 import {
+  CODE_BLOCK_LANGUAGES,
   TOOLBAR_GROUPS,
   UPLOAD_ACCEPT,
   describeHttpError,
   formatLockStatus,
   formatSavedStatus,
   formatTags,
+  normalizeCodeBlockLanguage,
   normalizeConfig,
   parseTags,
   planVideoInsertion,
@@ -271,7 +273,11 @@ export function mountEditor(app, rawConfig) {
       let active = false;
       if (item.activeKind === 'heading') active = editor.isActive('heading', { level: item.level });
       else if (item.activeKind === 'mark') active = editor.isActive(item.markName);
-      else if (item.activeKind === 'node') active = editor.isActive(item.nodeName);
+      else if (item.activeKind === 'node') {
+        active = item.language
+          ? editor.isActive(item.nodeName, { language: item.language })
+          : editor.isActive(item.nodeName);
+      }
       button.classList.toggle('is-active', active);
       if (item.activeKind) button.setAttribute('aria-pressed', active ? 'true' : 'false');
       if (item.command === 'undo') {
@@ -288,6 +294,43 @@ export function mountEditor(app, rawConfig) {
         }
       }
     }
+    updateLanguageSelect();
+  }
+
+  function updateLanguageSelect() {
+    if (!toolbarEl || !editor) return;
+    const select = toolbarEl.querySelector('.mobiki-toolbar-language');
+    if (!select) return;
+    const inCodeBlock = editor.isActive('codeBlock');
+    select.disabled = !inCodeBlock || blocked;
+    if (!inCodeBlock) return;
+    const attrs = editor.getAttributes('codeBlock') || {};
+    const current = normalizeCodeBlockLanguage(attrs.language);
+    let found = false;
+    const options = select.querySelectorAll('option');
+    for (const option of options) {
+      if (option.value === current) {
+        found = true;
+        continue;
+      }
+      if (option.dataset && option.dataset.custom === 'true') option.remove();
+    }
+    if (!found) {
+      const custom = document.createElement('option');
+      custom.value = current;
+      custom.textContent = current === '' ? 'Plain text' : current;
+      custom.dataset.custom = 'true';
+      select.appendChild(custom);
+    }
+    select.value = current;
+  }
+
+  function setCodeBlockLanguage(value) {
+    if (!editor || blocked) return;
+    if (!editor.isActive('codeBlock')) return;
+    const language = normalizeCodeBlockLanguage(value);
+    editor.chain().focus().updateAttributes('codeBlock', { language }).run();
+    updateToolbarState();
   }
 
   function handleMetadataChange() {
@@ -480,6 +523,9 @@ export function mountEditor(app, rawConfig) {
       case 'code-block':
         editor.chain().focus().toggleCodeBlock().run();
         break;
+      case 'mermaid':
+        editor.chain().focus().setCodeBlock({ language: 'mermaid' }).run();
+        break;
       case 'divider':
         editor.chain().focus().setHorizontalRule().run();
         break;
@@ -529,6 +575,31 @@ export function mountEditor(app, rawConfig) {
       }
       toolbarEl.appendChild(groupEl);
     }
+
+    const languageGroup = document.createElement('div');
+    languageGroup.className = 'mobiki-toolbar-group mobiki-toolbar-language-group';
+    languageGroup.setAttribute('role', 'group');
+    languageGroup.setAttribute('aria-label', 'Code block language');
+    const languageLabel = document.createElement('label');
+    languageLabel.className = 'visually-hidden';
+    languageLabel.setAttribute('for', 'editor-code-language');
+    languageLabel.textContent = 'Code block language';
+    const languageSelect = document.createElement('select');
+    languageSelect.id = 'editor-code-language';
+    languageSelect.className = 'mobiki-toolbar-select mobiki-toolbar-language';
+    languageSelect.setAttribute('aria-label', 'Code block language');
+    languageSelect.title = 'Code block language';
+    languageSelect.disabled = true;
+    for (const language of CODE_BLOCK_LANGUAGES) {
+      const option = document.createElement('option');
+      option.value = language.value;
+      option.textContent = language.label;
+      languageSelect.appendChild(option);
+    }
+    languageSelect.addEventListener('change', () => setCodeBlockLanguage(languageSelect.value));
+    languageGroup.appendChild(languageLabel);
+    languageGroup.appendChild(languageSelect);
+    toolbarEl.appendChild(languageGroup);
   }
 
   function startHeartbeat() {

@@ -1,7 +1,10 @@
 /* Mobiki service worker — caches ONLY static assets, never HTML/API/assets/drafts. */
 'use strict';
 
-const CACHE_NAME = 'mobiki-static-v1';
+const CACHE_NAME = 'mobiki-static-v2';
+// Mermaid (mermaid.bundle.js) is intentionally NOT precached: it is only
+// fetched on demand by app.js on pages containing .mermaid-block, and the
+// runtime /static/ cache below stores it after the first request.
 const PRECACHE_URLS = [
   '/static/css/app.css',
   '/static/js/app.js',

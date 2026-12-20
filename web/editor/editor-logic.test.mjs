@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
+  CODE_BLOCK_LANGUAGES,
   DEFAULT_ENDPOINTS,
   KEYBOARD_SHORTCUTS,
   TOOLBAR_COMMANDS,
@@ -15,6 +16,7 @@ import {
   isLockLostStatus,
   isSessionExpiredStatus,
   normalizeBlockIds,
+  normalizeCodeBlockLanguage,
   normalizeConfig,
   parseTags,
   snapshotKey,
@@ -124,6 +126,7 @@ test('toolbar contains all required commands with accessible metadata', () => {
     'ordered-list',
     'blockquote',
     'code-block',
+    'mermaid',
     'divider',
     'link',
     'wiki-link',
@@ -148,6 +151,37 @@ test('toolbar contains all required commands with accessible metadata', () => {
   assert.match(UPLOAD_ACCEPT.image, /image/);
   assert.match(UPLOAD_ACCEPT.video, /video/);
   assert.match(UPLOAD_ACCEPT.attachment, /pdf/);
+});
+
+test('mermaid toolbar command targets codeBlock with language mermaid', () => {
+  const mermaid = TOOLBAR_GROUPS.flatMap((group) => group.items).find(
+    (item) => item.command === 'mermaid',
+  );
+  assert.ok(mermaid);
+  assert.equal(mermaid.nodeName, 'codeBlock');
+  assert.equal(mermaid.language, 'mermaid');
+  assert.equal(mermaid.activeKind, 'node');
+  for (const item of TOOLBAR_GROUPS.flatMap((group) => group.items)) {
+    if (item.language) assert.equal(normalizeCodeBlockLanguage(item.language), item.language);
+  }
+});
+
+test('code block language options include plaintext, mermaid and common languages', () => {
+  const values = CODE_BLOCK_LANGUAGES.map((option) => option.value);
+  assert.ok(values.includes(''));
+  assert.ok(values.includes('mermaid'));
+  assert.ok(values.includes('go'));
+  assert.ok(values.includes('js'));
+  for (const option of CODE_BLOCK_LANGUAGES) {
+    assert.match(option.value, /^[A-Za-z0-9_+#.-]{0,32}$/);
+    assert.ok(option.label);
+  }
+  assert.equal(normalizeCodeBlockLanguage('mermaid'), 'mermaid');
+  assert.equal(normalizeCodeBlockLanguage('  go '), 'go');
+  assert.equal(normalizeCodeBlockLanguage(''), '');
+  assert.equal(normalizeCodeBlockLanguage(null), '');
+  assert.equal(normalizeCodeBlockLanguage('bad lang'), '');
+  assert.equal(normalizeCodeBlockLanguage('x'.repeat(33)), '');
 });
 
 test('keyboard shortcut configuration documents undo/redo and bold/italic', () => {

@@ -35,12 +35,17 @@ func TestCSPFrameSrcAllowlist(t *testing.T) {
 	if strings.Contains(frameSrc, "unsafe-inline") || strings.Contains(frameSrc, "unsafe-eval") {
 		t.Errorf("frame-src must not contain unsafe keywords: %q", frameSrc)
 	}
-	if !strings.Contains(csp, "script-src 'self'") || !strings.Contains(csp, "style-src 'self'") {
+	if !strings.Contains(csp, "script-src 'self'") ||
+		!strings.Contains(csp, "style-src 'self' 'unsafe-inline'") {
 		t.Errorf("script/style CSP weakened: %q", csp)
 	}
-	for _, bad := range []string{"unsafe-inline", "unsafe-eval"} {
-		if strings.Contains(csp, bad) {
-			t.Errorf("CSP must not contain %q: %q", bad, csp)
+	if strings.Contains(csp, "unsafe-eval") {
+		t.Errorf("CSP must not contain unsafe-eval: %q", csp)
+	}
+	for _, directive := range strings.Split(csp, ";") {
+		directive = strings.TrimSpace(directive)
+		if strings.Contains(directive, "unsafe-inline") && !strings.HasPrefix(directive, "style-src ") {
+			t.Errorf("CSP directive may not allow unsafe-inline: %q", directive)
 		}
 	}
 }

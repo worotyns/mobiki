@@ -1,7 +1,7 @@
 // Pure editor helpers shared by the browser app and Node tests.
 // No DOM or Tiptap dependencies live here.
 
-import { classifyVideoInput } from './markdown.js';
+import { classifyVideoInput, validateCodeLanguage } from './markdown.js';
 
 export const VIDEO_URL_ERROR =
   'Invalid video URL — use a YouTube/Vimeo link or a safe http(s) URL';
@@ -145,6 +145,15 @@ export const TOOLBAR_GROUPS = [
         nodeName: 'codeBlock',
       },
       {
+        command: 'mermaid',
+        label: 'Mermaid',
+        ariaLabel: 'Mermaid diagram',
+        title: 'Mermaid diagram',
+        activeKind: 'node',
+        nodeName: 'codeBlock',
+        language: 'mermaid',
+      },
+      {
         command: 'divider',
         label: 'Divider',
         ariaLabel: 'Horizontal divider',
@@ -200,6 +209,31 @@ export const TOOLBAR_GROUPS = [
 export const TOOLBAR_COMMANDS = TOOLBAR_GROUPS.flatMap((group) =>
   group.items.map((item) => item.command),
 );
+
+// Language choices for the code block language selector. An unknown but valid
+// language already present in a document is added to the select dynamically.
+export const CODE_BLOCK_LANGUAGES = Object.freeze([
+  { value: '', label: 'Plain text' },
+  { value: 'mermaid', label: 'Mermaid' },
+  { value: 'go', label: 'Go' },
+  { value: 'js', label: 'JavaScript' },
+  { value: 'ts', label: 'TypeScript' },
+  { value: 'html', label: 'HTML' },
+  { value: 'css', label: 'CSS' },
+  { value: 'json', label: 'JSON' },
+  { value: 'bash', label: 'Bash' },
+  { value: 'sh', label: 'Shell' },
+  { value: 'sql', label: 'SQL' },
+  { value: 'python', label: 'Python' },
+  { value: 'markdown', label: 'Markdown' },
+  { value: 'yaml', label: 'YAML' },
+]);
+
+export function normalizeCodeBlockLanguage(raw) {
+  if (typeof raw !== 'string') return '';
+  const value = raw.trim();
+  return validateCodeLanguage(value) ? value : '';
+}
 
 export const UPLOAD_ACCEPT = {
   image: 'image/*',
