@@ -131,10 +131,14 @@ func serializeBlock(block model.Block) (string, error) {
 		return "![" + escapeAlt(block.Alt) + "](" + block.Src + ")", nil
 
 	case model.BlockVideo:
-		if block.Src == "" || strings.ContainsAny(block.Src, "\n\r") {
-			return "", fmt.Errorf("invalid video source")
+		if block.Src == "" || strings.ContainsAny(block.Src, "\n\r") || !ValidateVideoSrc(block.Src) {
+			return "", fmt.Errorf("invalid video source %q", block.Src)
 		}
-		return ":::video\n" + block.Src + "\n:::", nil
+		src, err := ParseVideoSource(block.Src)
+		if err != nil {
+			return "", err
+		}
+		return ":::video\n" + src.Src + "\n:::", nil
 
 	default:
 		return "", fmt.Errorf("unsupported block type %q", block.Type)

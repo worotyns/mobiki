@@ -1,6 +1,34 @@
 // Pure editor helpers shared by the browser app and Node tests.
 // No DOM or Tiptap dependencies live here.
 
+import { classifyVideoInput } from './markdown.js';
+
+export const VIDEO_URL_ERROR =
+  'Invalid video URL — use a YouTube/Vimeo link or a safe http(s) URL';
+
+export function planVideoInsertion(raw) {
+  const parsed = classifyVideoInput(raw);
+  if (parsed.kind === 'empty') return { kind: 'noop' };
+  if (parsed.kind === 'video') {
+    return {
+      kind: 'video',
+      provider: parsed.provider,
+      content: { type: 'video', attrs: { src: parsed.src } },
+    };
+  }
+  if (parsed.kind === 'link') {
+    return {
+      kind: 'link',
+      content: {
+        type: 'text',
+        text: parsed.href,
+        marks: [{ type: 'link', attrs: { href: parsed.href } }],
+      },
+    };
+  }
+  return { kind: 'error', error: VIDEO_URL_ERROR };
+}
+
 export const DEFAULT_ENDPOINTS = {
   draft: '/api/draft',
   publish: '/api/publish',
@@ -154,8 +182,8 @@ export const TOOLBAR_GROUPS = [
       {
         command: 'video',
         label: 'Video',
-        ariaLabel: 'Upload video',
-        title: 'Upload video',
+        ariaLabel: 'Insert video',
+        title: 'Insert video URL (YouTube, Vimeo or external link)',
         activeKind: null,
       },
       {

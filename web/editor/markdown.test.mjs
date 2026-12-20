@@ -5,17 +5,22 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import {
+  classifyVideoInput,
   collectDocumentErrors,
   ensureBlockIds,
   getTopLevelBlockIds,
   isValidBlockId,
   newBlockId,
+  normalizeVideoUrl,
   parseMarkdown,
   serializeMarkdown,
   validateAssetUrl,
   validateDocument,
   validateLinkUrl,
+  validateVideoUrl,
   validateWikiTarget,
+  videoEmbedInfo,
+  videoProvider,
 } from './markdown.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -535,6 +540,180 @@ test('malformed code fences and video directives throw parse errors', () => {
   assert.throws(
     () => parseMarkdown(':::video\n/assets/asset-abcdef\n/assets/asset-ghijkl\n:::\n'),
     /exactly one source/,
+  );
+  assert.throws(
+    () => parseMarkdown(':::video\nhttps://www.youtube.com/watch?v=dQw4w9WgXcQ\n:::\n'),
+    /invalid video source/,
+  );
+});
+
+test('video embed URLs validate only canonical YouTube-nocookie and Vimeo forms', () => {
+  const valid = [
+    ['https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ', 'youtube'],
+    ['https://www.youtube-nocookie.com/embed/abc_-9Z', 'youtube'],
+    ['https://player.vimeo.com/video/123456', 'vimeo'],
+    ['https://player.vimeo.com/video/76979871', 'vimeo'],
+    ['/assets/asset-video123456', 'asset'],
+  ];
+  for (const [src, provider] of valid) {
+    assert.equal(validateVideoUrl(src), true, src);
+    assert.equal(videoProvider(src), provider, src);
+    assert.equal(validateDocument({
+      type: 'doc',
+      content: [{ type: 'video', attrs: { src, blockId: 'block-v' } }],
+    }), true, src);
+  }
+  assert.deepEqual(videoEmbedInfo('https://player.vimeo.com/video/76979871'), {
+    provider: 'vimeo',
+    id: '76979871',
+    src: 'https://player.vimeo.com/video/76979871',
+    title: 'Vimeo video',
+  });
+
+  const invalid = [
+    '',
+    'javascript:alert(1)',
+    'data:text/html,<script>alert(1)</script>',
+    'http://www.youtube-nocookie.com/embed/dQw4w9WgXcQ',
+    'http://player.vimeo.com/video/76979871',
+    'https://www.youtube.com/embed/dQw4w9WgXcQ',
+    'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+    'https://youtu.be/dQw4w9WgXcQ',
+    'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?autoplay=1',
+    'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ#frag',
+    'https://user:pass@www.youtube-nocookie.com/embed/dQw4w9WgXcQ',
+    'https://user@player.vimeo.com/video/76979871',
+    'https://www.youtube-nocookie.com:443/embed/dQw4w9WgXcQ',
+    'https://evil.example/embed/dQw4w9WgXcQ',
+    'https://www.youtube-nocookie.com.evil.example/embed/dQw4w9WgXcQ',
+    'https://www.youtube-nocookie.com/embed/abcde',
+    `https://www.youtube-nocookie.com/embed/${'A'.repeat(65)}`,
+    'https://player.vimeo.com/video/12345',
+    'https://player.vimeo.com/video/1234567890123456',
+    'https://player.vimeo.com/video/76979871/extra',
+    'https://player.vimeo.com/video/76979871" srcdoc="<script>alert(1)</script>',
+    'https://player.vimeo.com/video/76979871\n',
+    '/assets/asset-abc',
+    '/assets/asset-abcdef123456" onerror="x',
+    '/assets/asset-abcdef123456\n',
+    'https://vimeo.com/76979871',
+  ];
+  for (const src of invalid) {
+    assert.equal(validateVideoUrl(src), false, src);
+    assert.equal(videoEmbedInfo(src), null, src);
+    assert.equal(
+      validateDocument({
+        type: 'doc',
+        content: [{ type: 'video', attrs: { src, blockId: 'block-v' } }],
+      }),
+      false,
+      src,
+    );
+  }
+});
+
+test('normalizes YouTube and Vimeo input URLs to canonical embed URLs', () => {
+  const youtube = 'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ';
+  const vimeo = 'https://player.vimeo.com/video/76979871';
+  const youtubeInputs = [
+    'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+    'https://youtube.com/watch?v=dQw4w9WgXcQ&list=PL123',
+    'http://m.youtube.com/watch?v=dQw4w9WgXcQ',
+    'https://music.youtube.com/watch?v=dQw4w9WgXcQ',
+    'https://youtu.be/dQw4w9WgXcQ',
+    'https://youtu.be/dQw4w9WgXcQ?si=abc',
+    'https://www.youtube.com/shorts/dQw4w9WgXcQ',
+    'https://www.youtube.com/embed/dQw4w9WgXcQ',
+    'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ',
+  ];
+  for (const input of youtubeInputs) {
+    assert.equal(normalizeVideoUrl(input), youtube, input);
+    assert.deepEqual(classifyVideoInput(input), {
+      kind: 'video',
+      provider: 'youtube',
+      src: youtube,
+    });
+  }
+  const vimeoInputs = [
+    'https://vimeo.com/76979871',
+    'https://www.vimeo.com/76979871',
+    'https://player.vimeo.com/video/76979871',
+    'http://vimeo.com/76979871?share=copy',
+  ];
+  for (const input of vimeoInputs) {
+    assert.equal(normalizeVideoUrl(input), vimeo, input);
+    assert.deepEqual(classifyVideoInput(input), {
+      kind: 'video',
+      provider: 'vimeo',
+      src: vimeo,
+    });
+  }
+  for (const input of [
+    'javascript:alert(1)',
+    'data:text/html,<script>alert(1)</script>',
+    'https://www.youtube.com/watch?v=short',
+    'https://evil.example/watch?v=dQw4w9WgXcQ',
+    'https://user:pass@youtube.com/watch?v=dQw4w9WgXcQ',
+    'https://youtube.com:8443/watch?v=dQw4w9WgXcQ',
+    'https://youtube.com:443/watch?v=dQw4w9WgXcQ',
+    'https://vimeo.com/channels/staffpicks/76979871',
+  ]) {
+    assert.equal(normalizeVideoUrl(input), null, input);
+  }
+});
+
+test('classifies video prompt input into video, external link, invalid or empty', () => {
+  assert.deepEqual(classifyVideoInput(''), { kind: 'empty' });
+  assert.deepEqual(classifyVideoInput('   '), { kind: 'empty' });
+  assert.deepEqual(classifyVideoInput(null), { kind: 'empty' });
+  assert.deepEqual(classifyVideoInput('https://example.com/docs?a=1'), {
+    kind: 'link',
+    href: 'https://example.com/docs?a=1',
+  });
+  assert.deepEqual(classifyVideoInput('http://example.org/video'), {
+    kind: 'link',
+    href: 'http://example.org/video',
+  });
+  for (const bad of [
+    'javascript:alert(1)',
+    'data:text/html,x',
+    '//evil.example/x',
+    '/relative/path',
+    'mailto:a@example.com',
+    'https://example.com/a b',
+    'not a url',
+  ]) {
+    assert.deepEqual(classifyVideoInput(bad), { kind: 'invalid' }, bad);
+  }
+});
+
+test('video directive round-trips canonical embed URLs with stable block IDs', () => {
+  const src = ':::video\nhttps://www.youtube-nocookie.com/embed/dQw4w9WgXcQ\n:::\n\n' +
+    ':::video\nhttps://player.vimeo.com/video/76979871\n:::\n\n' +
+    ':::video\n/assets/asset-video123456\n:::\n';
+  const doc = parseMarkdown(src);
+  assert.deepEqual(doc.content.map((b) => b.type), ['video', 'video', 'video']);
+  assert.deepEqual(doc.content.map((b) => b.attrs.src), [
+    'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ',
+    'https://player.vimeo.com/video/76979871',
+    '/assets/asset-video123456',
+  ]);
+  ensureBlockIds(doc, ['block-yt', 'block-vimeo', 'block-local']);
+  assert.deepEqual(getTopLevelBlockIds(doc), ['block-yt', 'block-vimeo', 'block-local']);
+  assert.equal(validateDocument(doc), true);
+  assert.equal(serializeMarkdown(doc), src);
+
+  const reparsed = parseMarkdown(serializeMarkdown(doc));
+  ensureBlockIds(reparsed, getTopLevelBlockIds(doc));
+  assert.deepEqual(getTopLevelBlockIds(reparsed), ['block-yt', 'block-vimeo', 'block-local']);
+  assert.equal(serializeMarkdown(reparsed), src);
+  assert.equal(validateDocument(reparsed), true);
+  assert.throws(
+    () => serializeMarkdown({
+      type: 'doc',
+      content: [{ type: 'video', attrs: { src: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ', blockId: 'block-v' } }],
+    }),
+    /invalid video source/,
   );
 });
 

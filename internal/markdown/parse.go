@@ -141,6 +141,9 @@ func parseBlock(lines []string, i int) (model.Block, int, error) {
 		if src == "" {
 			return model.Block{}, i, fmt.Errorf("video directive is missing a source")
 		}
+		if !ValidateVideoSrc(src) {
+			return model.Block{}, i, fmt.Errorf("invalid video source %q", src)
+		}
 		return model.Block{Type: model.BlockVideo, Src: src}, i, nil
 	}
 

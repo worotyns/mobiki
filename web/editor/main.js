@@ -23,6 +23,7 @@ import {
   formatTags,
   normalizeConfig,
   parseTags,
+  planVideoInsertion,
 } from './editor-logic.js';
 import { renderToolbarButtonContent } from './icons.js';
 import { ApiError, createEditorApi, createSaveQueue } from './client.js';
@@ -357,6 +358,19 @@ export function mountEditor(app, rawConfig) {
       .run();
   }
 
+  function insertVideo() {
+    if (blocked) return;
+    const raw = promptForText('Video URL (YouTube or Vimeo link, or any http(s) URL)', '');
+    if (raw === null) return;
+    const plan = planVideoInsertion(raw);
+    if (plan.kind === 'noop') return;
+    if (plan.kind === 'error') {
+      setStatus(plan.error, 'error');
+      return;
+    }
+    editor.chain().focus().insertContent(plan.content).run();
+  }
+
   function pickFile(accept, onFile) {
     const input = document.createElement('input');
     input.type = 'file';
@@ -479,7 +493,7 @@ export function mountEditor(app, rawConfig) {
         handleUpload('image');
         break;
       case 'video':
-        handleUpload('video');
+        insertVideo();
         break;
       case 'attachment':
         handleUpload('attachment');

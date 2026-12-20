@@ -27,6 +27,14 @@ const FENCE_RE = /^(`{3,})([A-Za-z0-9_+#.-]*)$/;
 const BLOCK_ID_RE = /^block-[A-Za-z0-9_-]{1,64}$/;
 const ASSET_URL_RE = /^\/assets\/(asset-[a-z0-9]{6,32})$/;
 const LANGUAGE_RE = /^[A-Za-z0-9_+#.-]{0,32}$/;
+const YOUTUBE_EMBED_PREFIX = 'https://www.youtube-nocookie.com/embed/';
+const VIMEO_EMBED_PREFIX = 'https://player.vimeo.com/video/';
+const YOUTUBE_EMBED_RE = /^https:\/\/www\.youtube-nocookie\.com\/embed\/([A-Za-z0-9_-]{6,64})$/;
+const VIMEO_EMBED_RE = /^https:\/\/player\.vimeo\.com\/video\/([0-9]{6,15})$/;
+const YOUTUBE_VIDEO_ID_RE = /^[A-Za-z0-9_-]{6,64}$/;
+const VIMEO_VIDEO_ID_RE = /^[0-9]{6,15}$/;
+export const VIDEO_EMBED_SANDBOX =
+  'allow-scripts allow-same-origin allow-presentation allow-popups';
 const WIKI_SEGMENT_RE = /^[a-z0-9]+(?:[-_][a-z0-9]+)*$/;
 
 const RESERVED_TOP_SEGMENTS = new Set([
@@ -52,11 +60,142 @@ export function isValidBlockId(id) {
 }
 
 export function isValidAssetUrl(src) {
-  return typeof src === 'string' && ASSET_URL_RE.test(src);
+  return typeof src === 'string' && !/[\r\n]/.test(src) && ASSET_URL_RE.test(src);
 }
 
 export function validateAssetUrl(src) {
   return isValidAssetUrl(src);
+}
+
+// Returns canonical embed metadata for an exact allowed YouTube-nocookie/Vimeo
+// embed URL, otherwise null. Query strings, fragments, credentials, ports and
+// other hosts are rejected because the regexes are anchored and exact.
+export function videoEmbedInfo(src) {
+  if (typeof src !== 'string' || /[\r\n]/.test(src)) return null;
+  let match = YOUTUBE_EMBED_RE.exec(src);
+  if (match) {
+    return {
+      provider: 'youtube',
+      id: match[1],
+      src: YOUTUBE_EMBED_PREFIX + match[1],
+      title: 'YouTube video',
+    };
+  }
+  match = VIMEO_EMBED_RE.exec(src);
+  if (match) {
+    return {
+      provider: 'vimeo',
+      id: match[1],
+      src: VIMEO_EMBED_PREFIX + match[1],
+      title: 'Vimeo video',
+    };
+  }
+  return null;
+}
+
+// Returns "asset" | "youtube" | "vimeo" | null for a stored video source.
+export function videoProvider(src) {
+  if (isValidAssetUrl(src)) return 'asset';
+  const info = videoEmbedInfo(src);
+  return info ? info.provider : null;
+}
+
+// Validates a stored video block source: local asset or canonical embed URL.
+export function validateVideoUrl(src) {
+  return isValidAssetUrl(src) || videoEmbedInfo(src) !== null;
+}
+
+function safeHttpUrl(raw) {
+  if (typeof raw !== 'string' || raw === '') return null;
+  if (/[\x00-\x1f\x7f\\\s]/.test(raw)) return null;
+  if (!/^https?:\/\//i.test(raw)) return null;
+  const authority = /^https?:\/\/([^/?#]*)/i.exec(raw);
+  if (!authority || authority[1] === '' || authority[1].includes(':')) return null;
+  try {
+    const parsed = new URL(raw);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
+    if (!parsed.hostname || parsed.username !== '' || parsed.password !== '' || parsed.port !== '') {
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+// Normalizes user-entered YouTube/Vimeo links to the canonical embed URL.
+// Returns null for anything that is not a recognized video link.
+export function normalizeVideoUrl(raw) {
+  if (typeof raw !== 'string') return null;
+  const value = raw.trim();
+  if (value === '' || /[\x00-\x1f\x7f\\\s]/.test(value)) return null;
+  const direct = videoEmbedInfo(value);
+  if (direct) return direct.src;
+
+  const parsed = safeHttpUrl(value);
+  if (!parsed) return null;
+  const host = parsed.hostname.toLowerCase();
+  const path = parsed.pathname;
+
+  if (host === 'youtu.be' || host === 'www.youtu.be') {
+    const match = /^\/([^/]+)\/?$/.exec(path);
+    if (match && YOUTUBE_VIDEO_ID_RE.test(match[1])) return YOUTUBE_EMBED_PREFIX + match[1];
+    return null;
+  }
+  if (
+    host === 'youtube.com' ||
+    host === 'www.youtube.com' ||
+    host === 'm.youtube.com' ||
+    host === 'music.youtube.com' ||
+    host === 'www.youtube-nocookie.com' ||
+    host === 'youtube-nocookie.com'
+  ) {
+    if (path === '/watch' || path === '/watch/') {
+      const id = parsed.searchParams.get('v') || '';
+      if (YOUTUBE_VIDEO_ID_RE.test(id)) return YOUTUBE_EMBED_PREFIX + id;
+      return null;
+    }
+    for (const prefix of ['/embed/', '/shorts/']) {
+      if (!path.startsWith(prefix)) continue;
+      const rest = path.slice(prefix.length);
+      const match = /^([^/]+)\/?$/.exec(rest);
+      if (match && YOUTUBE_VIDEO_ID_RE.test(match[1])) {
+        return YOUTUBE_EMBED_PREFIX + match[1];
+      }
+      return null;
+    }
+    return null;
+  }
+  if (host === 'vimeo.com' || host === 'www.vimeo.com' || host === 'm.vimeo.com') {
+    const match = /^\/([0-9]+)\/?$/.exec(path);
+    if (match && VIMEO_VIDEO_ID_RE.test(match[1])) return VIMEO_EMBED_PREFIX + match[1];
+    return null;
+  }
+  if (host === 'player.vimeo.com') {
+    const match = /^\/video\/([0-9]+)\/?$/.exec(path);
+    if (match && VIMEO_VIDEO_ID_RE.test(match[1])) return VIMEO_EMBED_PREFIX + match[1];
+    return null;
+  }
+  return null;
+}
+
+// Classifies the toolbar Video prompt input:
+//   { kind: 'empty' }                                  -> cancel/empty input
+//   { kind: 'video', provider, src }                   -> canonical video block
+//   { kind: 'link', href }                             -> ordinary external link
+//   { kind: 'invalid' }                                -> show an error status
+export function classifyVideoInput(raw) {
+  if (typeof raw !== 'string' || raw.trim() === '') return { kind: 'empty' };
+  const value = raw.trim();
+  const src = normalizeVideoUrl(value);
+  if (src) {
+    const info = videoEmbedInfo(src);
+    return { kind: 'video', provider: info.provider, src };
+  }
+  if (/^https?:\/\//i.test(value) && validateLinkUrl(value)) {
+    return { kind: 'link', href: value };
+  }
+  return { kind: 'invalid' };
 }
 
 function isValidPercentEncoding(value) {
@@ -515,6 +654,7 @@ function parseBlock(lines, start) {
       src = candidate;
     }
     if (src === '') throw new Error('video directive is missing a source');
+    if (!validateVideoUrl(src)) throw new Error(`invalid video source "${src}"`);
     return { block: { type: 'video', attrs: { src, blockId: '' } }, next: i };
   }
 
@@ -842,10 +982,11 @@ function serializeBlock(block) {
 
     case 'video': {
       const src = attrs.src === undefined || attrs.src === null ? '' : attrs.src;
-      if (typeof src !== 'string' || src === '' || /[\n\r]/.test(src)) {
+      if (typeof src !== 'string' || !validateVideoUrl(src)) {
         throw new Error('invalid video source');
       }
-      return ':::video\n' + src + '\n:::';
+      const canonical = videoEmbedInfo(src)?.src || src;
+      return ':::video\n' + canonical + '\n:::';
     }
 
     default:
@@ -1137,8 +1278,8 @@ function validateBlock(block, label, errors) {
       break;
     }
     case 'video': {
-      if (typeof attrs.src !== 'string' || !isValidAssetUrl(attrs.src)) {
-        errors.push(`${label}: invalid video asset url ${JSON.stringify(attrs.src)}`);
+      if (typeof attrs.src !== 'string' || !validateVideoUrl(attrs.src)) {
+        errors.push(`${label}: invalid video source ${JSON.stringify(attrs.src)}`);
       }
       break;
     }

@@ -436,9 +436,18 @@ a.external-link::after,
 }
 
 .wiki-image img,
-.wiki-video video {
+.wiki-video video,
+.wiki-video-embed iframe {
   border-radius: var(--radius);
   background: var(--surface-muted);
+}
+
+.wiki-video-embed iframe {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  aspect-ratio: 16 / 9;
+  border: 0;
 }
 
 .tags {
@@ -759,10 +768,19 @@ table.data-table {
 }
 
 .ProseMirror img,
-.ProseMirror video {
+.ProseMirror video,
+.ProseMirror iframe {
   max-width: 100%;
   height: auto;
   border-radius: var(--radius);
+}
+
+.ProseMirror iframe {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border: 0;
+  background: var(--surface-muted);
 }
 
 .ProseMirror pre {

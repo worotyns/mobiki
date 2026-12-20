@@ -103,12 +103,16 @@ func ValidateForPublish(doc model.Document) error {
 				return fmt.Errorf("block %s: invalid language %q", block.ID, block.Language)
 			}
 		case model.BlockHorizontalRule:
-		case model.BlockImage, model.BlockVideo:
+		case model.BlockImage:
 			if _, err := AssetIDFromURL(block.Src); err != nil {
 				return fmt.Errorf("block %s: %w", block.ID, err)
 			}
 			if strings.ContainsAny(block.Alt, "\r\n") {
 				return fmt.Errorf("block %s: image alt cannot contain a newline", block.ID)
+			}
+		case model.BlockVideo:
+			if !ValidateVideoSrc(block.Src) {
+				return fmt.Errorf("block %s: invalid video source %q", block.ID, block.Src)
 			}
 		default:
 			return fmt.Errorf("block %s: unsupported type %q", block.ID, block.Type)
@@ -207,8 +211,19 @@ func Render(doc model.Document) (template.HTML, error) {
 				b.WriteString(`<p` + idAttr + `>` + alt + `</p>` + "\n")
 			}
 		case model.BlockVideo:
-			if src, err := safeAssetSrc(block.Src); err == nil {
-				b.WriteString(`<div class="wiki-video"` + idAttr + `><video controls preload="metadata" src="` + src + `"></video></div>` + "\n")
+			info, err := ParseVideoSource(block.Src)
+			if err != nil {
+				break
+			}
+			switch info.Provider {
+			case "asset":
+				b.WriteString(`<div class="wiki-video"` + idAttr + `><video controls preload="metadata" src="` + html.EscapeString(info.Src) + `"></video></div>` + "\n")
+			case "youtube", "vimeo":
+				title := "YouTube video"
+				if info.Provider == "vimeo" {
+					title = "Vimeo video"
+				}
+				b.WriteString(`<div class="wiki-video wiki-video-embed"` + idAttr + ` data-provider="` + info.Provider + `"><iframe src="` + html.EscapeString(info.Src) + `" title="` + title + `" loading="lazy" referrerpolicy="strict-origin-when-cross-origin" sandbox="` + videoEmbedSandbox + `" allowfullscreen></iframe></div>` + "\n")
 			}
 		default:
 			return "", fmt.Errorf("unsupported block type %q", block.Type)

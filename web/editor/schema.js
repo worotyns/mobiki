@@ -18,11 +18,13 @@ import Blockquote from '@tiptap/extension-blockquote';
 import { Plugin, PluginKey, TextSelection } from '@tiptap/pm/state';
 
 import {
+  VIDEO_EMBED_SANDBOX,
   isValidBlockId,
   newBlockId,
   validateAssetUrl,
   validateLinkUrl,
   validateWikiTarget,
+  videoEmbedInfo,
 } from './markdown.js';
 import { resolveBlockquoteEnter } from './editor-logic.js';
 
@@ -181,6 +183,13 @@ export const Video = Node.create({
           return validateAssetUrl(src) ? null : false;
         },
       },
+      {
+        tag: 'iframe[src]',
+        getAttrs: (element) => {
+          const src = element.getAttribute('src');
+          return videoEmbedInfo(src) ? null : false;
+        },
+      },
     ];
   },
 
@@ -188,10 +197,28 @@ export const Video = Node.create({
     const src = node.attrs.src;
     const blockId = node.attrs.blockId;
     const idAttrs = blockId ? { 'data-block-id': blockId } : {};
-    if (!validateAssetUrl(src)) {
-      return ['div', { ...idAttrs, 'data-invalid-asset': 'true' }];
+    if (validateAssetUrl(src)) {
+      return ['video', mergeAttributes({ controls: '', preload: 'metadata', src }, idAttrs)];
     }
-    return ['video', mergeAttributes({ controls: '', preload: 'metadata', src }, idAttrs)];
+    const embed = videoEmbedInfo(src);
+    if (embed) {
+      return [
+        'iframe',
+        mergeAttributes(
+          {
+            src: embed.src,
+            title: embed.title,
+            loading: 'lazy',
+            referrerpolicy: 'strict-origin-when-cross-origin',
+            sandbox: VIDEO_EMBED_SANDBOX,
+            allowfullscreen: '',
+            'data-provider': embed.provider,
+          },
+          idAttrs,
+        ),
+      ];
+    }
+    return ['div', { ...idAttrs, 'data-invalid-video': 'true' }];
   },
 });
 
