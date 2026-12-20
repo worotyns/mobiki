@@ -1,0 +1,121 @@
+{
+  "generated_at": "2026-12-20T12:14:29.691Z",
+  "status": "pass",
+  "environment": {
+    "node": "v24.22.1",
+    "platform": "darwin",
+    "arch": "arm64",
+    "chrome": "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+    "viewport": {
+      "width": 390,
+      "height": 844,
+      "deviceScaleFactor": 2,
+      "isMobile": true,
+      "hasTouch": true
+    },
+    "seed_language": "pl",
+    "auth": "CDP virtual WebAuthn authenticator (ctap2, internal, resident key, user verified)"
+  },
+  "results": [
+    {
+      "name": "auth-register-and-validation",
+      "status": "pass",
+      "durationMs": 1390
+    },
+    {
+      "name": "auth-csrf-and-session-protection",
+      "status": "pass",
+      "durationMs": 894
+    },
+    {
+      "name": "auth-discoverable-login-add-passkey-and-duplicate-suffix",
+      "status": "pass",
+      "durationMs": 1509
+    },
+    {
+      "name": "editor-create-rich-page",
+      "status": "pass",
+      "durationMs": 9520
+    },
+    {
+      "name": "history-diff-restore",
+      "status": "pass",
+      "durationMs": 4383
+    },
+    {
+      "name": "create-section-page",
+      "status": "pass",
+      "durationMs": 2004
+    },
+    {
+      "name": "display-name-change-and-profile",
+      "status": "pass",
+      "durationMs": 1305
+    },
+    {
+      "name": "mcp-tokens-tools-scope-revoke",
+      "status": "pass",
+      "durationMs": 2810
+    },
+    {
+      "name": "public-home-navigation-footer",
+      "status": "pass",
+      "durationMs": 431
+    },
+    {
+      "name": "public-seed-pages",
+      "status": "pass",
+      "durationMs": 697
+    },
+    {
+      "name": "public-discovery-pages",
+      "status": "pass",
+      "durationMs": 2825
+    },
+    {
+      "name": "public-sections-breadcrumbs",
+      "status": "pass",
+      "durationMs": 1287
+    },
+    {
+      "name": "public-author-profiles",
+      "status": "pass",
+      "durationMs": 601
+    },
+    {
+      "name": "seo-og-favicon",
+      "status": "pass",
+      "durationMs": 895
+    },
+    {
+      "name": "pwa-manifest-service-worker",
+      "status": "pass",
+      "durationMs": 271
+    },
+    {
+      "name": "mermaid-lazy-load-and-csp",
+      "status": "pass",
+      "durationMs": 2424
+    },
+    {
+      "name": "security-xss-upload-path",
+      "status": "pass",
+      "durationMs": 354
+    },
+    {
+      "name": "rate-limit-auth-api",
+      "status": "pass",
+      "durationMs": 156
+    },
+    {
+      "name": "secrets-not-in-server-log",
+      "status": "pass",
+      "durationMs": 0
+    },
+    {
+      "name": "infra-seed-idempotent-worker-and-scripts",
+      "status": "pass",
+      "durationMs": 876
+    }
+  ]
+}

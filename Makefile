@@ -1,4 +1,4 @@
-.PHONY: run build test test-race vet build-editor test-editor
+.PHONY: run build test test-race vet build-editor test-editor e2e
 
 run:
 	go run ./cmd/mobiki -config config.example.json
@@ -21,3 +21,6 @@ build-editor:
 
 test-editor:
 	npm test
+
+e2e:
+	npm run test:e2e
