@@ -1096,6 +1096,15 @@ func (s *Server) handleOnThisDay(w http.ResponseWriter, r *http.Request) {
 	s.render(w, r, http.StatusOK, "on_this_day.html", data)
 }
 
+func (s *Server) handleContributions(w http.ResponseWriter, r *http.Request) {
+	data := pageData{
+		Title: "Contributions",
+		Path:  "contributions",
+	}
+	data = s.withSystemSEO(data, "How to request tasks for Mobiki through GitHub Issues. Mobiki does not accept external pull requests.", false)
+	s.render(w, r, http.StatusOK, "contributions.html", data)
+}
+
 func (s *Server) handleRandom(w http.ResponseWriter, r *http.Request) {
 	rec := s.wiki.RandomPage()
 	if rec == nil {

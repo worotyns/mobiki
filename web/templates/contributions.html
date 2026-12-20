@@ -1,0 +1,76 @@
+{{define "content"}}
+<div class="page-shell contributions-shell">
+  <header class="page-header">
+    <h1>Contributions</h1>
+    <p class="page-lead">Mobiki is developed by its maintainer with the help of AI agents. We do not accept external code contributions or pull requests.</p>
+  </header>
+
+  <section class="card contributions-section" aria-labelledby="request-task-heading">
+    <h2 id="request-task-heading">How to request a task</h2>
+    <p>Task requests are handled through GitHub Issues. You do not need to write code or open a pull request.</p>
+    <ol class="contributions-steps">
+      <li>
+        Open the <a class="external-link" href="https://github.com/worotyns/mobiki/issues/new/choose" rel="noopener noreferrer">GitHub issue form</a>
+        and choose the template that fits your request. You can also browse
+        <a class="external-link" href="https://github.com/worotyns/mobiki/issues" rel="noopener noreferrer">existing issues</a>
+        to see how requests are discussed and tracked.
+      </li>
+      <li>
+        Pick the right template: <strong>Task / feature request</strong> for new behavior or improvements,
+        <strong>Bug report</strong> for something that is broken, or <strong>Content / docs</strong> for wiki content,
+        documentation, or translation requests.
+      </li>
+      <li>
+        Describe the goal and context, the expected behavior or acceptance criteria, and any examples or screenshots
+        that help explain the request. Clear, focused requests are easier to triage and verify.
+      </li>
+      <li>
+        Do not paste secrets, tokens, passwords, cookies, private keys, personal data, or other sensitive information.
+        Issue content is public.
+      </li>
+    </ol>
+  </section>
+
+  <section class="card contributions-section" aria-labelledby="what-next-heading">
+    <h2 id="what-next-heading">What happens next</h2>
+    <ol class="contributions-steps">
+      <li>The maintainer triages the issue and decides whether it is in scope and what priority it gets.</li>
+      <li>The maintainer implements accepted tasks with AI agents and subagents.</li>
+      <li>Changes are tested, reviewed by the maintainer, and committed to the repository.</li>
+      <li>The issue is updated with progress, questions, decisions, and the outcome.</li>
+      <li>Released changes ship as a tagged release and container image published to GHCR.</li>
+    </ol>
+    <p>You can follow the workflow in the <a class="external-link" href="https://github.com/worotyns/mobiki/issues" rel="noopener noreferrer">GitHub issue tracker</a>.</p>
+  </section>
+
+  <section class="card contributions-section contributions-not-accepted" aria-labelledby="not-accepted-heading">
+    <h2 id="not-accepted-heading">What we do not accept</h2>
+    <p><strong>We do not accept external contributions or pull requests.</strong> Pull requests will be closed without being merged.</p>
+    <ul>
+      <li>There is no invitation to co-develop code or join the project as an external code contributor.</li>
+      <li>The maintainer decides the scope, design, and priorities of the project.</li>
+      <li>Submitting an issue does not guarantee that it will be implemented.</li>
+      <li>We do not provide private support contacts; keep requests in public GitHub Issues.</li>
+    </ul>
+  </section>
+
+  <section class="card contributions-section" aria-labelledby="wiki-content-heading">
+    <h2 id="wiki-content-heading">Wiki content vs software</h2>
+    <p>
+      Editing wiki pages is separate from contributing to Mobiki software. Signed-in authors can create and edit wiki
+      pages after signing in with a passkey: <a href="/login">log in</a> or <a href="/create">create a page</a>.
+      Editing wiki content is not a code contribution; software features and fixes are requested only through GitHub Issues.
+    </p>
+  </section>
+
+  <section class="card contributions-section" aria-labelledby="project-license-heading">
+    <h2 id="project-license-heading">Project and license</h2>
+    <p>
+      Mobiki source code is hosted in the
+      <a class="external-link" href="https://github.com/worotyns/mobiki" rel="noopener noreferrer">worotyns/mobiki</a>
+      repository and released under the
+      <a class="external-link" href="https://github.com/worotyns/mobiki/blob/main/LICENSE" rel="noopener noreferrer">MIT License</a>.
+    </p>
+  </section>
+</div>
+{{end}}

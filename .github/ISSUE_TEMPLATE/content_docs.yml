@@ -1,0 +1,48 @@
+name: Content, docs, or translation
+description: Request a wiki page, documentation, or translation change. Do not include secrets or personal data.
+title: "[Content] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Use this form for wiki content, project documentation, and translations. To edit an existing wiki page yourself, sign in to the wiki with a passkey and edit the page there.
+
+        Do not paste secrets, tokens, passwords, personal data, or private logs.
+  - type: input
+    id: language
+    attributes:
+      label: Language
+      description: Which language should the content or translation use?
+      placeholder: English, Polski, Español, ...
+    validations:
+      required: true
+  - type: input
+    id: page-topic
+    attributes:
+      label: Page or topic
+      description: Existing page path or URL, or the topic a new page should cover.
+      placeholder: docs/OBJECT_STORAGE.md or /getting-started
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: Description
+      description: What should be added, corrected, or translated? Include the goal and any acceptance criteria.
+    validations:
+      required: true
+  - type: textarea
+    id: sources
+    attributes:
+      label: Sources and examples
+      description: Optional. Links, references, screenshots, or examples that support the request.
+    validations:
+      required: false
+  - type: checkboxes
+    id: no-sensitive-data
+    attributes:
+      label: Sensitive data
+      description: Issue content is public.
+      options:
+        - label: I have not included secrets, tokens, passwords, personal data, or other sensitive information.
+          required: true

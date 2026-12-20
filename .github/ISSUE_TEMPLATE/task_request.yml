@@ -1,0 +1,59 @@
+name: Task or feature request
+description: Request a new task, feature, or improvement for Mobiki. Do not include secrets or personal data.
+title: "[Task] "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for helping shape Mobiki. Please describe the task clearly. Do not paste secrets, tokens, passwords, personal data, or private logs.
+
+        Note: Mobiki does not accept external pull requests or code contributions. The maintainer implements accepted tasks with AI agents and subagents.
+  - type: input
+    id: summary
+    attributes:
+      label: Summary
+      description: A short one-line description of the task or feature.
+      placeholder: Add an export button to the page history
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or use case
+      description: What problem are you trying to solve? Who benefits and in what situation?
+      placeholder: Describe the current limitation and why it matters.
+    validations:
+      required: true
+  - type: textarea
+    id: proposed-solution
+    attributes:
+      label: Proposed solution
+      description: Optional. Describe how you imagine the behavior working.
+    validations:
+      required: false
+  - type: textarea
+    id: acceptance-criteria
+    attributes:
+      label: Acceptance criteria
+      description: What must be true for this task to be considered done?
+      placeholder: |
+        - [ ] ...
+        - [ ] ...
+    validations:
+      required: true
+  - type: textarea
+    id: additional-context
+    attributes:
+      label: Additional context
+      description: Optional. Links, examples, screenshots, related issues, or edge cases.
+    validations:
+      required: false
+  - type: checkboxes
+    id: no-sensitive-data
+    attributes:
+      label: Sensitive data
+      description: Issue content is public.
+      options:
+        - label: I have not included secrets, tokens, passwords, personal data, or other sensitive information.
+          required: true

@@ -30,7 +30,8 @@ var (
 		"api": {}, "assets": {}, "static": {}, "og": {}, "recent": {}, "random": {},
 		"search": {}, "author": {}, "login": {}, "logout": {}, "register": {},
 		"new": {}, "create": {}, "index": {}, "mcp": {}, "healthz": {}, "on-this-day": {},
-		"favicon.ico": {}, "manifest.webmanifest": {}, "sw.js": {},
+		"contributions": {},
+		"favicon.ico":   {}, "manifest.webmanifest": {}, "sw.js": {},
 	}
 	reservedActionSegments = map[string]struct{}{
 		"edit": {}, "history": {}, "revisions": {}, "restore": {},

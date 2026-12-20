@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Mobiki repository
+    url: https://github.com/worotyns/mobiki
+    about: Source code, releases, and documentation.
+  - name: Contribution guidelines
+    url: https://github.com/worotyns/mobiki/blob/main/CONTRIBUTING.md
+    about: How task requests work and why external pull requests are not accepted.

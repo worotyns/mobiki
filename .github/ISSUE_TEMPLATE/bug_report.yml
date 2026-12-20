@@ -1,0 +1,88 @@
+name: Bug report
+description: Report something that is broken in Mobiki. Do not include secrets or personal data.
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug. Please include enough detail to reproduce it. Do not paste secrets, tokens, passwords, personal data, or private logs.
+
+        Note: Mobiki does not accept external pull requests or code contributions. The maintainer fixes accepted bugs with AI agents and subagents.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: Describe the problem in one or two sentences.
+    validations:
+      required: true
+  - type: textarea
+    id: steps-to-reproduce
+    attributes:
+      label: Steps to reproduce
+      description: List the exact steps that trigger the problem.
+      placeholder: |
+        1. Go to ...
+        2. Click ...
+        3. Observe ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected-behavior
+    attributes:
+      label: Expected behavior
+      description: What did you expect to happen?
+    validations:
+      required: true
+  - type: textarea
+    id: actual-behavior
+    attributes:
+      label: Actual behavior
+      description: What happened instead?
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Mobiki version or tag
+      description: Release tag, commit SHA, or "main" if running from source.
+      placeholder: v1.0.0-rc.1
+    validations:
+      required: true
+  - type: dropdown
+    id: deployment
+    attributes:
+      label: Deployment
+      description: How are you running Mobiki?
+      options:
+        - Local binary
+        - Docker
+        - Podman
+        - Fly.io
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: browser
+    attributes:
+      label: Browser and device
+      description: Browser, version, and OS or device if the bug is visible in the UI.
+      placeholder: Firefox 130 on macOS / Safari on iPhone
+    validations:
+      required: false
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant logs
+      description: Optional. Paste only redacted logs - never include secrets, tokens, cookies, or personal data.
+      render: shell
+    validations:
+      required: false
+  - type: checkboxes
+    id: no-sensitive-data
+    attributes:
+      label: Sensitive data
+      description: Issue content is public.
+      options:
+        - label: I have not included secrets, tokens, passwords, personal data, or other sensitive information.
+          required: true
