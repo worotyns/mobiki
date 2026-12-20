@@ -1,5 +1,6 @@
 {
   "site_name": "Mobiki",
+  "favicon": "",
   "base_url": "https://wiki.example.com",
   "data_dir": "/data",
   "listen_addr": ":8080",

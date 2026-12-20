@@ -7,9 +7,13 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 	"time"
+	"unicode"
+
+	"github.com/worotyns/mobiki/internal/fsutil"
 )
 
 const (
@@ -27,6 +31,7 @@ const (
 // Config is the runtime configuration. Durations are strings accepting Go duration syntax.
 type Config struct {
 	SiteName      string `json:"site_name"`
+	Favicon       string `json:"favicon,omitempty"`
 	BaseURL       string `json:"base_url"`
 	DataDir       string `json:"data_dir"`
 	ListenAddr    string `json:"listen_addr,omitempty"`
@@ -132,11 +137,98 @@ func (c *Config) Validate() error {
 	if c.MaxAssetBytes < 0 {
 		return fmt.Errorf("invalid max_asset_bytes: must be positive")
 	}
+	if err := ValidateFavicon(c.Favicon); err != nil {
+		return err
+	}
 	if c.CookieSecure != nil && *c.CookieSecure && u.Scheme != "https" {
 		// Allowed for local proxies, but warn only via documentation; no error.
 		_ = u
 	}
 	return nil
+}
+
+// faviconStaticExtensions lists the raster/icon formats accepted for a
+// self-hosted favicon served from the embedded /static/ filesystem.
+var faviconStaticExtensions = map[string]struct{}{
+	".png":  {},
+	".jpg":  {},
+	".jpeg": {},
+	".gif":  {},
+	".webp": {},
+	".ico":  {},
+	".svg":  {},
+}
+
+// ValidateFavicon checks that raw is empty (use the default icon) or a local,
+// self-hosted favicon URL: either /assets/asset-<id> or /static/<safe image
+// path>. External URLs, data:/javascript: URLs, traversal, control characters
+// and query/fragment components are rejected. The static file's existence in
+// the embedded FS and the asset's existence/type are checked by the web layer,
+// which falls back to the default favicon when the target is unavailable.
+func ValidateFavicon(raw string) error {
+	if raw == "" {
+		return nil
+	}
+	if len(raw) > 512 {
+		return fmt.Errorf("invalid favicon: path is too long")
+	}
+	if !strings.HasPrefix(raw, "/") {
+		return fmt.Errorf("invalid favicon %q: must be a local path starting with /", raw)
+	}
+	if strings.HasPrefix(raw, "//") {
+		return fmt.Errorf("invalid favicon %q: protocol-relative URLs are not allowed", raw)
+	}
+	for _, r := range raw {
+		if unicode.IsControl(r) || unicode.IsSpace(r) {
+			return fmt.Errorf("invalid favicon %q: control characters and whitespace are not allowed", raw)
+		}
+	}
+	if strings.ContainsAny(raw, `\?#%`) {
+		return fmt.Errorf("invalid favicon %q: backslashes, queries, fragments and percent-encoding are not allowed", raw)
+	}
+	switch {
+	case strings.HasPrefix(raw, "/assets/"):
+		id := strings.TrimPrefix(raw, "/assets/")
+		if id == "" || strings.Contains(id, "/") {
+			return fmt.Errorf("invalid favicon %q: expected /assets/asset-<id>", raw)
+		}
+		if err := fsutil.ValidateAssetID(id); err != nil {
+			return fmt.Errorf("invalid favicon %q: expected /assets/asset-<id>", raw)
+		}
+		return nil
+	case strings.HasPrefix(raw, "/static/"):
+		rel := strings.TrimPrefix(raw, "/static/")
+		if rel == "" {
+			return fmt.Errorf("invalid favicon %q: expected /static/<path>", raw)
+		}
+		for _, seg := range strings.Split(rel, "/") {
+			if seg == "" || seg == "." || seg == ".." {
+				return fmt.Errorf("invalid favicon %q: empty, '.' and '..' path segments are not allowed", raw)
+			}
+			for _, r := range seg {
+				if !isFaviconPathRune(r) {
+					return fmt.Errorf("invalid favicon %q: unsupported character in path", raw)
+				}
+			}
+		}
+		if _, ok := faviconStaticExtensions[strings.ToLower(path.Ext(rel))]; !ok {
+			return fmt.Errorf("invalid favicon %q: /static/ favicon must be an image (.png, .jpg, .jpeg, .gif, .webp, .ico or .svg)", raw)
+		}
+		return nil
+	default:
+		return fmt.Errorf("invalid favicon %q: must be /assets/asset-<id> or /static/<image>", raw)
+	}
+}
+
+func isFaviconPathRune(r rune) bool {
+	switch {
+	case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9':
+		return true
+	case r == '-', r == '_', r == '.', r == '~':
+		return true
+	default:
+		return false
+	}
 }
 
 // SecureCookies reports whether cookies should carry the Secure attribute.

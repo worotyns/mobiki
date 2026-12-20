@@ -9,8 +9,8 @@
   <meta name="csrf-token" content="{{.CSRF}}">
   <meta name="theme-color" content="#1f4b8f">
   <link rel="manifest" href="/manifest.webmanifest">
-  <link rel="icon" href="/static/icons/icon-192.png" type="image/png">
-  <link rel="apple-touch-icon" href="/static/icons/icon-192.png">
+  <link rel="icon" href="{{.Favicon}}"{{if .FaviconType}} type="{{.FaviconType}}"{{end}}>
+  <link rel="apple-touch-icon" href="{{.Favicon}}">
   <link rel="stylesheet" href="/static/css/app.css">
   <script defer src="/static/js/app.js"></script>
   <script defer src="/static/vendor/alpine.csp.min.js"></script>

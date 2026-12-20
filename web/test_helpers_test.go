@@ -44,6 +44,7 @@ func (c *fakeClock) Advance(d time.Duration) {
 
 type envConfig struct {
 	siteName      string
+	favicon       string
 	maxAssetBytes int64
 	lockTTL       time.Duration
 	authRateLimit int
@@ -78,6 +79,7 @@ func newTestEnv(t *testing.T, opts ...func(*envConfig)) *testEnv {
 	cfg := config.Default()
 	cfg.DataDir = dir
 	cfg.SiteName = ec.siteName
+	cfg.Favicon = ec.favicon
 	cfg.BaseURL = "http://localhost:8080"
 	cfg.MaxAssetBytes = ec.maxAssetBytes
 	cfg.PageLockTTL = ec.lockTTL.String()

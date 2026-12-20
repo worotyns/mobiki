@@ -84,7 +84,7 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) {
 		s.serveEmbeddedFile(w, r, "static/sw.js", "text/javascript; charset=utf-8", "no-cache")
 		return
 	case "/favicon.ico":
-		s.serveEmbeddedFile(w, r, "static/icons/icon-192.png", "image/png", "public, max-age=86400")
+		s.handleFavicon(w, r)
 		return
 	}
 

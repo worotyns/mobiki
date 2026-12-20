@@ -37,6 +37,7 @@ Przykład: [`config.example.json`](config.example.json).
 | Pole | Domyślnie | Opis |
 |---|---|---|
 | `site_name` | `Mobiki` | Nazwa wiki wyświetlana w UI i WebAuthn RP DisplayName. |
+| `favicon` | `/static/icons/icon-192.png` | Opcjonalny lokalny URL favicona: `/assets/asset-<id>` (obraz z asset store) lub `/static/...` (obraz z wbudowanych plików statycznych, np. dodany w `web/static/icons/`). Puste = domyślna ikona. Zewnętrzne URL-e, `data:` i ścieżki z `..` są odrzucane; brakujący/nie-obrazowy cel powoduje bezpieczny powrót do ikony domyślnej. |
 | `base_url` | `http://localhost:8080` | Publiczny adres bazowy; z niego wynikają RP ID/origin WebAuthn oraz domyślne `Secure` cookies (HTTPS). |
 | `data_dir` | `./data` | Katalog danych. |
 | `listen_addr` | `:8080` | Adres nasłuchu HTTP. |

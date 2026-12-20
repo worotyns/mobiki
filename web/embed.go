@@ -20,13 +20,15 @@ import (
 var embeddedFS embed.FS
 
 type pageData struct {
-	SiteName string
-	CSRF     string
-	Author   *auth.Author
-	Title    string
-	Path     string
-	Year     int
-	Data     any
+	SiteName    string
+	Favicon     string
+	FaviconType string
+	CSRF        string
+	Author      *auth.Author
+	Title       string
+	Path        string
+	Year        int
+	Data        any
 }
 
 func templateFuncs() template.FuncMap {
@@ -102,6 +104,11 @@ func (s *Server) render(w http.ResponseWriter, r *http.Request, status int, name
 	}
 	if data.CSRF == "" {
 		data.CSRF = s.auth.EnsureCSRF(w, r, s.currentSession(r))
+	}
+	if data.Favicon == "" {
+		spec := s.favicon()
+		data.Favicon = spec.Href
+		data.FaviconType = spec.Type
 	}
 	tmpl := s.templates[name]
 	if tmpl == nil {

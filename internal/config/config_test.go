@@ -47,6 +47,93 @@ func TestLoadOrDefault(t *testing.T) {
 	}
 }
 
+func TestFaviconValidation(t *testing.T) {
+	valid := []string{
+		"",
+		"/static/icons/icon-192.png",
+		"/static/icons/icon-512.png",
+		"/static/icons/custom.webp",
+		"/static/icons/custom.ico",
+		"/static/icons/custom.svg",
+		"/assets/asset-abcdef123456",
+		"/assets/asset-0123456789abcdef",
+	}
+	for _, raw := range valid {
+		if err := ValidateFavicon(raw); err != nil {
+			t.Errorf("ValidateFavicon(%q) = %v, want nil", raw, err)
+		}
+		cfg := Default()
+		cfg.Favicon = raw
+		if err := cfg.Validate(); err != nil {
+			t.Errorf("Config.Validate with favicon %q = %v, want nil", raw, err)
+		}
+	}
+
+	invalid := []string{
+		"http://example.com/favicon.ico",
+		"https://example.com/favicon.png",
+		"//evil.example/favicon.png",
+		"javascript:alert(1)",
+		"data:image/png;base64,AAAA",
+		"../favicon.png",
+		"static/icons/icon-192.png",
+		"/assets/",
+		"/assets/not-an-asset-id",
+		"/assets/asset-ABC123",
+		"/assets/asset-abc/def",
+		"/static/../icons/icon-192.png",
+		"/static/icons//icon-192.png",
+		"/static/icons/./icon-192.png",
+		"/static/icons/icon-192.png/",
+		`/static/icons\icon-192.png`,
+		"/static/icons/icon-192.js",
+		"/static/icons/icon-192.png?x=1",
+		"/static/icons/icon-192.png#frag",
+		"/static/icons/icon%2e192.png",
+		`/static/icons/x" onerror="alert(1)`,
+		"/static/icons/<script>.png",
+		"/static/icons/icon 192.png",
+		"/static/icons/icon\x00192.png",
+		"/static/icons/bad\n.png",
+		"/favicon.ico",
+		"/other/path.png",
+	}
+	for _, raw := range invalid {
+		if err := ValidateFavicon(raw); err == nil {
+			t.Errorf("ValidateFavicon(%q) = nil, want error", raw)
+		} else if !strings.Contains(err.Error(), "favicon") {
+			t.Errorf("ValidateFavicon(%q) error %q does not mention favicon", raw, err)
+		}
+		cfg := Default()
+		cfg.Favicon = raw
+		if err := cfg.Validate(); err == nil {
+			t.Errorf("Config.Validate accepted invalid favicon %q", raw)
+		}
+	}
+}
+
+func TestLoadFavicon(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.json")
+	if err := os.WriteFile(path, []byte(`{"favicon":"/assets/asset-abcdef123456"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Favicon != "/assets/asset-abcdef123456" {
+		t.Fatalf("Favicon = %q", cfg.Favicon)
+	}
+
+	if err := os.WriteFile(path, []byte(`{"favicon":"http://evil.example/x.png"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Load(path); err == nil {
+		t.Fatal("Load accepted external favicon URL")
+	}
+}
+
 func TestInvalidConfigRejected(t *testing.T) {
 	cases := []string{
 		`{"base_url":"ftp://example.com"}`,
@@ -54,6 +141,8 @@ func TestInvalidConfigRejected(t *testing.T) {
 		`{"session_ttl":"nope"}`,
 		`{"page_lock_ttl":"-1m"}`,
 		`{"max_asset_bytes":-1}`,
+		`{"favicon":"javascript:alert(1)"}`,
+		`{"favicon":"/static/../icons/icon-192.png"}`,
 		`not-json`,
 	}
 	for i, raw := range cases {
