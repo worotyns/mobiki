@@ -2,7 +2,7 @@
   "issue": 38,
   "title": "[1.0.0] E2E wszystkich funkcjonalności, mobilne screenshoty i raporty w issues (seed:pl)",
   "release": "1.0.0",
-  "generated_at": "2026-12-20T13:36:41.125Z",
+  "generated_at": "2026-12-20T17:03:52.000Z",
   "result": "PASS",
   "summary": {
     "e2e_command": "npm run test:e2e",

@@ -42,8 +42,12 @@
       </a>
       <form class="search-form-header" action="/search" method="get" role="search">
         <label class="visually-hidden" for="header-search">{{t "layout.search_label"}}</label>
-        <input id="header-search" type="search" name="q" placeholder="{{ta "layout.search_placeholder"}}" autocomplete="off">
-        <button type="submit" aria-label="{{ta "layout.search_submit"}}">{{t "layout.search_submit"}}</button>
+        <div class="search-input-group">
+          <input id="header-search" type="search" name="q" placeholder="{{ta "layout.search_placeholder"}}" autocomplete="off">
+          <button class="search-submit" type="submit" aria-label="{{ta "layout.search_submit"}}" title="{{ta "layout.search_submit"}}">
+            <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          </button>
+        </div>
       </form>
       {{if .Author}}
       <a class="avatar" href="/author/{{.Author.AuthorID}}" aria-label="{{ta "layout.profile_aria"}}" title="{{ta "layout.profile_title"}}">{{initialsFor .Author.DisplayName}}</a>

@@ -1764,6 +1764,38 @@ async function main() {
     await assertNoOverflow('/');
     await shot('19-home', { fullPage: true, jpeg: true });
 
+    // Header search: compact icon-only button inside the input border, same row.
+    const headerSearch = await page.evaluate(() => {
+      const form = document.querySelector('.search-form-header');
+      const group = form.querySelector('.search-input-group');
+      const input = form.querySelector('input[type="search"]');
+      const button = form.querySelector('button[type="submit"]');
+      const ir = input.getBoundingClientRect();
+      const br = button.getBoundingClientRect();
+      const gr = group.getBoundingClientRect();
+      return {
+        inputInGroup: group.contains(input),
+        buttonInGroup: group.contains(button),
+        buttonText: (button.textContent || '').trim(),
+        buttonAria: button.getAttribute('aria-label'),
+        buttonTitle: button.getAttribute('title'),
+        hasSvg: Boolean(button.querySelector('svg')),
+        sameRow: Math.abs((ir.top + ir.bottom) / 2 - (br.top + br.bottom) / 2) < 4,
+        buttonWidth: Math.round(br.width),
+        buttonRight: Math.round(br.right),
+        groupRight: Math.round(gr.right),
+      };
+    });
+    assert.equal(headerSearch.inputInGroup, true);
+    assert.equal(headerSearch.buttonInGroup, true);
+    assert.equal(headerSearch.buttonText, '');
+    assert.equal(headerSearch.buttonAria, 'Szukaj');
+    assert.equal(headerSearch.buttonTitle, 'Szukaj');
+    assert.equal(headerSearch.hasSvg, true);
+    assert.equal(headerSearch.sameRow, true);
+    assert.ok(headerSearch.buttonWidth >= 44, `header search button width ${headerSearch.buttonWidth}`);
+    assert.ok(headerSearch.buttonRight <= headerSearch.groupRight + 1);
+
     // Header search submits to /search.
     await page.fill('#header-search', 'warunki');
     await Promise.all([
@@ -1845,6 +1877,30 @@ async function main() {
     assert.match(await page.locator('#search-results-heading').innerText(), /MCP/i);
     const searchText = await page.locator('main').innerText();
     assert.ok(searchText.includes('Strona MCP E2E'));
+    const searchPageForm = await page.evaluate(() => {
+      const form = document.querySelector('.search-page-form');
+      const group = form.querySelector('.search-input-group');
+      const input = form.querySelector('input[type="search"]');
+      const button = form.querySelector('button[type="submit"]');
+      const ir = input.getBoundingClientRect();
+      const br = button.getBoundingClientRect();
+      return {
+        buttonText: (button.textContent || '').trim(),
+        buttonAria: button.getAttribute('aria-label'),
+        hasSvg: Boolean(button.querySelector('svg')),
+        sameRow: Math.abs((ir.top + ir.bottom) / 2 - (br.top + br.bottom) / 2) < 4,
+        buttonToRight: br.left >= ir.right - 1,
+        buttonWidth: Math.round(br.width),
+        groupContainsBoth: group.contains(input) && group.contains(button),
+      };
+    });
+    assert.equal(searchPageForm.buttonText, '');
+    assert.equal(searchPageForm.buttonAria, 'Szukaj');
+    assert.equal(searchPageForm.hasSvg, true);
+    assert.equal(searchPageForm.sameRow, true);
+    assert.equal(searchPageForm.buttonToRight, true);
+    assert.equal(searchPageForm.groupContainsBoth, true);
+    assert.ok(searchPageForm.buttonWidth >= 44);
     await assertNoOverflow('/search?q=MCP');
     await shot('24-search');
 

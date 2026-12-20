@@ -82,6 +82,11 @@ func TestHeaderAuthenticatedAndAnonymous(t *testing.T) {
 		`method="get"`,
 		`name="q"`,
 		`placeholder="Search…"`,
+		`class="search-input-group"`,
+		`class="search-submit"`,
+		`aria-label="Search"`,
+		`type="submit"`,
+		`<svg viewBox="0 0 24 24"`,
 		`href="/author/author-aaaaaa"`,
 		`class="avatar"`,
 		`aria-label="Your profile"`,
@@ -100,6 +105,9 @@ func TestHeaderAuthenticatedAndAnonymous(t *testing.T) {
 		if strings.Contains(header, bad) {
 			t.Errorf("signed-in header must not contain %q:\n%s", bad, header)
 		}
+	}
+	if strings.Contains(header, `>Search</button>`) {
+		t.Errorf("header search submit must be icon-only, not text:\n%s", header)
 	}
 
 	// Signed-out header: compact sign-in link instead of the avatar.
