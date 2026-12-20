@@ -260,6 +260,23 @@ Minimal example:
 }
 ```
 
+### Setting a custom favicon
+
+The `favicon` field accepts only self-hosted local image paths; external URLs and `data:` URLs are rejected. To use a custom icon without rebuilding the binary:
+
+1. Upload a square PNG, SVG, ICO, or other image in the editor or through `POST /api/assets`.
+2. Copy the returned `/assets/asset-<id>` path.
+3. Set it in `config.json` and restart Mobiki:
+
+```json
+{
+  "site_name": "My wiki",
+  "favicon": "/assets/asset-0123456789abcdef"
+}
+```
+
+The asset must be an image (`image/*`) and is stored in `data_dir/assets/images`, so it persists across restarts. If the asset is missing or is not an image, Mobiki falls back to the default `/static/icons/icon-192.png`. Alternatively, `/static/<image>` references a file embedded in the binary from `web/static/`, which requires adding the file to the source tree and rebuilding. `/favicon.ico` follows the resolved icon.
+
 ### SEO, Open Graph, and favicon behavior
 
 - **Titles and meta tags:** content pages get `<title>Page title · site_name</title>` (or `site_name` when untitled) and a canonical URL; the home page uses `site_name`. System screens (login, editor, history, search, errors) render `noindex`. All values are escaped by `html/template`, and Markdown is reduced to plain text (no HTML/JS; Unicode preserved) before generating descriptions/keywords.

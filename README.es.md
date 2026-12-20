@@ -178,6 +178,23 @@ Ejemplo mínimo:
 }
 ```
 
+### Configurar un favicon propio
+
+El campo `favicon` solo acepta rutas locales de imágenes alojadas por Mobiki; las URL externas y las URL `data:` se rechazan. Para usar un icono propio sin recompilar el binario:
+
+1. Sube un PNG cuadrado, SVG, ICO u otra imagen desde el editor o mediante `POST /api/assets`.
+2. Copia la ruta devuelta `/assets/asset-<id>`.
+3. Configúrala en `config.json` y reinicia Mobiki:
+
+```json
+{
+  "site_name": "Mi wiki",
+  "favicon": "/assets/asset-0123456789abcdef"
+}
+```
+
+El recurso debe ser una imagen (`image/*`) y se guarda en `data_dir/assets/images`, por lo que permanece tras reiniciar. Si el recurso falta o no es una imagen, Mobiki vuelve al icono predeterminado `/static/icons/icon-192.png`. Como alternativa, `/static/<image>` apunta a un archivo incrustado en el binario desde `web/static/`, lo que requiere añadirlo al repositorio y recompilar. `/favicon.ico` sigue el icono resuelto.
+
 **No guardes secretos en `config.json`.** Proporciona credenciales S3 con
 `MOBIKI_S3_ACCESS_KEY_ID`, `MOBIKI_S3_SECRET_ACCESS_KEY` y, opcionalmente,
 `MOBIKI_S3_SESSION_TOKEN`, o mediante la cadena estándar de AWS. Consulta el

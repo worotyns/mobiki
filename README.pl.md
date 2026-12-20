@@ -174,6 +174,23 @@ Przykład:
 }
 ```
 
+### Ustawianie własnego favicona
+
+Pole `favicon` przyjmuje wyłącznie lokalne, hostowane przez Mobiki ścieżki do obrazków; zewnętrzne URL-e i URL-e `data:` są odrzucane. Aby ustawić własną ikonkę bez przebudowy binarki:
+
+1. Wgraj kwadratowy PNG, SVG, ICO lub inny obrazek w edytorze albo przez `POST /api/assets`.
+2. Skopiuj zwróconą ścieżkę `/assets/asset-<id>`.
+3. Ustaw ją w `config.json` i zrestartuj Mobiki:
+
+```json
+{
+  "site_name": "Moja wiki",
+  "favicon": "/assets/asset-0123456789abcdef"
+}
+```
+
+Asset musi być obrazkiem (`image/*`) i trafia do `data_dir/assets/images`, więc przetrwa restart. Jeśli asset zniknie lub nie jest obrazkiem, Mobiki wróci do domyślnego `/static/icons/icon-192.png`. Alternatywnie `/static/<image>` wskazuje plik wbudowany w binarkę z `web/static/`, co wymaga dodania pliku do repozytorium i przebudowy. `/favicon.ico` przekierowuje na wybraną ikonkę.
+
 **Nie przechowuj sekretów w `config.json`.** Dane dostępowe S3 przekazuj przez
 `MOBIKI_S3_ACCESS_KEY_ID`, `MOBIKI_S3_SECRET_ACCESS_KEY` i opcjonalnie
 `MOBIKI_S3_SESSION_TOKEN` lub standardowy łańcuch AWS. Pełny opis SEO, walidacji
