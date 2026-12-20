@@ -1,0 +1,48 @@
+# syntax=docker/dockerfile:1
+
+# --- Build stage -------------------------------------------------------------
+# The editor bundle (web/static/js/editor.bundle.js) is committed, so Node.js
+# is intentionally not part of the image build.
+FROM golang:1.26-alpine AS build
+
+WORKDIR /src
+
+# Cache module downloads separately from the source tree.
+COPY go.mod go.sum ./
+RUN go mod download
+
+COPY . .
+
+# Static, stripped binary; templates and static assets are embedded via web/embed.go.
+RUN CGO_ENABLED=0 GOOS=linux go build \
+    -trimpath \
+    -ldflags="-s -w" \
+    -o /out/mobiki \
+    ./cmd/mobiki
+
+# --- Runtime stage -----------------------------------------------------------
+FROM alpine:3.22
+
+# ca-certificates: outgoing TLS (if ever needed); wget: HEALTHCHECK.
+RUN apk add --no-cache ca-certificates wget \
+    && addgroup -S -g 10001 mobiki \
+    && adduser -S -D -H -u 10001 -G mobiki -s /sbin/nologin mobiki \
+    && mkdir -p /app /data \
+    && chown -R 10001:10001 /app /data
+
+WORKDIR /app
+
+COPY --from=build --chown=10001:10001 /out/mobiki /app/mobiki
+
+# Runtime data lives only in the volume; no user data is baked into the image.
+VOLUME ["/data"]
+
+USER 10001:10001
+
+EXPOSE 8080
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=5s --retries=3 \
+    CMD wget -q -O /dev/null http://127.0.0.1:8080/healthz || exit 1
+
+ENTRYPOINT ["/app/mobiki"]
+CMD ["-config", "/app/config.json", "-data", "/data"]

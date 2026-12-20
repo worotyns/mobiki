@@ -1,0 +1,26 @@
+# Version control and local metadata
+.git
+.gitignore
+.dockerignore
+.DS_Store
+
+# Frontend dependencies (editor bundle is committed under web/static)
+node_modules
+
+# Runtime data, user config, secrets and local artifacts
+data
+config.json
+.env
+secrets
+sessions
+bin
+tmp
+temp
+cache
+*.log
+*.pid
+*.tmp
+
+# Local build/IDE noise
+.idea
+.vscode
