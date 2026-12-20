@@ -64,7 +64,13 @@ func (s *Server) handleJSONDecodeError(w http.ResponseWriter, r *http.Request, e
 	writeJSONError(w, http.StatusBadRequest, "Invalid JSON request", "invalid_json")
 }
 
-const invalidDisplayNameMessage = "Enter your first and last name (at least two words, letters only, no digits or #, max 80 characters)"
+const (
+	// maxUploadMultipartParts bounds the number of multipart parts the streaming
+	// upload parser will walk through before giving up. A normal upload has one
+	// file part; this prevents part-flooding CPU/disk work on a large request.
+	maxUploadMultipartParts   = 32
+	invalidDisplayNameMessage = "Enter your first and last name (at least two words, letters only, no digits or #, max 80 characters)"
+)
 
 type registerBeginRequest struct {
 	DisplayName string `json:"display_name"`
@@ -393,13 +399,13 @@ func (s *Server) handleAPIUploadAsset(w http.ResponseWriter, r *http.Request) {
 	// never pass through an in-memory multipart buffer or a second temporary
 	// copy.
 	if r.MultipartForm != nil {
+		defer r.MultipartForm.RemoveAll()
 		file, header, err := r.FormFile("file")
 		if err != nil {
 			s.writeAssetUploadRequestError(w, err)
 			return
 		}
 		defer file.Close()
-		defer r.MultipartForm.RemoveAll()
 		s.handleStagedAssetUpload(w, r, author, jobID, header.Filename, file)
 		return
 	}
@@ -409,6 +415,7 @@ func (s *Server) handleAPIUploadAsset(w http.ResponseWriter, r *http.Request) {
 		s.writeAssetUploadRequestError(w, err)
 		return
 	}
+	parts := 0
 	for {
 		part, err := mr.NextPart()
 		if err != nil {
@@ -417,6 +424,12 @@ func (s *Server) handleAPIUploadAsset(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			s.writeAssetUploadRequestError(w, err)
+			return
+		}
+		parts++
+		if parts > maxUploadMultipartParts {
+			_ = part.Close()
+			writeJSONError(w, http.StatusBadRequest, "Invalid multipart upload", "invalid_upload")
 			return
 		}
 		if part.FormName() != "file" {

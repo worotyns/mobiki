@@ -253,7 +253,7 @@ func TestLegacySingleWordAuthorRemainsReadable(t *testing.T) {
 func TestCreateAuthorWithUniqueDisplayNameSequential(t *testing.T) {
 	svc := newTestService(t, nil)
 	ids := []string{"author-000001", "author-000002", "author-000003"}
-	want := []string{"Mateusz Worotyński", "Mateusz Worotyński #2", "Mateusz Worotyński #3"}
+	want := []string{"Jan Kowalski", "Jan Kowalski #2", "Jan Kowalski #3"}
 	for i, id := range ids {
 		author := &Author{
 			SchemaVersion: AuthorSchemaVersion,
@@ -261,7 +261,7 @@ func TestCreateAuthorWithUniqueDisplayNameSequential(t *testing.T) {
 			CreatedAt:     testTime().Add(time.Duration(i) * time.Minute),
 			Credentials:   []webauthn.Credential{},
 		}
-		if err := svc.createAuthorWithUniqueDisplayName(author, "Mateusz Worotyński"); err != nil {
+		if err := svc.createAuthorWithUniqueDisplayName(author, "Jan Kowalski"); err != nil {
 			t.Fatal(err)
 		}
 		if author.DisplayName != want[i] {
@@ -277,11 +277,11 @@ func TestCreateAuthorWithUniqueDisplayNameSequential(t *testing.T) {
 	}
 	// New registration is case/whitespace-insensitive against stored names.
 	fourth := &Author{SchemaVersion: AuthorSchemaVersion, AuthorID: "author-000004", CreatedAt: testTime().Add(4 * time.Minute), Credentials: []webauthn.Credential{}}
-	if err := svc.createAuthorWithUniqueDisplayName(fourth, "  mateusz   worotyński "); err != nil {
+	if err := svc.createAuthorWithUniqueDisplayName(fourth, "  Jan   Kowalski "); err != nil {
 		t.Fatal(err)
 	}
-	if fourth.DisplayName != "mateusz worotyński #4" {
-		t.Fatalf("fourth DisplayName = %q, want %q", fourth.DisplayName, "mateusz worotyński #4")
+	if fourth.DisplayName != "Jan Kowalski #4" {
+		t.Fatalf("fourth DisplayName = %q, want %q", fourth.DisplayName, "Jan Kowalski #4")
 	}
 	// Invalid new names are rejected before touching disk.
 	bad := &Author{SchemaVersion: AuthorSchemaVersion, AuthorID: "author-000005", CreatedAt: testTime(), Credentials: []webauthn.Credential{}}
@@ -309,7 +309,7 @@ func TestCreateAuthorWithUniqueDisplayNameConcurrent(t *testing.T) {
 				CreatedAt:     testTime(),
 				Credentials:   []webauthn.Credential{},
 			}
-			if err := svc.createAuthorWithUniqueDisplayName(author, "Mateusz Worotyński"); err != nil {
+			if err := svc.createAuthorWithUniqueDisplayName(author, "Jan Kowalski"); err != nil {
 				errCh <- err
 				return
 			}
@@ -334,9 +334,9 @@ func TestCreateAuthorWithUniqueDisplayNameConcurrent(t *testing.T) {
 		t.Fatalf("assigned %d names, want %d", len(got), total)
 	}
 	for i := 1; i <= total; i++ {
-		want := "Mateusz Worotyński"
+		want := "Jan Kowalski"
 		if i > 1 {
-			want = fmt.Sprintf("Mateusz Worotyński #%d", i)
+			want = fmt.Sprintf("Jan Kowalski #%d", i)
 		}
 		if !got[want] {
 			t.Errorf("missing assigned name %q", want)

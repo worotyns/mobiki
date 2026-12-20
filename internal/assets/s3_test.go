@@ -203,6 +203,26 @@ func TestStoreWithMemoryBackendRoundTripAndValidation(t *testing.T) {
 	}
 }
 
+func TestStoreS3MetadataSizeLimit(t *testing.T) {
+	backend := newMemoryBackend()
+	store, err := NewStore(t.TempDir(), 0, WithBackend(backend))
+	if err != nil {
+		t.Fatal(err)
+	}
+	meta, err := store.Save(bytes.NewReader(pngBytes), "pixel.png", "author-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	metaKey := "assets/images/" + meta.AssetID + "/asset.json"
+	backend.mu.Lock()
+	original := append([]byte(nil), backend.objects[metaKey]...)
+	backend.objects[metaKey] = append(original, bytes.Repeat([]byte(" "), maxAssetMetaBytes)...)
+	backend.mu.Unlock()
+	if _, err := store.LoadMeta(meta.AssetID); !errors.Is(err, ErrCorrupt) {
+		t.Fatalf("LoadMeta oversized metadata = %v, want ErrCorrupt", err)
+	}
+}
+
 func TestStoreS3BackendFailuresCleanupAndErrors(t *testing.T) {
 	backend := newMemoryBackend()
 	dataDir := t.TempDir()

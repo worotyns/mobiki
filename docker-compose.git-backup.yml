@@ -13,7 +13,7 @@
 # See docs/GIT_BACKUP.md.
 services:
   git-backup:
-    image: alpine/git:latest
+    image: alpine/git:2.56.1
     profiles: ["git-backup"]
     restart: "no"
     entrypoint: ["/bin/sh", "-c"]

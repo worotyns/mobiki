@@ -61,6 +61,9 @@ export function mermaidConfigForTheme(isDark) {
     securityLevel: 'strict',
     theme: isDark ? 'dark' : 'default',
     suppressErrorRendering: true,
+    // Global switch: Mermaid v11 otherwise renders flowchart labels in
+    // <foreignObject>, which our SVG sanitizer removes for safety.
+    htmlLabels: false,
     flowchart: { htmlLabels: false, useMaxWidth: true },
     class: { htmlLabels: false },
     sequence: { useMaxWidth: true },
@@ -124,7 +127,11 @@ function hasUnsafeCss(text) {
     lower.includes('expression(') ||
     lower.includes('javascript:') ||
     lower.includes('behavior:') ||
-    lower.includes('-moz-binding')
+    lower.includes('-moz-binding') ||
+    // CSS image functions can load external resources without url().
+    lower.includes('image-set(') ||
+    lower.includes('image(') ||
+    lower.includes('cross-fade(')
   ) {
     return true;
   }
@@ -139,7 +146,27 @@ function hasUnsafeCss(text) {
       .trim()
       .replace(/^["']|["']$/g, '')
       .trim();
-    if (!raw.startsWith('#')) return true;
+    if (!raw.startsWith('#') || raw.includes('\\')) return true;
+    from = end + 1;
+  }
+  return false;
+}
+
+function hasUnsafeSvgUrlReference(value) {
+  if (typeof value !== 'string') return false;
+  const lower = value.toLowerCase();
+  let from = 0;
+  for (;;) {
+    const start = lower.indexOf('url(', from);
+    if (start === -1) break;
+    const end = lower.indexOf(')', start + 4);
+    if (end === -1) return true;
+    const raw = value
+      .slice(start + 4, end)
+      .trim()
+      .replace(/^["']|["']$/g, '')
+      .trim();
+    if (!raw.startsWith('#') || raw.includes('\\')) return true;
     from = end + 1;
   }
   return false;
@@ -189,6 +216,10 @@ export function sanitizeSvgElement(root) {
           continue;
         }
         if (lower === 'src' || lower === 'srcdoc') {
+          element.removeAttribute(name);
+          continue;
+        }
+        if (hasUnsafeSvgUrlReference(value)) {
           element.removeAttribute(name);
           continue;
         }

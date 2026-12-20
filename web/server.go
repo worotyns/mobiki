@@ -321,6 +321,14 @@ func (s *Server) withRateLimit(next http.Handler) http.Handler {
 
 func (s *Server) withCSRF(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// VerifyCSRF may call ParseMultipartForm for the csrf_token form-field
+		// fallback, which spills larger parts to temporary files. Clean them up
+		// after the handler finishes whether verification succeeds or fails.
+		defer func() {
+			if r.MultipartForm != nil {
+				_ = r.MultipartForm.RemoveAll()
+			}
+		}()
 		// /mcp is a token-authenticated JSON-RPC API (Bearer header, no
 		// cookies) and /healthz is public; neither uses CSRF tokens.
 		if r.Method == http.MethodPost && r.URL.Path != "/healthz" && r.URL.Path != "/mcp" {

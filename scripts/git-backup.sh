@@ -150,6 +150,18 @@ INCLUDE_DRAFTS="$(parse_bool GIT_BACKUP_INCLUDE_DRAFTS "$INCLUDE_DRAFTS_RAW")"
 INCLUDE_ASSETS="$(parse_bool GIT_BACKUP_INCLUDE_ASSETS "$INCLUDE_ASSETS_RAW")"
 
 command -v git >/dev/null 2>&1 || fail "git is required but was not found in PATH"
+has_control_chars() {
+	case "$1" in
+	*[[:cntrl:]]*) return 0 ;;
+	*) return 1 ;;
+	esac
+}
+if has_control_chars "$BRANCH"; then fail "GIT_BRANCH must not contain control characters"; fi
+if has_control_chars "$REMOTE_URL"; then fail "GIT_REMOTE_URL must not contain control characters"; fi
+if has_control_chars "$USER_NAME"; then fail "GIT_USER_NAME must not contain control characters"; fi
+if has_control_chars "$USER_EMAIL"; then fail "GIT_USER_EMAIL must not contain control characters"; fi
+if has_control_chars "$SSH_KEY_FILE"; then fail "GIT_SSH_KEY_FILE must not contain control characters"; fi
+if has_control_chars "$DATA_DIR"; then fail "MOBIKI_DATA_DIR must not contain control characters"; fi
 [ -d "$DATA_DIR" ] || fail "data directory not found: $DATA_DIR"
 DATA_DIR_ABS="$(cd -- "$DATA_DIR" && pwd -P)"
 [ -n "$BRANCH" ] || fail "GIT_BRANCH must not be empty"
@@ -191,17 +203,13 @@ git_data config user.name "$USER_NAME"
 git_data config user.email "$USER_EMAIL"
 
 if [ -n "$REMOTE_URL" ]; then
-	# Refuse credentials embedded in an HTTP(S) remote URL: git error output
+	# Refuse credentials embedded in an HTTP(S) remote URL (including the
+	# username-only token form, case-insensitive scheme): git error output
 	# could otherwise echo them into logs. Use GIT_ASKPASS or SSH instead.
-	case "$REMOTE_URL" in
-	http://*:*@* | https://*:*@*)
+	lower_remote_url="$(printf '%s' "$REMOTE_URL" | tr '[:upper:]' '[:lower:]')"
+	case "$lower_remote_url" in
+	http://*@* | https://*@*)
 		fail "GIT_REMOTE_URL must not embed credentials; use GIT_ASKPASS (GIT_HTTPS_TOKEN) or SSH"
-		;;
-	esac
-	case "$REMOTE_URL" in
-	*"
-"* | *"	"*)
-		fail "GIT_REMOTE_URL must not contain control characters"
 		;;
 	esac
 fi

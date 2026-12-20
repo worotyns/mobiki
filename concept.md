@@ -1,6 +1,6 @@
 # Mobiki — pełny koncept projektu
 
-> **Status (1.0 RC / MVP):** Ten dokument opisuje pierwotny koncept projektu (po polsku). Aktualny stan funkcji, konfigurację i instrukcję uruchomienia opisuje angielski [`README.md`](README.md); licencja: [`LICENSE`](LICENSE) (MIT).
+> **Status (1.0.0 / MVP):** Ten dokument opisuje pierwotny koncept projektu (po polsku). Aktualny stan funkcji, konfigurację i instrukcję uruchomienia opisuje angielski [`README.md`](README.md); licencja: [`LICENSE`](LICENSE) (MIT).
 
 ## 1. Cel projektu
 

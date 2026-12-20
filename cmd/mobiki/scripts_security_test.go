@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -22,6 +23,39 @@ func shellSyntaxOK(t *testing.T, shell, path string) {
 	out, err := exec.Command(shell, "-n", path).CombinedOutput()
 	if err != nil {
 		t.Fatalf("%s -n %s failed: %v\n%s", shell, path, err, out)
+	}
+}
+
+func TestReleaseWorkflowPinsActionsAndDisablesCredentialPersistence(t *testing.T) {
+	root := repoRoot(t)
+	workflow, err := os.ReadFile(filepath.Join(root, ".github", "workflows", "release.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pinnedUse := regexp.MustCompile(`^uses:\s+\S+@[0-9a-f]{40}(\s|$)`)
+	uses := 0
+	for i, line := range strings.Split(string(workflow), "\n") {
+		trimmed := strings.TrimSpace(line)
+		if !strings.HasPrefix(trimmed, "uses:") {
+			continue
+		}
+		uses++
+		if !pinnedUse.MatchString(trimmed) {
+			t.Errorf("release.yml:%d action is not pinned to a full commit SHA: %s", i+1, trimmed)
+		}
+	}
+	if uses == 0 {
+		t.Fatal("release.yml has no action uses lines")
+	}
+	if got := strings.Count(string(workflow), "persist-credentials: false"); got < 2 {
+		t.Errorf("release.yml persist-credentials: false count = %d, want at least 2 checkout jobs", got)
+	}
+	compose, err := os.ReadFile(filepath.Join(root, "docker-compose.git-backup.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(compose), "alpine/git:latest") {
+		t.Error("docker-compose.git-backup.yml must not use the mutable alpine/git:latest tag")
 	}
 }
 
@@ -64,16 +98,37 @@ func TestGitBackupRejectsCredentialURLAndShellInjection(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(dataDir, "note.txt"), []byte("hello\n"), 0o600); err != nil {
 			t.Fatal(err)
 		}
+		for _, remote := range []string{
+			"https://user:supersecret@example.invalid/repo.git",
+			"HTTPS://ghp_supersecret@example.invalid/repo.git",
+		} {
+			cmd := exec.Command("bash", script, "--data-dir", dataDir, "--branch", "main")
+			cmd.Env = baseEnv("GIT_REMOTE_URL=" + remote)
+			out, err := cmd.CombinedOutput()
+			if err == nil {
+				t.Fatalf("git-backup accepted credentials in URL: %s", out)
+			}
+			if strings.Contains(string(out), "supersecret") {
+				t.Fatalf("git-backup logged embedded credential: %s", out)
+			}
+			if !strings.Contains(string(out), "must not embed credentials") {
+				t.Fatalf("unexpected error output: %s", out)
+			}
+		}
+	})
+
+	t.Run("control characters in environment values are rejected", func(t *testing.T) {
+		dataDir := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dataDir, "note.txt"), []byte("hello\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
 		cmd := exec.Command("bash", script, "--data-dir", dataDir, "--branch", "main")
-		cmd.Env = baseEnv("GIT_REMOTE_URL=https://user:supersecret@example.invalid/repo.git")
+		cmd.Env = baseEnv("GIT_USER_NAME=Alice\n[user]\nname = Evil")
 		out, err := cmd.CombinedOutput()
 		if err == nil {
-			t.Fatalf("git-backup accepted credentials in URL: %s", out)
+			t.Fatalf("git-backup accepted a control character in GIT_USER_NAME: %s", out)
 		}
-		if strings.Contains(string(out), "supersecret") {
-			t.Fatalf("git-backup logged embedded credential: %s", out)
-		}
-		if !strings.Contains(string(out), "must not embed credentials") {
+		if !strings.Contains(string(out), "must not contain control characters") {
 			t.Fatalf("unexpected error output: %s", out)
 		}
 	})
@@ -207,6 +262,28 @@ func TestBackupResticQuotesPathsAndProtectsPasswordFile(t *testing.T) {
 		}
 	})
 
+	t.Run("repository credentials are not logged", func(t *testing.T) {
+		logPath := filepath.Join(t.TempDir(), "restic.log")
+		fake := writeFakeRestic(t, logPath)
+		cmd := exec.Command("bash", script, "backup")
+		cmd.Env = append(os.Environ(),
+			"RESTIC_BIN="+fake,
+			"FAKE_RESTIC_LOG="+logPath,
+			"RESTIC_REPOSITORY=https://user:supersecret@example.invalid/repo",
+			"RESTIC_PASSWORD_FILE="+pw,
+			"MOBIKI_ROOT="+root,
+			"MOBIKI_DATA_DIR="+dataDirName,
+			"MOBIKI_CONFIG_FILE=",
+		)
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("backup-restic failed: %v\n%s", err, out)
+		}
+		if strings.Contains(string(out), "supersecret") {
+			t.Fatalf("backup-restic logged repository credentials: %s", out)
+		}
+	})
+
 	t.Run("option-like data dir stays an absolute target", func(t *testing.T) {
 		optRoot := t.TempDir()
 		realOptRoot, err := filepath.EvalSymlinks(optRoot)
@@ -273,6 +350,34 @@ func TestBackupResticQuotesPathsAndProtectsPasswordFile(t *testing.T) {
 		}
 		if raw, _ := os.ReadFile(logPath); len(raw) != 0 {
 			t.Fatalf("restic was invoked despite unsafe password file: %s", raw)
+		}
+	})
+
+	t.Run("control characters in host or tag are rejected", func(t *testing.T) {
+		for _, envKey := range []string{"RESTIC_HOST", "RESTIC_TAG"} {
+			logPath := filepath.Join(t.TempDir(), "restic.log")
+			fake := writeFakeRestic(t, logPath)
+			cmd := exec.Command("bash", script, "backup")
+			cmd.Env = append(os.Environ(),
+				"RESTIC_BIN="+fake,
+				"FAKE_RESTIC_LOG="+logPath,
+				"RESTIC_REPOSITORY=test-repo",
+				"RESTIC_PASSWORD_FILE="+pw,
+				envKey+"=evil\n--trailing",
+				"MOBIKI_ROOT="+root,
+				"MOBIKI_DATA_DIR="+dataDirName,
+				"MOBIKI_CONFIG_FILE=",
+			)
+			out, err := cmd.CombinedOutput()
+			if err == nil {
+				t.Fatalf("backup-restic accepted control characters in %s: %s", envKey, out)
+			}
+			if !strings.Contains(string(out), "must not") {
+				t.Fatalf("unexpected error output for %s: %s", envKey, out)
+			}
+			if raw, _ := os.ReadFile(logPath); len(raw) != 0 {
+				t.Fatalf("restic was invoked despite unsafe %s: %s", envKey, raw)
+			}
 		}
 	})
 }

@@ -1,4 +1,4 @@
-# Mobiki E2E (1.0 RC2)
+# Mobiki E2E (1.0.0)
 
 The end-to-end suite exercises the whole Mobiki UI in a mobile browser viewport
 (390×844, deviceScaleFactor 2, mobile + touch) against a **fresh temporary
@@ -33,10 +33,9 @@ Useful environment variables:
 - `MOBIKI_E2E_PODMAN_BUILD=1` — run `podman build -t mobiki:e2e-smoke .` at the end
 
 The runner logs every step, writes `last-run.json` next to the screenshots and
-updates screenshots in `docs/e2e/1.0-rc2/`. E2E artifacts (`docs/e2e/`) are
-kept locally and ignored by Git; upload selected screenshots/reports to the
-relevant GitHub issue instead of committing them. The runner exits non-zero on
-the first failure.
+updates screenshots and `last-run.json` in `docs/e2e/1.0.0/` (committed to the
+repository so contributors can review the evaluated mobile UI). The runner
+exits non-zero on the first failure.
 
 ## What is created at runtime
 
@@ -75,8 +74,8 @@ old credential), then logs out and logs in with the newly created credential.
   embeds + local WebM), Mermaid source, undo/redo, autosave + draft reload,
   publish, edit lock 423, v2 edit, history, revision, diff, restore v1 → v3,
   clean `page.md` without block markers and block IDs in `page.json`.
-- Display name: validation, change to `Bolec Testowy`, transitional
-  `Bolec Testowy (Mateusz Worotyński)` rendering, `BT` initials, public profile
+- Display name: validation, change to `Kowal Testowy`, transitional
+  `Kowal Testowy (Jan Kowalski)` rendering, `KT` initials, public profile
   without self controls.
 - MCP: profile UI token generation (search+edit and search-only), one-time
   token/config snippet, masked screenshots, reload hides token, JSON-RPC

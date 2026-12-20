@@ -142,6 +142,12 @@ require_restic_env() {
   if [[ -n "${RESTIC_TAG:-}" && "${RESTIC_TAG}" == -* ]]; then
     die "RESTIC_TAG must not start with '-'"
   fi
+  if [[ "${HOST}" == *[[:cntrl:]]* ]]; then
+    die "RESTIC_HOST must not contain control characters"
+  fi
+  if [[ "${TAG}" == *[[:cntrl:]]* ]]; then
+    die "RESTIC_TAG must not contain control characters"
+  fi
 }
 
 # Resolve data/config paths and build the backup target and exclusion lists.
@@ -240,6 +246,10 @@ cmd_backup() {
   prepare_targets
 
   local repo_label="${RESTIC_REPOSITORY:-${RESTIC_REPOSITORY_FILE:-<repository>}}"
+  if [[ "${repo_label}" == *@* ]]; then
+    # Do not echo credentials or user info embedded in a repository URL.
+    repo_label="<repository>"
+  fi
   info "Backing up Mobiki data to ${repo_label}"
   if "${RESTIC_BIN}" backup \
     --host "${HOST}" \

@@ -1,10 +1,10 @@
 #!/usr/bin/env node
-// Mobiki end-to-end test runner (1.0 RC2, issue #38).
+// Mobiki end-to-end test runner (1.0, issue #38).
 //
 // Runs against a fresh temporary data directory seeded with `mobiki seed -lang pl`,
 // using the system Chrome/Chromium through playwright-core (no bundled browser).
 // Authentication uses a CDP virtual WebAuthn authenticator (no test-only bypass).
-// Screenshots are written to docs/e2e/1.0-rc2/.
+// Screenshots are written to docs/e2e/1.0.0/.
 
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
@@ -18,7 +18,7 @@ import { chromium } from 'playwright-core';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const fixturesDir = path.join(repoRoot, 'e2e', 'fixtures');
-const shotsDir = path.join(repoRoot, 'docs', 'e2e', '1.0-rc2');
+const shotsDir = path.join(repoRoot, 'docs', 'e2e', '1.0.0');
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 
 fs.mkdirSync(shotsDir, { recursive: true });
@@ -92,18 +92,32 @@ function findChrome() {
 }
 
 function assertNoOverflow(label) {
-  return page.evaluate(() => ({
-    innerWidth: window.innerWidth,
-    docScrollWidth: document.documentElement.scrollWidth,
-    bodyScrollWidth: document.body ? document.body.scrollWidth : 0,
-  })).then((dims) => {
+  return page.evaluate(() => {
+    const visualWidth = window.visualViewport ? window.visualViewport.width : window.innerWidth;
+    const viewport = Math.min(window.innerWidth, visualWidth || window.innerWidth);
+    const overflowers = [...document.querySelectorAll('body *')]
+      .map((el) => ({ el, rect: el.getBoundingClientRect() }))
+      .filter(({ rect }) => rect.right > viewport + 1 || rect.width > viewport + 1)
+      .slice(0, 8)
+      .map(({ el, rect }) => `${el.tagName.toLowerCase()}${el.id ? '#' + el.id : ''}${typeof el.className === 'string' && el.className ? '.' + el.className.trim().replace(/\s+/g, '.') : ''} (w=${Math.round(rect.width)}, right=${Math.round(rect.right)})`);
+    return {
+      innerWidth: window.innerWidth,
+      viewport,
+      docScrollWidth: document.documentElement.scrollWidth,
+      bodyScrollWidth: document.body ? document.body.scrollWidth : 0,
+      overflowers,
+    };
+  }).then((dims) => {
+    // On mobile emulation window.innerWidth can expand to the layout viewport
+    // when content overflows; visualViewport stays at the device width.
+    const detail = dims.overflowers.length ? `; overflowing: ${dims.overflowers.join(', ')}` : '';
     assert.ok(
-      dims.docScrollWidth <= dims.innerWidth + 1,
-      `${label}: horizontal overflow (document ${dims.docScrollWidth} > viewport ${dims.innerWidth})`,
+      dims.docScrollWidth <= dims.viewport + 1,
+      `${label}: horizontal overflow (document ${dims.docScrollWidth} > viewport ${dims.viewport}${detail})`,
     );
     assert.ok(
-      dims.bodyScrollWidth <= dims.innerWidth + 1,
-      `${label}: horizontal overflow (body ${dims.bodyScrollWidth} > viewport ${dims.innerWidth})`,
+      dims.bodyScrollWidth <= dims.viewport + 1,
+      `${label}: horizontal overflow (body ${dims.bodyScrollWidth} > viewport ${dims.viewport}${detail})`,
     );
   });
 }
@@ -539,17 +553,17 @@ async function main() {
     await shot('03-register-validation');
 
     // Real passkey registration with virtual authenticator.
-    await page.fill('#register-display-name', 'Mateusz Worotyński');
+    await page.fill('#register-display-name', 'Jan Kowalski');
     await page.click('#passkey-register-button');
     await page.waitForURL(`${baseUrl}/`, { timeout: 20000 });
     await page.waitForSelector('.avatar');
-    assert.equal((await page.locator('.avatar').textContent()).trim(), 'MW');
+    assert.equal((await page.locator('.avatar').textContent()).trim(), 'JK');
     assert.equal(await page.locator('.avatar').getAttribute('href').then((h) => h.startsWith('/author/author-')), true);
     mainAuthorId = (await page.locator('.avatar').getAttribute('href')).split('/').pop();
 
     // Old display name doesn't leak into header links.
     const headerText = await page.locator('.site-header').innerText();
-    assert.ok(!headerText.includes('Mateusz Worotyński'), 'header must not show the author name');
+    assert.ok(!headerText.includes('Jan Kowalski'), 'header must not show the author name');
     assertNoConsoleErrors();
   });
 
@@ -592,7 +606,7 @@ async function main() {
 
     // Profile is reachable from the avatar; Sign out lives only in the profile.
     await goto(`/author/${mainAuthorId}`);
-    assert.equal(await page.locator('h1').textContent(), 'Mateusz Worotyński');
+    assert.equal(await page.locator('h1').textContent(), 'Jan Kowalski');
     assert.ok(await page.locator('.site-header a[href="/logout"]').count() === 0, 'no sign out link in header');
     assert.ok(await page.locator('.site-footer a[href="/logout"]').count() === 0, 'no sign out link in footer');
     assert.ok(await page.locator('.site-header').innerText().then((t) => !t.includes('Sign out')));
@@ -657,7 +671,7 @@ async function main() {
     await page.waitForURL(`${baseUrl}/create`, { timeout: 20000 });
     assert.equal(await page.locator('h1').textContent(), 'Create page');
     await goto('/');
-    assert.equal((await page.locator('.avatar').textContent()).trim(), 'MW');
+    assert.equal((await page.locator('.avatar').textContent()).trim(), 'JK');
 
     // Add another passkey on the profile. Clear only the virtual authenticator
     // credentials (server keeps the old credential) so a second credential is
@@ -679,7 +693,7 @@ async function main() {
     await goto('/login');
     await page.click('#passkey-login-button');
     await page.waitForURL(`${baseUrl}/`, { timeout: 20000 });
-    assert.equal((await page.locator('.avatar').textContent()).trim(), 'MW');
+    assert.equal((await page.locator('.avatar').textContent()).trim(), 'JK');
 
     // Duplicate display name in a separate browser context gets a #2 suffix.
     const dupContext = await browser.newContext({
@@ -695,13 +709,13 @@ async function main() {
       contextPage.on('console', (m) => { if (m.type() === 'error') dupConsoleErrors.push(m.text()); });
       contextPage.on('pageerror', (e) => dupConsoleErrors.push(`pageerror: ${e.message}`));
       await contextPage.goto(`${baseUrl}/register`, { waitUntil: 'load' });
-      await contextPage.fill('#register-display-name', 'Mateusz Worotyński');
+      await contextPage.fill('#register-display-name', 'Jan Kowalski');
       await contextPage.click('#passkey-register-button');
       await contextPage.waitForURL(`${baseUrl}/`, { timeout: 20000 });
       const dupAuthorUrl = await contextPage.locator('.avatar').getAttribute('href');
       assert.notEqual(dupAuthorUrl, `/author/${mainAuthorId}`);
       await contextPage.goto(`${baseUrl}${dupAuthorUrl}`, { waitUntil: 'load' });
-      assert.equal(await contextPage.locator('h1').textContent(), 'Mateusz Worotyński #2');
+      assert.equal(await contextPage.locator('h1').textContent(), 'Jan Kowalski #2');
       await contextPage.screenshot({ path: path.join(shotsDir, '04-author-duplicate-suffix.png'), animations: 'disabled' });
       assert.deepEqual(dupConsoleErrors, []);
     } finally {
@@ -892,62 +906,6 @@ async function main() {
     assert.equal(await page.locator('[data-video-action="upload"]').count(), 1);
     assert.equal(await page.locator('[data-video-action="cancel"]').count(), 1);
     await shot('07-editor-video-dialog');
-    if (process.env.MOBIKI_E2E_DEBUG_DIALOG) {
-      const dialogDiag = await page.evaluate(() => {
-        const btn = document.querySelector('[data-video-action="embed"]');
-        const dialog = document.querySelector('.mobiki-video-dialog');
-        const backdrop = document.querySelector('.mobiki-video-dialog-backdrop');
-        const rect = (el) => {
-          const r = el.getBoundingClientRect();
-          return { x: r.x, y: r.y, w: r.width, h: r.height };
-        };
-        const b = btn.getBoundingClientRect();
-        const cx = b.x + b.width / 2;
-        const cy = b.y + b.height / 2;
-        const top = document.elementFromPoint(cx, cy);
-        const style = (el) => ({
-          pointerEvents: getComputedStyle(el).pointerEvents,
-          zIndex: getComputedStyle(el).zIndex,
-          position: getComputedStyle(el).position,
-          overflow: getComputedStyle(el).overflow,
-        });
-        const wide = [...document.querySelectorAll('body *')]
-          .map((el) => ({ el, r: el.getBoundingClientRect() }))
-          .filter(({ r }) => r.width > 400 || r.right > 950)
-          .slice(0, 15)
-          .map(({ el, r }) => ({
-            tag: el.tagName,
-            id: el.id,
-            cls: typeof el.className === 'string' ? el.className : '',
-            w: Math.round(r.width),
-            left: Math.round(r.left),
-            right: Math.round(r.right),
-          }));
-        return {
-          innerWidth,
-          innerHeight,
-          scrollX,
-          scrollY,
-          visualViewport: visualViewport
-            ? { width: visualViewport.width, height: visualViewport.height, scale: visualViewport.scale }
-            : null,
-          docScrollWidth: document.documentElement.scrollWidth,
-          bodyScrollWidth: document.body ? document.body.scrollWidth : 0,
-          wide,
-          btn: rect(btn),
-          dialog: rect(dialog),
-          backdrop: rect(backdrop),
-          center: { cx, cy },
-          top: top ? { tag: top.tagName, cls: top.className } : null,
-          btnStyle: style(btn),
-          dialogStyle: style(dialog),
-          backdropStyle: style(backdrop),
-          backdrops: document.querySelectorAll('.mobiki-video-dialog-backdrop').length,
-        };
-      });
-      console.log('DIALOG_DIAG', JSON.stringify(dialogDiag, null, 2));
-    }
-
     await answerDialog('https://www.youtube.com/watch?v=dQw4w9WgXcQ', () => page.click('[data-video-action="embed"]'));
     await page.waitForFunction(() => document.querySelectorAll('.ProseMirror iframe').length === 1);
     assert.match(await pm.locator('iframe').first().getAttribute('src'), /^https:\/\/www\.youtube-nocookie\.com\/embed\/dQw4w9WgXcQ$/);
@@ -1062,7 +1020,7 @@ async function main() {
       assert.equal(lockedResponse.status(), 423);
       assert.equal(await contextPage.locator('h1').textContent(), 'Page is being edited');
       const lockedText = await contextPage.locator('main').innerText();
-      assert.ok(lockedText.includes('Mateusz Worotyński'));
+      assert.ok(lockedText.includes('Jan Kowalski'));
       assert.ok(lockedText.includes('Try again after the edit lock expires.'));
       await contextPage.screenshot({ path: path.join(shotsDir, '09b-edit-locked.png'), animations: 'disabled' });
       assert.deepEqual(lockErrors.filter((text) => !/status of 423/.test(text)), []);
@@ -1112,8 +1070,11 @@ async function main() {
     await waitMermaidRendered();
     assert.ok(await prose.locator('.mermaid-output svg').count() === 1, 'Mermaid SVG was not rendered');
     assert.equal(await prose.locator('.mermaid-output script, .mermaid-output iframe, .mermaid-output img').count(), 0);
+    assert.equal(await prose.locator('.mermaid-output foreignObject').count(), 0, 'Mermaid labels must use SVG text, not foreignObject');
+    const diagramText = await prose.locator('.mermaid-output svg').textContent();
+    assert.ok(diagramText.includes('Start') && diagramText.includes('Koniec'), `Mermaid diagram labels missing: ${diagramText}`);
     assert.ok(stepRequests.some((url) => url.includes('/static/js/mermaid.bundle.js')), 'Mermaid bundle was not lazy-loaded');
-    assert.match(await page.locator('.page-meta').innerText(), /Mateusz Worotyński/);
+    assert.match(await page.locator('.page-meta').innerText(), /Jan Kowalski/);
 
     // Asset headers.
     const assetChecks = await page.evaluate(async () => {
@@ -1291,7 +1252,7 @@ async function main() {
   // -------------------------------------------------------------------------
   await step('display-name-change-and-profile', async () => {
     await goto(`/author/${mainAuthorId}`);
-    assert.equal(await page.locator('h1').textContent(), 'Mateusz Worotyński');
+    assert.equal(await page.locator('h1').textContent(), 'Jan Kowalski');
     assert.ok(await page.locator('#account-heading').count() === 1);
     assert.equal(await page.locator('#passkey-add-button').count(), 1);
     assert.equal(await page.locator('a[href="/logout"]').filter({ hasText: 'Sign out' }).count(), 1);
@@ -1301,27 +1262,27 @@ async function main() {
     assert.equal(await page.locator('#stats-heading').count(), 1);
 
     // Invalid single-word display name rejected.
-    await page.fill('#display-name-new', 'Bolec');
+    await page.fill('#display-name-new', 'Kowal');
     await page.click('form[action$="/display-name"] button[type="submit"]');
     await page.waitForFunction(() => document.querySelector('.form-error') !== null);
-    assert.equal(await page.locator('h1').textContent(), 'Mateusz Worotyński');
+    assert.equal(await page.locator('h1').textContent(), 'Jan Kowalski');
 
     // Valid change.
-    await page.fill('#display-name-new', 'Bolec Testowy');
+    await page.fill('#display-name-new', 'Kowal Testowy');
     await Promise.all([
       page.waitForURL(`**/author/${mainAuthorId}?name_changed=1`, { timeout: 15000 }),
       page.click('form[action$="/display-name"] button[type="submit"]'),
     ]);
-    const visibleName = 'Bolec Testowy (Mateusz Worotyński)';
+    const visibleName = 'Kowal Testowy (Jan Kowalski)';
     assert.equal(await page.locator('h1').textContent(), visibleName);
     assert.equal((await page.locator('.banner-success').innerText()).includes('Display name changed'), true);
-    assert.equal((await page.locator('.avatar').textContent()).trim(), 'BT');
+    assert.equal((await page.locator('.avatar').textContent()).trim(), 'KT');
 
     // New name + previous name visible on page/revision/history author links.
     await goto(`/${richPath}`);
-    assert.match(await page.locator('.page-meta').innerText(), /Bolec Testowy \(Mateusz Worotyński\)/);
+    assert.match(await page.locator('.page-meta').innerText(), /Kowal Testowy \(Jan Kowalski\)/);
     await goto(`/${richPath}/history`);
-    assert.match(await page.locator('table.data-table tbody').innerText(), /Bolec Testowy \(Mateusz Worotyński\)/);
+    assert.match(await page.locator('table.data-table tbody').innerText(), /Kowal Testowy \(Jan Kowalski\)/);
 
     // Stats are non-zero for the author after publishing.
     await goto(`/author/${mainAuthorId}`);
@@ -1468,7 +1429,7 @@ async function main() {
     assert.equal(result.structuredContent.path, 'wiadomosci/e2e');
     assert.equal(result.structuredContent.revision, 1);
     assert.ok(result.structuredContent.block_ids.length >= 3);
-    assert.equal(result.structuredContent.author, 'Bolec Testowy (Mateusz Worotyński)');
+    assert.equal(result.structuredContent.author, 'Kowal Testowy (Jan Kowalski)');
 
     result = await mcpTool(token1, 'create_page', {
       path: 'spotted/port',
@@ -1528,7 +1489,7 @@ async function main() {
     assert.equal(result.isError, undefined);
     assert.equal(result.structuredContent.revision, 1);
     assert.match(result.structuredContent.content, /Utworzone przez MCP/);
-    assert.equal(result.structuredContent.author, 'Bolec Testowy (Mateusz Worotyński)');
+    assert.equal(result.structuredContent.author, 'Kowal Testowy (Jan Kowalski)');
     assert.equal(result.structuredContent.url, `${baseUrl}/wiadomosci/e2e`);
 
     result = await mcpTool(token1, 'search_page', { query: 'Utworzone przez MCP', limit: 5 });
@@ -1641,10 +1602,10 @@ async function main() {
     assert.ok((await page.locator('.brand').innerText()).includes('Mobiki E2E'));
     assert.equal(await page.locator('.site-header #header-search').count(), 1);
     assert.equal(await page.locator('.site-header form.search-form-header').getAttribute('action'), '/search');
-    assert.equal((await page.locator('.avatar').textContent()).trim(), 'BT');
+    assert.equal((await page.locator('.avatar').textContent()).trim(), 'KT');
     assert.equal(await page.locator('.avatar').getAttribute('href'), `/author/${mainAuthorId}`);
     const headerText = await page.locator('.site-header').innerText();
-    assert.ok(!headerText.includes('Bolec Testowy'), 'header must not show display name');
+    assert.ok(!headerText.includes('Kowal Testowy'), 'header must not show display name');
     assert.ok(!headerText.includes('Sign out'), 'header must not show sign out');
     assert.equal(await page.locator('.site-header a[href="/logout"]').count(), 0);
     assert.equal(await page.locator('.site-footer a[href="/logout"]').count(), 0);
@@ -1657,7 +1618,7 @@ async function main() {
     assert.deepEqual(cardTitles.slice(0, 3), ['Wiadomości', 'Lokale', 'Spotted']);
     assert.match(await page.locator('.home-sections').innerText(), /Aktualności i komunikaty/);
     assert.ok((await page.locator('.home-recent').innerText()).includes('Strona testowa E2E'));
-    assert.ok((await page.locator('.home-recent').innerText()).includes('Bolec Testowy (Mateusz Worotyński)'));
+    assert.ok((await page.locator('.home-recent').innerText()).includes('Kowal Testowy (Jan Kowalski)'));
 
     // Footer links and attribution.
     const footerText = await page.locator('.site-footer').innerText();
@@ -1667,9 +1628,11 @@ async function main() {
     for (const href of ['/index', '/recent', '/random', '/create', '/on-this-day', '/contributions', '#top']) {
       assert.ok(await page.locator(`.site-footer a[href="${href}"]`).count() === 1, `footer link ${href}`);
     }
+    assert.match(footerText, /Powered by\s+Mobiki/);
+    assert.equal(footerText.includes('©'), false, 'footer should not contain copyright text');
     const attribution = page.locator('.site-footer a.external-link');
     assert.equal(await attribution.getAttribute('href'), 'https://github.com/worotyns/mobiki');
-    assert.match(await attribution.innerText(), /worotyns\/mobiki/);
+    assert.equal((await attribution.innerText()).trim(), 'Mobiki');
     assert.equal(await page.locator('#top').count(), 1);
     await assertNoOverflow('/');
     await shot('19-home', { fullPage: true, jpeg: true });
@@ -1736,7 +1699,7 @@ async function main() {
     assert.equal(await page.locator('.page-header h1').textContent(), 'Recent changes');
     const recentText = await page.locator('main').innerText();
     assert.ok(recentText.includes('Strona MCP E2E') || recentText.includes('Port w E2E'));
-    assert.ok(recentText.includes('Bolec Testowy (Mateusz Worotyński)'));
+    assert.ok(recentText.includes('Kowal Testowy (Jan Kowalski)'));
     await assertNoOverflow('/recent');
     await shot('23-recent');
 
@@ -1934,7 +1897,7 @@ async function main() {
       await contextPage.click('#passkey-register-button');
       await contextPage.waitForURL(`${baseUrl}/`, { timeout: 20000 });
       await contextPage.goto(`${baseUrl}/author/${mainAuthorId}`, { waitUntil: 'load' });
-      assert.equal(await contextPage.locator('h1').textContent(), 'Bolec Testowy (Mateusz Worotyński)');
+      assert.equal(await contextPage.locator('h1').textContent(), 'Kowal Testowy (Jan Kowalski)');
       assert.equal(await contextPage.locator('#account-heading').count(), 0);
       assert.equal(await contextPage.locator('#mcp-heading').count(), 0);
       assert.equal(await contextPage.locator('#display-name-heading').count(), 0);

@@ -207,16 +207,16 @@ func TestBeginRegistrationOptions(t *testing.T) {
 
 func TestBeginRegistrationDoesNotReserveDisplayName(t *testing.T) {
 	svc := newTestService(t, nil)
-	first, _, err := svc.BeginRegistration("Mateusz Worotyński")
+	first, _, err := svc.BeginRegistration("Jan Kowalski")
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, _, err := svc.BeginRegistration("  Mateusz   Worotyński ")
+	second, _, err := svc.BeginRegistration("  Jan   Kowalski ")
 	if err != nil {
 		t.Fatal(err)
 	}
 	for i, creation := range []*protocol.CredentialCreation{first, second} {
-		if creation.Response.User.DisplayName != "Mateusz Worotyński" {
+		if creation.Response.User.DisplayName != "Jan Kowalski" {
 			t.Fatalf("begin %d display name = %q, want base without suffix", i, creation.Response.User.DisplayName)
 		}
 	}

@@ -37,6 +37,10 @@ const (
 	// detection. It matches the Ogg codec scan window; the rest of the stream
 	// is copied directly to staging on disk.
 	sniffBytes = 64 << 10
+
+	// maxAssetMetaBytes bounds asset.json reads (notably from S3 backends) so
+	// a corrupt or tampered object cannot exhaust server memory.
+	maxAssetMetaBytes = 1 << 20
 )
 
 var (
@@ -515,10 +519,13 @@ func (s *Store) loadMetaBackend(assetID string) (*AssetMeta, error) {
 			}
 			return nil, wrapBackendError("get metadata", err)
 		}
-		data, readErr := io.ReadAll(rc)
+		data, readErr := io.ReadAll(io.LimitReader(rc, maxAssetMetaBytes+1))
 		_ = rc.Close()
 		if readErr != nil {
 			return nil, fmt.Errorf("%w: read asset.json: %v", ErrCorrupt, readErr)
+		}
+		if len(data) > maxAssetMetaBytes {
+			return nil, fmt.Errorf("%w: asset.json exceeds size limit", ErrCorrupt)
 		}
 		var meta AssetMeta
 		if err := json.Unmarshal(data, &meta); err != nil {

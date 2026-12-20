@@ -37,9 +37,9 @@ func footerHTML(t *testing.T, body string) string {
 
 func TestInitialsFor(t *testing.T) {
 	cases := map[string]string{
-		"Mateusz Worotyński":     "MW",
-		"Mateusz Worotyński #2":  "MW",
-		"Mateusz Worotyński #12": "MW",
+		"Jan Kowalski":           "JK",
+		"Jan Kowalski #2":        "JK",
+		"Jan Kowalski #12":       "JK",
 		"Alice":                  "A",
 		"Alice #2":               "A",
 		"  jan   kowalski  ":     "JK",
@@ -63,7 +63,7 @@ func TestHeaderAuthenticatedAndAnonymous(t *testing.T) {
 	env := newTestEnv(t, func(c *envConfig) {
 		c.siteName = "Moja Wiki"
 	})
-	const displayName = "Mateusz Worotyński"
+	const displayName = "Jan Kowalski"
 	env.addAuthor("author-aaaaaa", displayName)
 	_, cookie := env.sessionFor("author-aaaaaa")
 
@@ -86,7 +86,7 @@ func TestHeaderAuthenticatedAndAnonymous(t *testing.T) {
 		`class="avatar"`,
 		`aria-label="Your profile"`,
 		`title="Profile"`,
-		`>MW</a>`,
+		`>JK</a>`,
 	} {
 		if !strings.Contains(header, want) {
 			t.Errorf("signed-in header missing %q:\n%s", want, header)
@@ -167,8 +167,8 @@ func TestFooterLinksAttributionAndTopAnchor(t *testing.T) {
 			t.Errorf("footer must not contain %q:\n%s", bad, footer)
 		}
 	}
-	if !strings.Contains(footer, "©") || !strings.Contains(footer, "Custom Wiki") {
-		t.Errorf("footer missing copyright/site name:\n%s", footer)
+	if !strings.Contains(footer, "Powered by") || strings.Contains(footer, "©") {
+		t.Errorf("footer should say Powered by Mobiki without copyright:\n%s", footer)
 	}
 
 	const repoURL = "https://github.com/worotyns/mobiki"
@@ -192,8 +192,11 @@ func TestFooterLinksAttributionAndTopAnchor(t *testing.T) {
 	if strings.Contains(anchor, "target=") {
 		t.Errorf("attribution link must not use target: %s", anchor)
 	}
-	if !strings.Contains(anchor, "Mobiki") || !strings.Contains(anchor, "worotyns/mobiki") {
-		t.Errorf("attribution link missing readable project name: %s", anchor)
+	if !strings.Contains(anchor, ">Mobiki</a>") {
+		t.Errorf("attribution link should say Mobiki: %s", anchor)
+	}
+	if !strings.Contains(footer, "Powered by <a") {
+		t.Errorf("footer missing Powered by label before attribution link:\n%s", footer)
 	}
 
 	// Footer targets that exist all resolve.

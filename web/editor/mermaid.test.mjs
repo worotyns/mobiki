@@ -123,6 +123,7 @@ test('mermaid config enforces strict security, startOnLoad false and determinist
   assert.equal(light.startOnLoad, false);
   assert.equal(light.securityLevel, 'strict');
   assert.equal(light.theme, 'default');
+  assert.equal(light.htmlLabels, false);
   assert.equal(light.flowchart.htmlLabels, false);
   assert.equal(light.flowchart.useMaxWidth, true);
   assert.equal(light.class.htmlLabels, false);
@@ -155,7 +156,11 @@ test('sanitizeSvgElement removes scripts, embeds, event handlers and javascript 
   const foreign = makeSvgNode('foreignObject', {});
   const feImage = makeSvgNode('feImage', { href: 'https://evil.example/pixel.svg' });
   const srcNode = makeSvgNode('rect', { src: 'https://evil.example/x' });
+  const filterNode = makeSvgNode('rect', { filter: 'url(https://evil.example/f.svg#x)' });
+  const clipNode = makeSvgNode('rect', { 'clip-path': 'url(#clip)' });
   const cssEscapeStyle = makeSvgNode('style', {}, { text: '.x { background: url(\\68 ttps://evil.example/x); }' });
+  const cssImageSetStyle = makeSvgNode('style', {}, { text: '#x { background-image: image-set("https://evil.example/x.png" 1x); }' });
+  const cssImageStyle = makeSvgNode('style', {}, { text: '#x { background: image("https://evil.example/x.png"); }' });
   const safeStyle = makeSvgNode('style', {}, { text: '#diagram .node rect { fill: #ECECFF; }' });
   const unsafeStyle = makeSvgNode('style', {}, { text: '@import url(https://evil.example/x.css);' });
   const descendants = [
@@ -171,8 +176,12 @@ test('sanitizeSvgElement removes scripts, embeds, event handlers and javascript 
     foreign,
     feImage,
     srcNode,
+    filterNode,
+    clipNode,
     safeStyle,
     cssEscapeStyle,
+    cssImageSetStyle,
+    cssImageStyle,
     unsafeStyle,
   ];
   const root = makeSvgNode(
@@ -199,8 +208,12 @@ test('sanitizeSvgElement removes scripts, embeds, event handlers and javascript 
   assert.equal(foreign.removed, true);
   assert.equal(feImage.removed, true);
   assert.equal(srcNode.attrs.src, undefined);
+  assert.equal(filterNode.attrs.filter, undefined);
+  assert.equal(clipNode.attrs['clip-path'], 'url(#clip)');
   assert.equal(safeStyle.removed, false);
   assert.equal(cssEscapeStyle.removed, true);
+  assert.equal(cssImageSetStyle.removed, true);
+  assert.equal(cssImageStyle.removed, true);
   assert.equal(unsafeStyle.removed, true);
 
   assert.equal(isUnsafeSvgUrl('javascript:alert(1)'), true);

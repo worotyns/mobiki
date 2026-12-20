@@ -14,9 +14,11 @@ config.json
 secrets
 sessions
 bin
+prod
 tmp
 temp
 cache
+docs/e2e
 *.log
 *.pid
 *.tmp

@@ -2,8 +2,11 @@ package web
 
 import (
 	"bytes"
+	"mime/multipart"
 	"net/http"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -214,5 +217,111 @@ func TestHeartbeatIsBoundToLockOwner(t *testing.T) {
 	rec = env.postJSON(bobSess, bobCookie, "/api/heartbeat", map[string]any{"page_id": pageID, "token": token})
 	if rec.Code != http.StatusForbidden || decodeJSONBody(t, rec)["code"] != "forbidden" {
 		t.Fatalf("bob heartbeat with alice token = %d body=%s", rec.Code, rec.Body.String())
+	}
+}
+
+func uploadMultipartWithParts(t *testing.T, fields int, includeFile bool) ([]byte, string) {
+	t.Helper()
+	var buf bytes.Buffer
+	w := multipart.NewWriter(&buf)
+	for i := 0; i < fields; i++ {
+		if err := w.WriteField("meta", "value"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if includeFile {
+		part, err := w.CreateFormFile("file", "pixel.png")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := part.Write(tinyPNG(t)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes(), w.FormDataContentType()
+}
+
+func TestUploadRejectsTooManyMultipartParts(t *testing.T) {
+	env := newTestEnv(t, func(c *envConfig) { c.maxAssetBytes = 512 })
+	env.addAuthor("author-aaaaaa", "Alice Smith")
+	sess, cookie := env.sessionFor("author-aaaaaa")
+
+	body, ct := uploadMultipartWithParts(t, maxUploadMultipartParts, true)
+	rec := env.doRequest(http.MethodPost, "/api/assets", body, ct, []*http.Cookie{cookie},
+		map[string]string{"X-CSRF-Token": sess.CSRFToken}, "")
+	if rec.Code != http.StatusBadRequest || decodeJSONBody(t, rec)["code"] != "invalid_upload" {
+		t.Fatalf("too many multipart parts = %d body=%s", rec.Code, rec.Body.String())
+	}
+	if entries, err := os.ReadDir(filepath.Join(env.dir, "upload-jobs", "staging")); err != nil || len(entries) != 0 {
+		t.Fatalf("staging leftovers after rejected flood: %v err=%v", entries, err)
+	}
+
+	// The limit boundary still accepts a normal multipart request with a few
+	// metadata fields before the file part.
+	body, ct = uploadMultipartWithParts(t, 3, true)
+	rec = env.doRequest(http.MethodPost, "/api/assets", body, ct, []*http.Cookie{cookie},
+		map[string]string{"X-CSRF-Token": sess.CSRFToken}, "")
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("multipart with metadata fields = %d body=%s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestCSRFMultipartFormTempFilesAreCleanedUp(t *testing.T) {
+	tmpDir := t.TempDir()
+	t.Setenv("TMPDIR", tmpDir)
+	env := newTestEnv(t, func(c *envConfig) { c.maxAssetBytes = 4 << 20 })
+	env.addAuthor("author-aaaaaa", "Alice Smith")
+	sess, cookie := env.sessionFor("author-aaaaaa")
+
+	build := func(csrf string) ([]byte, string) {
+		var buf bytes.Buffer
+		w := multipart.NewWriter(&buf)
+		if err := w.WriteField("csrf_token", csrf); err != nil {
+			t.Fatal(err)
+		}
+		part, err := w.CreateFormFile("other", "blob.bin")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := part.Write(bytes.Repeat([]byte("a"), (1<<20)+4096)); err != nil {
+			t.Fatal(err)
+		}
+		if err := w.Close(); err != nil {
+			t.Fatal(err)
+		}
+		return buf.Bytes(), w.FormDataContentType()
+	}
+
+	// Valid form token falls into ParseMultipartForm (>1 MiB spills to a temp
+	// file); handler returns 400 missing file, and the temp file must be gone.
+	body, ct := build(sess.CSRFToken)
+	rec := env.doRequest(http.MethodPost, "/api/assets", body, ct, []*http.Cookie{cookie}, nil, "")
+	if rec.Code != http.StatusBadRequest || decodeJSONBody(t, rec)["code"] != "missing_file" {
+		t.Fatalf("form-token upload without file field = %d body=%s", rec.Code, rec.Body.String())
+	}
+	assertNoMultipartTempFiles(t, tmpDir)
+
+	// Invalid form token also parsed the body; cleanup must run on rejection.
+	body, ct = build("wrong-csrf-token")
+	rec = env.doRequest(http.MethodPost, "/api/assets", body, ct, []*http.Cookie{cookie}, nil, "")
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("invalid form-token upload = %d body=%s", rec.Code, rec.Body.String())
+	}
+	assertNoMultipartTempFiles(t, tmpDir)
+}
+
+func assertNoMultipartTempFiles(t *testing.T, dir string) {
+	t.Helper()
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range entries {
+		if strings.HasPrefix(entry.Name(), "multipart-") {
+			t.Fatalf("multipart temp file leaked after request: %s", filepath.Join(dir, entry.Name()))
+		}
 	}
 }

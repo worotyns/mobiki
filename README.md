@@ -11,7 +11,7 @@ Mobiki is a lightweight, mobile-first, self-hosted wiki engine written in Go. It
 - **Mobile-first PWA** — responsive UI and an installable app whose service worker caches only static assets.
 - **Open source** — released under the [MIT License](LICENSE).
 
-**Status:** 1.0 release candidate (MVP). The feature set is stable for a 1.0 RC; see [Non-goals and limitations](#non-goals-and-limitations) for the deliberate scope boundaries.
+**Status:** 1.0.0 (MVP). The feature set is stable for 1.0.0; see [Non-goals and limitations](#non-goals-and-limitations) for the deliberate scope boundaries.
 
 ## Contents
 
@@ -185,7 +185,7 @@ Available tags (semver tags pushed to the repository, e.g. `v1.0.0`):
 
 - pinned release such as `1.0.0` (recommended),
 - moving tracks `1.0`, `1`, and `latest` for stable releases only,
-- exact pre-release tags such as `1.0.0-rc.1` (never `latest` or moving tracks),
+- exact prerelease tags such as `1.2.3-beta.1` (never `latest` or moving tracks),
 - `sha-<short>` for the exact commit.
 
 The release workflow builds and pushes the image with provenance and SBOM attestations and creates a GitHub Release for each `v*` tag. A manual `workflow_dispatch` run is a build/test dry run without login, push, or release.
@@ -355,7 +355,7 @@ Files are readable and editable outside Mobiki, but the server does not watch th
 
 ## Security
 
-The RC2 OWASP Top 10 audit, threat-by-threat results, findings and remediation evidence are in [docs/SECURITY_AUDIT.md](docs/SECURITY_AUDIT.md).
+The 1.0.0 OWASP Top 10 audit, threat-by-threat results, findings and remediation evidence are in [docs/SECURITY_AUDIT.md](docs/SECURITY_AUDIT.md).
 
 - **Authentication:** WebAuthn/passkeys only — no passwords. Registration requires a full name and a passkey; user verification (PIN, biometric or device unlock) is required for registration and sign-in; users can add multiple passkeys from their profile. Signature counters are updated and a clone warning is rejected. There is no account recovery by public nickname; losing all passkeys loses the account.
 - **WebAuthn origin:** RP ID and origin are derived from `base_url`. `localhost` works over HTTP for local development, but production must use HTTPS and a matching `base_url`; changing `base_url` requires re-registering passkeys.
@@ -510,11 +510,11 @@ Copyright (c) 2026 worotyns
 
 Source code and releases: [https://github.com/worotyns/mobiki](https://github.com/worotyns/mobiki).
 
-Attribution: the Mobiki web UI includes a footer link **"Mobiki — worotyns/mobiki"** pointing to the repository, and the `/contributions` page links to the MIT License. Bundled third-party libraries (for example Alpine.js, Tiptap/ProseMirror, and Mermaid) retain their own licenses; see [package.json](package.json) and the license header in `web/static/vendor/`.
+Attribution: the Mobiki web UI includes a footer credit **"Powered by Mobiki"** linking to the repository, and the `/contributions` page links to the MIT License. Bundled third-party libraries (for example Alpine.js, Tiptap/ProseMirror, and Mermaid) retain their own licenses; see [package.json](package.json) and the license header in `web/static/vendor/`.
 
 ## Non-goals and limitations
 
-Mobiki is deliberately a small, focused wiki engine. The following are out of scope for the MVP / 1.0 RC:
+Mobiki is deliberately a small, focused wiki engine. The following are out of scope for the MVP / 1.0.0:
 
 - **No real-time collaboration:** no concurrent editing, WebSockets, CRDT, or shared cursors. One page has at most one active editor via an in-memory lock.
 - **No private pages, workspaces, or roles:** all published pages are public; every authenticated author can create pages and edit any existing page. Authorship is for contribution history, not access control.

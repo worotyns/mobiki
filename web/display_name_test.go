@@ -14,7 +14,7 @@ import (
 
 func TestDisplayNameFormVisibilityCSRFAndAuthorization(t *testing.T) {
 	env := newTestEnv(t)
-	env.addAuthor("author-aaaaaa", "Mateusz Worotyński")
+	env.addAuthor("author-aaaaaa", "Jan Kowalski")
 	env.addAuthor("author-bbbbbb", "Jan Kowalski")
 	sess, aliceCookie := env.sessionFor("author-aaaaaa")
 	_, bobCookie := env.sessionFor("author-bbbbbb")
@@ -71,7 +71,7 @@ func TestDisplayNameFormVisibilityCSRFAndAuthorization(t *testing.T) {
 	target := "/author/author-aaaaaa/display-name"
 
 	// POST without CSRF is rejected by middleware.
-	rec = env.postForm(nil, aliceCookie, target, url.Values{"display_name": {"Bolec Testowy"}})
+	rec = env.postForm(nil, aliceCookie, target, url.Values{"display_name": {"Kowal Testowy"}})
 	if rec.Code != http.StatusForbidden {
 		t.Fatalf("POST without CSRF = %d, want 403", rec.Code)
 	}
@@ -79,7 +79,7 @@ func TestDisplayNameFormVisibilityCSRFAndAuthorization(t *testing.T) {
 	// Anonymous POST with valid anonymous CSRF is forbidden.
 	rec = env.postForm(nil, csrfCookie, target, url.Values{
 		"csrf_token":   {csrf},
-		"display_name": {"Bolec Testowy"},
+		"display_name": {"Kowal Testowy"},
 	})
 	if rec.Code != http.StatusForbidden {
 		t.Fatalf("anonymous POST with CSRF = %d, want 403", rec.Code)
@@ -87,17 +87,17 @@ func TestDisplayNameFormVisibilityCSRFAndAuthorization(t *testing.T) {
 
 	// Another signed-in author cannot change Alice's name, even with own CSRF.
 	bobSess, _ := env.sessionFor("author-bbbbbb")
-	rec = env.postForm(bobSess, bobCookie, target, url.Values{"display_name": {"Bolec Testowy"}})
+	rec = env.postForm(bobSess, bobCookie, target, url.Values{"display_name": {"Kowal Testowy"}})
 	if rec.Code != http.StatusForbidden {
 		t.Fatalf("other author POST = %d, want 403", rec.Code)
 	}
 
 	// Invalid full name and unchanged name return 400 and do not mutate.
-	rec = env.postForm(sess, aliceCookie, target, url.Values{"display_name": {"Bolec"}})
+	rec = env.postForm(sess, aliceCookie, target, url.Values{"display_name": {"Kowal"}})
 	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), invalidDisplayNameMessage) {
 		t.Fatalf("invalid name POST = %d body=%s", rec.Code, rec.Body.String())
 	}
-	rec = env.postForm(sess, aliceCookie, target, url.Values{"display_name": {"  mateusz   worotyński "}})
+	rec = env.postForm(sess, aliceCookie, target, url.Values{"display_name": {"  jan   kowalski "}})
 	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "already your current display name") {
 		t.Fatalf("unchanged name POST = %d body=%s", rec.Code, rec.Body.String())
 	}
@@ -105,7 +105,7 @@ func TestDisplayNameFormVisibilityCSRFAndAuthorization(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.DisplayName != "Mateusz Worotyński" || len(got.DisplayNameHistory) != 0 {
+	if got.DisplayName != "Jan Kowalski" || len(got.DisplayNameHistory) != 0 {
 		t.Fatalf("failed form posts mutated author: %+v", got)
 	}
 
@@ -113,15 +113,15 @@ func TestDisplayNameFormVisibilityCSRFAndAuthorization(t *testing.T) {
 	if rec := env.get(target, aliceCookie); rec.Code != http.StatusMethodNotAllowed {
 		t.Fatalf("GET change-name route = %d, want 405", rec.Code)
 	}
-	if rec := env.postForm(sess, aliceCookie, "/author/bad/display-name", url.Values{"display_name": {"Bolec Testowy"}}); rec.Code != http.StatusBadRequest {
+	if rec := env.postForm(sess, aliceCookie, "/author/bad/display-name", url.Values{"display_name": {"Kowal Testowy"}}); rec.Code != http.StatusBadRequest {
 		t.Fatalf("POST invalid author id = %d, want 400", rec.Code)
 	}
-	if rec := env.postForm(sess, aliceCookie, "/author/author-zzzzzz/display-name", url.Values{"display_name": {"Bolec Testowy"}}); rec.Code != http.StatusForbidden {
+	if rec := env.postForm(sess, aliceCookie, "/author/author-zzzzzz/display-name", url.Values{"display_name": {"Kowal Testowy"}}); rec.Code != http.StatusForbidden {
 		t.Fatalf("POST other/unknown author id = %d, want 403", rec.Code)
 	}
 
 	// Successful own-profile change redirects and shows a confirmation banner.
-	rec = env.postForm(sess, aliceCookie, target, url.Values{"display_name": {"Bolec Testowy"}})
+	rec = env.postForm(sess, aliceCookie, target, url.Values{"display_name": {"Kowal Testowy"}})
 	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/author/author-aaaaaa?name_changed=1" {
 		t.Fatalf("successful POST = %d loc=%q", rec.Code, rec.Header().Get("Location"))
 	}
@@ -131,15 +131,15 @@ func TestDisplayNameFormVisibilityCSRFAndAuthorization(t *testing.T) {
 	}
 	body = rec.Body.String()
 	for _, want := range []string{
-		"<h1>Bolec Testowy (Mateusz Worotyński)</h1>",
+		"<h1>Kowal Testowy (Jan Kowalski)</h1>",
 		"Display name changed",
-		`>BT</a>`,
+		`>KT</a>`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("changed profile missing %q", want)
 		}
 	}
-	if strings.Contains(headerHTML(t, body), ">MW</a>") {
+	if strings.Contains(headerHTML(t, body), ">JK</a>") {
 		t.Error("avatar initials still use old display name")
 	}
 	// Success banner only appears for an authenticated self with the query flag.
@@ -165,9 +165,9 @@ func TestDisplayNameFormVisibilityCSRFAndAuthorization(t *testing.T) {
 func TestDisplayNameVisibleAcrossRenderingAndExpiresAfter30Days(t *testing.T) {
 	env := newTestEnv(t)
 	const aliceID = "author-aaaaaa"
-	const oldName = "Mateusz Worotyński"
-	const newName = "Bolec Testowy"
-	const visible = "Bolec Testowy (Mateusz Worotyński)"
+	const oldName = "Jan Kowalski"
+	const newName = "Kowal Testowy"
+	const visible = "Kowal Testowy (Jan Kowalski)"
 	env.addAuthor(aliceID, oldName)
 	env.addAuthor("author-bbbbbb", "Jan Kowalski")
 	sess, aliceCookie := env.sessionFor(aliceID)
@@ -308,7 +308,7 @@ func TestDisplayNameVisibleAcrossRenderingAndExpiresAfter30Days(t *testing.T) {
 	// Header/avatar initials are derived only from the current name.
 	rec = env.get("/", freshCookie)
 	header := headerHTML(t, rec.Body.String())
-	if !strings.Contains(header, `>BT</a>`) || strings.Contains(header, `>MW</a>`) || strings.Contains(header, oldName) {
+	if !strings.Contains(header, `>KT</a>`) || strings.Contains(header, `>JK</a>`) || strings.Contains(header, oldName) {
 		t.Errorf("header after rename wrong: %s", header)
 	}
 	profileRec := env.get("/author/" + aliceID)

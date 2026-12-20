@@ -204,7 +204,7 @@ func TestRegisterFormUsesFullNameField(t *testing.T) {
 			`name="display_name"`,
 			`maxlength="80"`,
 			`autocomplete="name"`,
-			`placeholder="Mateusz Worotyński"`,
+			`placeholder="Jan Kowalski"`,
 			"Podaj imię i nazwisko. Jeśli nazwa jest już zajęta, numer np. #2 zostanie dodany automatycznie.",
 		} {
 			if !strings.Contains(body, want) {
@@ -221,7 +221,7 @@ func TestRegisterFormUsesFullNameField(t *testing.T) {
 
 func TestAuthorProfileShowsUniqueSuffix(t *testing.T) {
 	env := newTestEnv(t)
-	const displayName = "Mateusz Worotyński #2"
+	const displayName = "Jan Kowalski #2"
 	env.addAuthor("author-aaaaaa", displayName)
 	env.publishPage("docs/one", "author-aaaaaa", "Doc One", nil, "<!-- block:block-b1 -->\nHello suffix\n")
 
@@ -244,8 +244,8 @@ func TestAuthorProfileShowsUniqueSuffix(t *testing.T) {
 		t.Fatalf("GET / authenticated = %d", rec.Code)
 	}
 	header := headerHTML(t, rec.Body.String())
-	if !strings.Contains(header, `href="/author/author-aaaaaa"`) || !strings.Contains(header, `>MW</a>`) {
-		t.Errorf("signed-in header missing avatar initials MW: %s", header)
+	if !strings.Contains(header, `href="/author/author-aaaaaa"`) || !strings.Contains(header, `>JK</a>`) {
+		t.Errorf("signed-in header missing avatar initials JK: %s", header)
 	}
 	if strings.Contains(header, displayName) || strings.Contains(header, "Sign out") {
 		t.Errorf("signed-in header must not show full name or Sign out: %s", header)

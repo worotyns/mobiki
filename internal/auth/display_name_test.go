@@ -46,45 +46,45 @@ func TestVisibleDisplayName(t *testing.T) {
 		},
 		{
 			name:   "empty_history",
-			author: &Author{DisplayName: "Bolec"},
+			author: &Author{DisplayName: "Kowal"},
 			now:    now,
-			want:   "Bolec",
+			want:   "Kowal",
 		},
 		{
 			name: "single_change_active",
 			author: &Author{
-				DisplayName:        "Bolec",
-				DisplayNameHistory: []DisplayNameChange{{Name: "Mateusz Worotyński", RetiredAt: retired}},
+				DisplayName:        "Kowal",
+				DisplayNameHistory: []DisplayNameChange{{Name: "Jan Kowalski", RetiredAt: retired}},
 			},
 			now:  now,
-			want: "Bolec (Mateusz Worotyński)",
+			want: "Kowal (Jan Kowalski)",
 		},
 		{
 			name: "single_change_just_before_boundary",
 			author: &Author{
-				DisplayName:        "Bolec",
-				DisplayNameHistory: []DisplayNameChange{{Name: "Mateusz Worotyński", RetiredAt: retired}},
+				DisplayName:        "Kowal",
+				DisplayNameHistory: []DisplayNameChange{{Name: "Jan Kowalski", RetiredAt: retired}},
 			},
 			now:  retired.Add(DisplayNameRetention - time.Nanosecond),
-			want: "Bolec (Mateusz Worotyński)",
+			want: "Kowal (Jan Kowalski)",
 		},
 		{
 			name: "single_change_at_boundary_hidden",
 			author: &Author{
-				DisplayName:        "Bolec",
-				DisplayNameHistory: []DisplayNameChange{{Name: "Mateusz Worotyński", RetiredAt: retired}},
+				DisplayName:        "Kowal",
+				DisplayNameHistory: []DisplayNameChange{{Name: "Jan Kowalski", RetiredAt: retired}},
 			},
 			now:  retired.Add(DisplayNameRetention),
-			want: "Bolec",
+			want: "Kowal",
 		},
 		{
 			name: "single_change_after_boundary_hidden",
 			author: &Author{
-				DisplayName:        "Bolec",
-				DisplayNameHistory: []DisplayNameChange{{Name: "Mateusz Worotyński", RetiredAt: retired}},
+				DisplayName:        "Kowal",
+				DisplayNameHistory: []DisplayNameChange{{Name: "Jan Kowalski", RetiredAt: retired}},
 			},
 			now:  retired.Add(DisplayNameRetention + time.Second),
-			want: "Bolec",
+			want: "Kowal",
 		},
 		{
 			name: "multiple_newest_first_and_expired_filtered",
@@ -124,12 +124,12 @@ func TestVisibleDisplayName(t *testing.T) {
 func TestChangeDisplayNameValidationAndNoop(t *testing.T) {
 	clock := newFakeClock(testTime())
 	svc := newTestService(t, clock)
-	mustCreateAuthor(t, svc, testAuthorID, "Mateusz Worotyński")
+	mustCreateAuthor(t, svc, testAuthorID, "Jan Kowalski")
 
 	for _, bad := range []string{
 		"",
 		"   ",
-		"Bolec",
+		"Kowal",
 		"Jan 123",
 		"Jan #2",
 		"Jan_Kowalski",
@@ -147,9 +147,9 @@ func TestChangeDisplayNameValidationAndNoop(t *testing.T) {
 		t.Fatalf("invalid author error = %v, want ErrInvalidAuthorID", err)
 	}
 	for _, same := range []string{
-		"Mateusz Worotyński",
-		"  mateusz   worotyński  ",
-		"MATEUSZ WOROTYŃSKI",
+		"Jan Kowalski",
+		"  jan   kowalski  ",
+		"JAN KOWALSKI",
 	} {
 		if _, err := svc.ChangeDisplayName(testAuthorID, same); !errors.Is(err, ErrDisplayNameUnchanged) {
 			t.Fatalf("ChangeDisplayName(%q) error = %v, want ErrDisplayNameUnchanged", same, err)
@@ -159,7 +159,7 @@ func TestChangeDisplayNameValidationAndNoop(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.DisplayName != "Mateusz Worotyński" || len(got.DisplayNameHistory) != 0 {
+	if got.DisplayName != "Jan Kowalski" || len(got.DisplayNameHistory) != 0 {
 		t.Fatalf("failed changes mutated author: %+v", got)
 	}
 	raw, err := os.ReadFile(filepath.Join(svc.authorsDir, testAuthorID+".json"))
@@ -178,21 +178,21 @@ func TestChangeDisplayNameValidationAndNoop(t *testing.T) {
 func TestChangeDisplayNameHistoryPersistenceBoundaryAndCleanup(t *testing.T) {
 	clock := newFakeClock(testTime())
 	svc := newTestService(t, clock)
-	mustCreateAuthor(t, svc, testAuthorID, "Mateusz Worotyński")
+	mustCreateAuthor(t, svc, testAuthorID, "Jan Kowalski")
 
 	clock.Advance(time.Hour)
 	first := clock.Now()
-	updated, err := svc.ChangeDisplayName(testAuthorID, "Bolec Testowy")
+	updated, err := svc.ChangeDisplayName(testAuthorID, "Kowal Testowy")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if updated.DisplayName != "Bolec Testowy" || len(updated.DisplayNameHistory) != 1 {
+	if updated.DisplayName != "Kowal Testowy" || len(updated.DisplayNameHistory) != 1 {
 		t.Fatalf("first change = %+v", updated)
 	}
-	if h := updated.DisplayNameHistory[0]; h.Name != "Mateusz Worotyński" || !h.RetiredAt.Equal(first) {
+	if h := updated.DisplayNameHistory[0]; h.Name != "Jan Kowalski" || !h.RetiredAt.Equal(first) {
 		t.Fatalf("first history entry = %+v", h)
 	}
-	if got := VisibleDisplayName(updated, clock.Now()); got != "Bolec Testowy (Mateusz Worotyński)" {
+	if got := VisibleDisplayName(updated, clock.Now()); got != "Kowal Testowy (Jan Kowalski)" {
 		t.Fatalf("visible after first change = %q", got)
 	}
 
@@ -201,8 +201,8 @@ func TestChangeDisplayNameHistoryPersistenceBoundaryAndCleanup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if reloaded.DisplayName != "Bolec Testowy" || len(reloaded.DisplayNameHistory) != 1 ||
-		reloaded.DisplayNameHistory[0].Name != "Mateusz Worotyński" {
+	if reloaded.DisplayName != "Kowal Testowy" || len(reloaded.DisplayNameHistory) != 1 ||
+		reloaded.DisplayNameHistory[0].Name != "Jan Kowalski" {
 		t.Fatalf("reloaded author = %+v", reloaded)
 	}
 
@@ -215,21 +215,21 @@ func TestChangeDisplayNameHistoryPersistenceBoundaryAndCleanup(t *testing.T) {
 	if updated.DisplayName != "Anna Maria Nowak" || len(updated.DisplayNameHistory) != 2 {
 		t.Fatalf("second change = %+v", updated)
 	}
-	if updated.DisplayNameHistory[0].Name != "Bolec Testowy" || !updated.DisplayNameHistory[0].RetiredAt.Equal(second) ||
-		updated.DisplayNameHistory[1].Name != "Mateusz Worotyński" || !updated.DisplayNameHistory[1].RetiredAt.Equal(first) {
+	if updated.DisplayNameHistory[0].Name != "Kowal Testowy" || !updated.DisplayNameHistory[0].RetiredAt.Equal(second) ||
+		updated.DisplayNameHistory[1].Name != "Jan Kowalski" || !updated.DisplayNameHistory[1].RetiredAt.Equal(first) {
 		t.Fatalf("second history = %+v", updated.DisplayNameHistory)
 	}
-	if got := VisibleDisplayName(updated, clock.Now()); got != "Anna Maria Nowak (Bolec Testowy) (Mateusz Worotyński)" {
+	if got := VisibleDisplayName(updated, clock.Now()); got != "Anna Maria Nowak (Kowal Testowy) (Jan Kowalski)" {
 		t.Fatalf("visible with two entries = %q", got)
 	}
 
 	// At exactly first retired_at + 30d the oldest name disappears, newer stays.
 	atFirstBoundary := first.Add(DisplayNameRetention)
-	if got := VisibleDisplayName(updated, atFirstBoundary); got != "Anna Maria Nowak (Bolec Testowy)" {
+	if got := VisibleDisplayName(updated, atFirstBoundary); got != "Anna Maria Nowak (Kowal Testowy)" {
 		t.Fatalf("visible at first boundary = %q", got)
 	}
 	// Just before boundary it is still visible.
-	if got := VisibleDisplayName(updated, atFirstBoundary.Add(-time.Nanosecond)); got != "Anna Maria Nowak (Bolec Testowy) (Mateusz Worotyński)" {
+	if got := VisibleDisplayName(updated, atFirstBoundary.Add(-time.Nanosecond)); got != "Anna Maria Nowak (Kowal Testowy) (Jan Kowalski)" {
 		t.Fatalf("visible before first boundary = %q", got)
 	}
 	// At second retired_at + 30d everything old is gone.
