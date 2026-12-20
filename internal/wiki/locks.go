@@ -461,6 +461,32 @@ func (s *Service) Heartbeat(pageID, token string) (time.Time, error) {
 	return entry.info.ExpiresAt, nil
 }
 
+// AbortEditor releases an editor lock owned by authorID (with matching token)
+// and deletes its draft. It is used to clean up after failed scripted/MCP
+// create or edit operations so abandoned drafts and locks do not linger. If
+// the lock already expired, the caller's draft is still removed; an active
+// lock owned by someone else is never touched.
+func (s *Service) AbortEditor(pageID, authorID, token string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := s.now()
+	if entry, ok := s.locks[pageID]; ok {
+		if now.Before(entry.info.ExpiresAt) {
+			if entry.info.AuthorID != authorID {
+				return fmt.Errorf("%w: lock belongs to another author", ErrForbidden)
+			}
+			if !tokenMatches(entry.tokenHash, token) {
+				return fmt.Errorf("%w: lock token does not match", ErrInvalidToken)
+			}
+		}
+		delete(s.locks, pageID)
+	}
+	if err := s.drafts.DeleteDraft(pageID); err != nil && !errors.Is(err, storage.ErrNotFound) {
+		return mapStorageErr(err)
+	}
+	return nil
+}
+
 // ReleaseLock removes the active lock only when the token matches.
 func (s *Service) ReleaseLock(pageID, token string) error {
 	s.mu.Lock()

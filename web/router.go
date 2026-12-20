@@ -107,6 +107,9 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) {
 	case "/favicon.ico":
 		s.handleFavicon(w, r)
 		return
+	case "/mcp":
+		s.mcpSvc.ServeHTTP(w, r)
+		return
 	}
 
 	if p == "/og" || strings.HasPrefix(p, "/og/") {
@@ -137,6 +140,27 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) {
 					return
 				}
 				s.handleChangeDisplayName(w, r, authorID)
+				return
+			}
+		}
+		if strings.HasSuffix(rest, "/mcp-tokens") {
+			authorID := strings.TrimSuffix(rest, "/mcp-tokens")
+			if authorID != "" && !strings.Contains(authorID, "/") {
+				if !s.allow(w, r, http.MethodPost) {
+					return
+				}
+				s.handleGenerateMCPTokenForm(w, r, authorID)
+				return
+			}
+		}
+		if strings.Contains(rest, "/mcp-tokens/") && strings.HasSuffix(rest, "/revoke") {
+			prefixPart := strings.TrimSuffix(rest, "/revoke")
+			parts := strings.Split(prefixPart, "/mcp-tokens/")
+			if len(parts) == 2 && parts[0] != "" && parts[1] != "" && !strings.Contains(parts[0], "/") && !strings.Contains(parts[1], "/") {
+				if !s.allow(w, r, http.MethodPost) {
+					return
+				}
+				s.handleRevokeMCPTokenForm(w, r, parts[0], parts[1])
 				return
 			}
 		}
@@ -181,7 +205,26 @@ func (s *Server) routeAPI(w http.ResponseWriter, r *http.Request) {
 		s.handleAPIUploadAsset(w, r)
 	case "/api/reindex":
 		s.handleAPIReindex(w, r)
+	case "/api/mcp/tokens":
+		switch r.Method {
+		case http.MethodGet:
+			s.handleAPIMCPTokensList(w, r)
+		case http.MethodPost:
+			s.handleAPIMCPTokenCreate(w, r)
+		default:
+			s.allow(w, r, http.MethodGet, http.MethodPost)
+		}
 	default:
+		if strings.HasPrefix(r.URL.Path, "/api/mcp/tokens/") {
+			rest := strings.TrimPrefix(r.URL.Path, "/api/mcp/tokens/")
+			if strings.HasSuffix(rest, "/revoke") {
+				tokenID := strings.TrimSuffix(rest, "/revoke")
+				if tokenID != "" && !strings.Contains(tokenID, "/") {
+					s.handleAPIMCPTokenRevoke(w, r, tokenID)
+					return
+				}
+			}
+		}
 		writeJSONError(w, http.StatusNotFound, "Not found", "not_found")
 	}
 }

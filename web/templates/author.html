@@ -41,6 +41,81 @@
   </section>
   {{end}}
 
+  {{if .Data.IsSelf}}
+  <section class="card mcp-section" id="mcp" aria-labelledby="mcp-heading">
+    <h2 id="mcp-heading">MCP access</h2>
+    <p>Connect an MCP client (for example an AI assistant) to this wiki with a personal bearer token. Tokens act like passwords: keep them secret, never commit them, and revoke any token you no longer use. Each token is shown only once; only its hash is stored on the server. Connected clients receive Mobiki's writing guidance: value over volume, concise high-signal pages, and respect for the existing author's voice and style.</p>
+    {{if .Data.MCPRevoked}}
+    <div class="banner banner-success" role="status">MCP token revoked.</div>
+    {{end}}
+
+    <div id="mcp-token-result" class="mcp-result" {{if not .Data.MCPOneTime}}hidden{{end}}>
+      <h3>Your new MCP token</h3>
+      <p class="field-hint">Copy this token now. It will not be shown again after you leave this page.</p>
+      <div class="mcp-secret-block">
+        <span class="mcp-label">Token</span>
+        <code id="mcp-token-value" class="mcp-secret">{{if .Data.MCPOneTime}}{{.Data.MCPOneTime.Token}}{{end}}</code>
+        <button type="button" class="button" data-mcp-copy="token">Copy token</button>
+      </div>
+      <h4>MCP server configuration</h4>
+      <p class="field-hint">Example client configuration for this token and the selected scopes. The URL uses this instance's configured base URL.</p>
+      <pre class="config-snippet"><code id="mcp-config-value">{{if .Data.MCPOneTime}}{{.Data.MCPOneTime.Config}}{{end}}</code></pre>
+      <button type="button" class="button" data-mcp-copy="config">Copy config</button>
+      <p id="mcp-result-scopes" class="field-hint">{{if .Data.MCPOneTime}}Scopes: {{joinTags .Data.MCPOneTime.Scopes}}{{end}}</p>
+    </div>
+
+    <form class="mcp-token-form" method="post" action="/author/{{.Data.Profile.AuthorID}}/mcp-tokens" data-mcp-token-form novalidate>
+      <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+      <div class="field">
+        <label for="mcp-token-name">Token label (optional)</label>
+        <input id="mcp-token-name" name="name" type="text" maxlength="60" placeholder="e.g. Claude Desktop" value="{{.Data.MCPName}}" autocomplete="off">
+      </div>
+      <fieldset class="mcp-scopes">
+        <legend>Scopes</legend>
+        <label class="mcp-scope-option">
+          <input type="checkbox" name="scopes" value="search" {{if .Data.MCPSearchChecked}}checked{{end}}>
+          <span><strong>Search</strong> — read tools: get_page, search_page, index</span>
+        </label>
+        <label class="mcp-scope-option">
+          <input type="checkbox" name="scopes" value="edit" {{if .Data.MCPEditChecked}}checked{{end}}>
+          <span><strong>Edit</strong> — write tools: create_page, edit_page</span>
+        </label>
+        <p class="field-hint">Select at least one scope. You can revoke a token at any time.</p>
+      </fieldset>
+      {{if .Data.MCPError}}
+      <p class="form-error" role="alert">{{.Data.MCPError}}</p>
+      {{end}}
+      <button type="submit" class="button-primary">Generate MCP token</button>
+    </form>
+    <p class="status-text" data-mcp-status role="status" aria-live="polite"></p>
+
+    <h3>Active tokens</h3>
+    {{if .Data.MCPTokens}}
+    <ul class="mcp-token-list" data-mcp-token-list>
+      {{range .Data.MCPTokens}}
+      <li class="mcp-token-item" data-mcp-token-id="{{.ID}}">
+        <div class="mcp-token-main">
+          <strong class="mcp-token-name">{{if .Name}}{{.Name}}{{else}}Unnamed token{{end}}</strong>
+          <code class="token-prefix">{{.Prefix}}…</code>
+        </div>
+        <div class="mcp-token-meta">
+          <span class="scope-list">{{range .Scopes}}<span class="scope-badge">{{.}}</span>{{end}}</span>
+          <span>Created <time datetime="{{isoDate .CreatedAt}}">{{formatDate .CreatedAt}}</time></span>
+          <span>Last used {{if .HasLastUsed}}<time datetime="{{isoDate .LastUsedAt}}">{{formatDate .LastUsedAt}}</time>{{else}}never{{end}}</span>
+        </div>
+        <form method="post" action="/author/{{$.Data.Profile.AuthorID}}/mcp-tokens/{{.ID}}/revoke" class="mcp-revoke-form" data-mcp-revoke="{{.ID}}">
+          <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+          <button type="submit" class="button button-danger" data-mcp-revoke-button>Revoke</button>
+        </form>
+      </li>
+      {{end}}
+    </ul>
+    {{else}}
+    <p class="empty-state" data-mcp-empty>No MCP tokens yet. Generate a token above to connect an MCP client to /mcp.</p>
+    {{end}}
+  </section>
+  {{end}}
+
   <section aria-labelledby="stats-heading">
     <h2 id="stats-heading">Published contribution</h2>
     <div class="stats-grid">
@@ -97,4 +172,5 @@
 {{end}}
 {{define "scripts"}}
 <script defer src="/static/js/auth.js"></script>
+<script defer src="/static/js/mcp.js"></script>
 {{end}}

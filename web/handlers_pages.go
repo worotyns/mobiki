@@ -186,6 +186,14 @@ type authorProfileView struct {
 	NameChanged bool
 	ChangeError string
 	ChangeInput string
+	// MCP access (self only).
+	MCPTokens        []mcpTokenView
+	MCPError         string
+	MCPName          string
+	MCPSearchChecked bool
+	MCPEditChecked   bool
+	MCPOneTime       *mcpOneTimeView
+	MCPRevoked       bool
 }
 
 type loginView struct {
@@ -1054,6 +1062,10 @@ func (s *Server) handleAuthor(w http.ResponseWriter, r *http.Request, authorID s
 }
 
 func (s *Server) renderAuthorProfile(w http.ResponseWriter, r *http.Request, authorID string, status int, changeError, changeInput string) {
+	s.renderAuthorProfileWithMCP(w, r, authorID, status, changeError, changeInput, nil)
+}
+
+func (s *Server) renderAuthorProfileWithMCP(w http.ResponseWriter, r *http.Request, authorID string, status int, changeError, changeInput string, mcpState *authorMCPState) {
 	if err := fsutil.ValidateAuthorID(authorID); err != nil {
 		s.renderError(w, r, http.StatusBadRequest, "Invalid author", "The author ID is not valid.")
 		return
@@ -1096,21 +1108,140 @@ func (s *Server) renderAuthorProfile(w http.ResponseWriter, r *http.Request, aut
 	current := s.currentAuthor(r)
 	isSelf := current != nil && current.AuthorID == authorID
 	visibleName := auth.VisibleDisplayName(profile, s.now())
+	view := authorProfileView{
+		Profile:     profile,
+		DisplayName: visibleName,
+		Stats:       s.wiki.AuthorStats(authorID),
+		Pages:       pages,
+		IsSelf:      isSelf,
+		NameChanged: isSelf && changeError == "" && r.URL.Query().Get("name_changed") == "1",
+		ChangeError: changeError,
+		ChangeInput: changeInput,
+		MCPRevoked:  isSelf && r.URL.Query().Get("mcp_revoked") == "1",
+	}
+	csrf := ""
+	if sess := s.currentSession(r); sess != nil {
+		csrf = sess.CSRFToken
+	}
+	if isSelf {
+		tokens, err := s.auth.ListMCPTokens(authorID)
+		if err != nil {
+			s.logger.Error("web: list MCP tokens failed", "author_id", authorID, "error", err)
+		} else {
+			view.MCPTokens = tokensToView(tokens)
+		}
+		view.MCPSearchChecked = true
+	}
+	if mcpState != nil && isSelf {
+		view.MCPError = mcpState.Error
+		view.MCPName = mcpState.Name
+		view.MCPSearchChecked = false
+		view.MCPEditChecked = false
+		for _, scope := range mcpState.Scopes {
+			switch scope {
+			case auth.ScopeSearch:
+				view.MCPSearchChecked = true
+			case auth.ScopeEdit:
+				view.MCPEditChecked = true
+			}
+		}
+		if mcpState.OneTime != "" {
+			view.MCPOneTime = &mcpOneTimeView{
+				Token:  mcpState.OneTime,
+				Config: s.mcpConfigSnippet(mcpState.OneTime),
+				Name:   mcpState.OneTimeN,
+				Scopes: append([]string{}, mcpState.Scopes...),
+			}
+		}
+	}
 	data := pageData{
 		Title: visibleName,
-		Data: authorProfileView{
-			Profile:     profile,
-			DisplayName: visibleName,
-			Stats:       s.wiki.AuthorStats(authorID),
-			Pages:       pages,
-			IsSelf:      isSelf,
-			NameChanged: isSelf && changeError == "" && r.URL.Query().Get("name_changed") == "1",
-			ChangeError: changeError,
-			ChangeInput: changeInput,
-		},
+		CSRF:  csrf,
+		Data:  view,
+	}
+	if isSelf {
+		w.Header().Set("Cache-Control", "no-store")
 	}
 	data = s.withSystemSEO(data, "Published contributions by "+visibleName+" on "+s.cfg.SiteName+".", false)
 	s.render(w, r, status, "author.html", data)
+}
+
+func (s *Server) handleGenerateMCPTokenForm(w http.ResponseWriter, r *http.Request, authorID string) {
+	if err := fsutil.ValidateAuthorID(authorID); err != nil {
+		s.renderError(w, r, http.StatusBadRequest, "Invalid author", "The author ID is not valid.")
+		return
+	}
+	author := s.currentAuthor(r)
+	if author == nil || author.AuthorID != authorID {
+		s.renderError(w, r, http.StatusForbidden, "Forbidden", "You can only manage your own MCP tokens.")
+		return
+	}
+	if !s.parseForm(w, r) {
+		return
+	}
+	name := r.PostForm.Get("mcp_token_name")
+	if name == "" {
+		name = r.PostForm.Get("name")
+	}
+	scopes := r.PostForm["scopes"]
+	meta, plaintext, err := s.auth.CreateMCPToken(author.AuthorID, name, scopes)
+	if err != nil {
+		state := &authorMCPState{Name: name, Scopes: append([]string{}, scopes...)}
+		status := http.StatusBadRequest
+		switch {
+		case errors.Is(err, auth.ErrInvalidMCPScopes):
+			state.Error = "Select at least one valid scope: search or edit."
+		case errors.Is(err, auth.ErrInvalidMCPTokenName):
+			state.Error = "Token label must be at most 60 characters and contain no control characters."
+		case errors.Is(err, auth.ErrInvalidAuthorID):
+			status = http.StatusBadRequest
+			state.Error = "Invalid author."
+		case errors.Is(err, auth.ErrNotFound):
+			status = http.StatusNotFound
+			state.Error = "Author not found."
+		default:
+			s.logger.Error("web: generate MCP token form failed", "author_id", authorID, "error", err)
+			status = http.StatusInternalServerError
+			state.Error = "Could not generate MCP token. Please try again."
+		}
+		s.renderAuthorProfileWithMCP(w, r, authorID, status, "", "", state)
+		return
+	}
+	state := &authorMCPState{
+		Name:     meta.Name,
+		Scopes:   append([]string{}, meta.Scopes...),
+		OneTime:  plaintext,
+		OneTimeN: meta.Name,
+	}
+	s.renderAuthorProfileWithMCP(w, r, authorID, http.StatusOK, "", "", state)
+}
+
+func (s *Server) handleRevokeMCPTokenForm(w http.ResponseWriter, r *http.Request, authorID, tokenID string) {
+	if err := fsutil.ValidateAuthorID(authorID); err != nil {
+		s.renderError(w, r, http.StatusBadRequest, "Invalid author", "The author ID is not valid.")
+		return
+	}
+	author := s.currentAuthor(r)
+	if author == nil || author.AuthorID != authorID {
+		s.renderError(w, r, http.StatusForbidden, "Forbidden", "You can only manage your own MCP tokens.")
+		return
+	}
+	if !s.parseForm(w, r) {
+		return
+	}
+	if err := s.auth.RevokeMCPToken(author.AuthorID, tokenID); err != nil {
+		switch {
+		case errors.Is(err, auth.ErrMCPTokenNotFound), errors.Is(err, auth.ErrNotFound):
+			s.renderError(w, r, http.StatusNotFound, "Token not found", "The MCP token does not exist or was already revoked.")
+		case errors.Is(err, auth.ErrInvalidAuthorID):
+			s.renderError(w, r, http.StatusBadRequest, "Invalid author", "The author ID is not valid.")
+		default:
+			s.logger.Error("web: revoke MCP token form failed", "author_id", authorID, "error", err)
+			s.renderError(w, r, http.StatusInternalServerError, "Server error", "Something went wrong. Please try again.")
+		}
+		return
+	}
+	http.Redirect(w, r, "/author/"+url.PathEscape(authorID)+"?mcp_revoked=1", http.StatusSeeOther)
 }
 
 // handleChangeDisplayName accepts the own-profile display name form. The

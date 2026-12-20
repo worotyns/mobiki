@@ -82,6 +82,9 @@ type Service struct {
 	authorLocks      map[string]*sync.Mutex
 	authorCreationMu sync.Mutex
 
+	mcpTokensMu sync.RWMutex
+	mcpTokens   map[string]mcpTokenIndexEntry
+
 	ceremonies  *ceremonyStore
 	sessions    *sessionStore
 	rateLimiter *RateLimiter
@@ -178,6 +181,7 @@ func NewService(cfg Config) (*Service, error) {
 		wa:           wa,
 		authorsDir:   authorsDir,
 		authorLocks:  make(map[string]*sync.Mutex),
+		mcpTokens:    make(map[string]mcpTokenIndexEntry),
 		ceremonies:   newCeremonyStore(ceremonyTTL, now),
 		sessions:     newSessionStore(sessionTTL, now),
 		rateLimiter:  NewRateLimiter(rateLimit, rateWindow, now),
@@ -185,6 +189,9 @@ func NewService(cfg Config) (*Service, error) {
 		ceremonyTTL:  ceremonyTTL,
 		cookieSecure: cookieSecure,
 	}
+	// Rebuild the in-memory MCP token verification index from persisted author
+	// files so tokens survive process restarts.
+	s.rebuildMCPTokenIndex()
 	return s, nil
 }
 

@@ -17,6 +17,7 @@ import (
 	"github.com/worotyns/mobiki/internal/assets"
 	"github.com/worotyns/mobiki/internal/auth"
 	"github.com/worotyns/mobiki/internal/config"
+	"github.com/worotyns/mobiki/internal/mcp"
 	"github.com/worotyns/mobiki/internal/wiki"
 )
 
@@ -83,6 +84,7 @@ type Server struct {
 	wiki        *wiki.Service
 	auth        *auth.Service
 	assets      *assets.Store
+	mcpSvc      *mcp.Service
 	logger      *slog.Logger
 	now         func() time.Time
 	authLimiter *auth.RateLimiter
@@ -130,11 +132,16 @@ func New(cfg config.Config, wikiSvc *wiki.Service, authSvc *auth.Service, assetS
 	if err != nil {
 		return nil, err
 	}
+	mcpSvc, err := mcp.New(wikiSvc, authSvc, cfg.BaseURL, mcp.WithClock(options.Now), mcp.WithLogger(options.Logger))
+	if err != nil {
+		return nil, err
+	}
 	s := &Server{
 		cfg:         cfg,
 		wiki:        wikiSvc,
 		auth:        authSvc,
 		assets:      assetStore,
+		mcpSvc:      mcpSvc,
 		logger:      options.Logger,
 		now:         options.Now,
 		authLimiter: options.RateLimiter,
@@ -181,6 +188,14 @@ func (s *Server) withRecover(next http.Handler) http.Handler {
 				)
 				if strings.HasPrefix(r.URL.Path, "/api/") {
 					writeJSONError(w, http.StatusInternalServerError, "Internal server error", "internal_error")
+					return
+				}
+				if r.URL.Path == "/mcp" {
+					writeJSON(w, http.StatusInternalServerError, map[string]any{
+						"jsonrpc": "2.0",
+						"id":      nil,
+						"error":   map[string]any{"code": -32603, "message": "Internal error"},
+					})
 					return
 				}
 				s.renderError(w, r, http.StatusInternalServerError, "Server error", "Something went wrong. Please try again.")
@@ -261,7 +276,9 @@ func (s *Server) withRateLimit(next http.Handler) http.Handler {
 
 func (s *Server) withCSRF(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodPost && r.URL.Path != "/healthz" {
+		// /mcp is a token-authenticated JSON-RPC API (Bearer header, no
+		// cookies) and /healthz is public; neither uses CSRF tokens.
+		if r.Method == http.MethodPost && r.URL.Path != "/healthz" && r.URL.Path != "/mcp" {
 			if !s.auth.VerifyCSRF(r, s.currentSession(r)) {
 				if strings.HasPrefix(r.URL.Path, "/api/") {
 					writeJSONError(w, http.StatusForbidden, "Invalid CSRF token", "invalid_csrf")

@@ -53,6 +53,9 @@ type Author struct {
 	// DisplayNameHistory lists retired names newest first. It is optional so
 	// author files written before display-name changes remain readable.
 	DisplayNameHistory []DisplayNameChange `json:"display_name_history,omitempty"`
+	// MCPTokens stores hashed per-author MCP tokens. It is optional so author
+	// files written before MCP support remain readable.
+	MCPTokens []MCPToken `json:"mcp_tokens,omitempty"`
 }
 
 // collapseDisplayNameWhitespace trims surrounding whitespace and collapses
@@ -306,6 +309,11 @@ func (s *Service) GetAuthor(authorID string) (*Author, error) {
 		return nil, err
 	}
 	author.DisplayNameHistory = history
+	mcpTokens, err := validateMCPTokens(authorID, author.MCPTokens)
+	if err != nil {
+		return nil, err
+	}
+	author.MCPTokens = mcpTokens
 	if author.Credentials == nil {
 		author.Credentials = []webauthn.Credential{}
 	}

@@ -106,7 +106,7 @@ data/
 - Opublikowana rewizja jest niezmiennym snapshotem. `current.json` jest atomowo podmieniany (temp + fsync + rename + fsync katalogu), więc nigdy nie powstaje mieszanka `page.md` z jednej rewizji i `page.json` z innej.
 - `indexes/` nie jest źródłem prawdy — można go usunąć; start aplikacji zawsze odbudowuje indeksy z plików stron i rewizji.
 - `drafts/` nie jest widoczne publicznie, nie trafia do wyszukiwarki ani indeksów.
-- `authors/` zawiera wyłącznie publiczne credentiale WebAuthn; sesje i tokeny są przechowywane tylko w pamięci procesu.
+- `authors/` zawiera wyłącznie publiczne credentiale WebAuthn oraz hashe tokenów MCP (nigdy plaintext); sesje i ulotne blokady są przechowywane tylko w pamięci procesu.
 
 ## Format treści
 
@@ -150,6 +150,63 @@ Zalogowany autor może zmienić własne imię i nazwisko w sekcji **Account** sw
 - Powrót do własnej aktywnej historycznej nazwy usuwa jej stary wpis historii, więc nazwa nie pojawia się podwójnie w nawiasach. Wygasłe wpisy historii są usuwane leniwie przy okazji zmiany nazwy; zwykły odczyt nie modyfikuje plików autora.
 - `author_id`, passkeys, autorstwo stron i rewizji, statystyki oraz linki `/author/{id}` pozostają bez zmian. Inicjały awatara liczone są wyłącznie z bieżącej nazwy.
 - Ograniczenie RODO/prywatności: 30-dniowy okres dotyczy publicznego renderowania przez Mobiki. Kopie zapasowe, logi, snapshoty i historia Git mogą nadal zawierać starą nazwę — trzeba je usunąć lub wygasnąć osobno.
+
+## MCP (Model Context Protocol)
+
+Mobiki udostępnia zdalny serwer MCP dla agentów i klientów AI pod tym samym adresem co wiki:
+
+- **Endpoint**: `POST {base_url}/mcp` (Streamable HTTP, JSON-RPC 2.0, bezstanowy — każdy request autoryzowany nagłówkiem `Authorization: Bearer <token>`; bez cookies i CSRF; `Cache-Control: no-store`; `GET`/`DELETE` zwracają `405`).
+- **Tokeny**: zalogowany autor generuje osobne tokeny w profilu w sekcji **MCP access** (`/author/{id}`). Format `mobiki_mcp_<id>_<secret>`; plaintext jest pokazywany tylko raz (wraz z przykładowym configiem klienta), a na dysku w `authors/<author_id>.json` (`mcp_tokens`) zapisywany jest wyłącznie SHA-256 (`token_hash`) i metadane. Tokeny przeżywają restart, nie mają TTL — unieważnia się je ręcznie przyciskiem **Revoke** (`POST /api/mcp/tokens/{id}/revoke`), co działa natychmiast. Tokeny działają jak hasła: chroń je, nie commituj i nie udostępniaj.
+- **API tokenów** (sesja autora + CSRF dla POST):
+  - `GET /api/mcp/tokens` — lista metadanych tokenów (`id`, `name`, `prefix`, `scopes`, `created_at`, `last_used_at`) bez hashy i plaintextu,
+  - `POST /api/mcp/tokens` JSON `{"name": "opcjonalna etykieta", "scopes": ["search", "edit"]}` → `201` z jednorazowym `token`, metadanymi i `config_snippet` (URL `{base_url}/mcp` + `Authorization: Bearer <token>`),
+  - `POST /api/mcp/tokens/{id}/revoke` — trwałe unieważnienie; cudzy lub nieistniejący token → `404`.
+- **Scope'y**: `search` (odczyt) i `edit` (edycja). `tools/list` zwraca tylko narzędzia dozwolone przez scope'y tokenu, a `tools/call` egzekwuje scope po stronie serwera.
+
+| Narzędzie | Scope | Argumenty | Działanie |
+|---|---|---|---|
+| `get_page` | `search` | `{path}` | Tytuł, ścieżka, rewizja, daty, autor (widoczna nazwa), tagi, treść Markdown, URL. |
+| `search_page` | `search` | `{query, limit?}` | Wyniki `wiki.Search` (path, title, excerpt, revision, score). |
+| `index` | `search` | `{prefix?}` | Sekcje i opublikowane strony (path, title, revision, updated_at). |
+| `create_page` | `edit` | `{path, title, content?, tags?}` | Tworzy i publikuje nową stronę jako autor tokenu; waliduje ścieżkę/Markdown, nadaje stabilne block ID, respektuje blokady i czyści draft/blokadę przy błędzie. |
+| `edit_page` | `edit` | `{path, content, title?, tags?, expected_revision?}` | Publikuje nową rewizję pełnej treści jako autor tokenu; `expected_revision` zapobiega nadpisaniu cudzych zmian, aktywna blokada innego autora zwraca błąd. |
+
+Narzędzia nie modyfikują autorów, tokenów ani konfiguracji i nie renderują treści jako HTML. Błędy domenowe narzędzi (np. konflikt rewizji, blokada, brak scope'a) wracają jako wynik MCP `isError: true` z czytelnym komunikatem. Profil renderuje listę tokenów serwerowo; generowanie i revoke działają także bez JavaScriptu przez formularz POST z CSRF, a `mcp.js` dodaje wywołania fetch, przycisk kopiowania i potwierdzenie revoke.
+
+Przykładowy config klienta MCP (generowany też automatycznie w profilu):
+
+```json
+{
+  "mcpServers": {
+    "mobiki": {
+      "type": "http",
+      "url": "https://wiki.example.com/mcp",
+      "headers": {
+        "Authorization": "Bearer mobiki_mcp_<id>_<secret>"
+      }
+    }
+  }
+}
+```
+
+Przykładowe wywołanie JSON-RPC (`initialize` / `tools/list` / `tools/call`):
+
+```sh
+TOKEN='mobiki_mcp_<id>_<secret>'
+curl -sS https://wiki.example.com/mcp \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26"}}'
+curl -sS https://wiki.example.com/mcp \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"jsonrpc":"2.0","id":2,"method":"tools/list"}'
+curl -sS https://wiki.example.com/mcp \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"get_page","arguments":{"path":"getting-started"}}}'
+```
+
+**Wytyczne dla agentów**: `initialize.instructions` (niezależne od tokenu/scope'ów, bez sekretów) oraz opisy narzędzi przekazują modelom zasady „value over volume” — pisz zwięźle i wartościowo, bez waty i powtórzeń; przed edycją wywołaj `get_page` i zachowaj głos, ton, terminologię, język, strukturę nagłówków i formatowanie autora; zmieniaj tylko to, co konieczne; unikaj duplikacji, sprawdzaj konwencje wiki przez `search_page`/`index`/`get_page`, używaj wiki-linków, nie wymyślaj faktów i używaj `expected_revision`.
+
+W produkcji używaj HTTPS (token w nagłówku nie jest szyfrowany bez TLS). Backup katalogu danych (w tym `authors/`) zachowuje hashe tokenów, ale nie odzyska plaintextu — zgubiony token trzeba unieważnić i wygenerować nowy. Ścieżka top-level `mcp` jest zarezerwowana i nie może być ścieżką strony.
 
 ## Wyszukiwanie, backlinks i statystyki
 
@@ -202,7 +259,7 @@ web/                 handlery HTTP, szablony html/template, statyki/PWA, edytor
 
 ## Zakres MVP i świadome decyzje
 
-Zaimplementowano funkcje z sekcji 22 `concept.md`: serwer HTTP w Go i `html/template`, responsywny layout, Alpine.js, PWA, filesystem-first storage, strukturę stron, Markdown + JSON, tworzenie/odczyt/edycję/publikowanie stron, historię i restore rewizji, WebAuthn/passkeys, autorów, blokady edycji, autosave draftów, wyszukiwanie, backlinks, recent, random, statystyki autorów, assety, bezpieczne renderowanie treści i odbudowę indeksów po restarcie.
+Zaimplementowano funkcje z sekcji 22 `concept.md`: serwer HTTP w Go i `html/template`, responsywny layout, Alpine.js, PWA, filesystem-first storage, strukturę stron, Markdown + JSON, tworzenie/odczyt/edycję/publikowanie stron, historię i restore rewizji, WebAuthn/passkeys, autorów, blokady edycji, autosave draftów, wyszukiwanie, backlinks, recent, random, statystyki autorów, assety, bezpieczne renderowanie treści, serwer MCP z tokenami per autor i odbudowę indeksów po restarcie.
 
 Świadome decyzje/ograniczenia MVP:
 
