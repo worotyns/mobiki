@@ -137,7 +137,6 @@ func TestLocalizedUIForEnglishPolishSpanish(t *testing.T) {
 			check("/on-this-day", false, tc.onDay)
 			check("/search?q=hello", false, tc.search)
 			check("/recent", false, tc.recent)
-			check("/contributions", false, tc.contrib)
 			check("/docs", false, tc.section)
 			// The embedded JS catalog is translated too.
 			body = check("/", false, tc.homeText)

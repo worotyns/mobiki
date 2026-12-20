@@ -84,7 +84,7 @@ Mobiki is a lightweight, mobile-first, self-hosted wiki engine written in Go. It
 - Remote MCP server at `POST {base_url}/mcp` (stateless Streamable HTTP, JSON-RPC 2.0, bearer tokens) with per-author tokens, scopes (`search`, `edit`), and tools for reading, searching, indexing, creating, and editing pages. See [MCP](#mcp-model-context-protocol).
 - SEO metadata (`title`, description, keywords, canonical) in automatic or manual mode, Open Graph/Twitter card tags on content pages, a deterministic dynamic SVG card endpoint (`/og/{page-path}.svg`, `/og/home.svg`), an optional fixed `og_image` override, and a configurable self-hosted `favicon`.
 - PWA manifest and service worker. The service worker precaches/caches only static assets (`/static/...`, manifest, icons); it never caches HTML pages, API responses, assets, drafts, or session-dependent content. Full offline editing is not part of the MVP.
-- Built-in `/contributions` page and issue templates explain how to request tasks and why external pull requests are not accepted.
+- The English-only contribution guide [CONTRIBUTIONS.md](CONTRIBUTIONS.md) and the issue templates explain how to request tasks and why external pull requests are not accepted; the footer links to the guide.
 
 ## Quick start
 
@@ -447,13 +447,13 @@ go run ./cmd/mobiki seed -config config.json -lang en
 
 ## Contributions
 
-Mobiki is developed by its maintainer with the help of AI agents. **Issues and task requests are welcome; external code contributions and pull requests are not accepted** — pull requests are closed without being merged. See [CONTRIBUTING.md](CONTRIBUTING.md) and the guides at [`.github/ISSUE_TEMPLATE/`](.github/ISSUE_TEMPLATE/):
+Mobiki is developed by its maintainer with the help of AI agents. **Issues and task requests are welcome; external code contributions and pull requests are not accepted** — pull requests are closed without being merged. See [CONTRIBUTIONS.md](CONTRIBUTIONS.md) (English only; [CONTRIBUTING.md](CONTRIBUTING.md) points to it) and the guides at [`.github/ISSUE_TEMPLATE/`](.github/ISSUE_TEMPLATE/):
 
 - **Task or feature request** — new behavior or improvements;
 - **Bug report** — something broken;
 - **Content, docs, or translation** — wiki content, documentation, or translation requests.
 
-Issue content is public: never include secrets, tokens, passwords, personal data, or private logs. The running wiki serves the same guide at `/contributions`. Editing wiki pages on a Mobiki instance (signed-in authors with passkeys) is separate from contributing to Mobiki software.
+Issue content is public: never include secrets, tokens, passwords, personal data, or private logs. The full guide lives in [CONTRIBUTIONS.md](CONTRIBUTIONS.md) in the repository (English only) and is linked from the wiki footer; it is not a page served by the wiki. Editing wiki pages on a Mobiki instance (signed-in authors with passkeys) is separate from contributing to Mobiki software.
 
 ## Development
 
@@ -515,7 +515,7 @@ Copyright (c) 2026 worotyns
 
 Source code and releases: [https://github.com/worotyns/mobiki](https://github.com/worotyns/mobiki).
 
-Attribution: the Mobiki web UI includes a footer credit **"Powered by Mobiki"** linking to the repository, and the `/contributions` page links to the MIT License. Bundled third-party libraries (for example Alpine.js, Tiptap/ProseMirror, and Mermaid) retain their own licenses; see [package.json](package.json) and the license header in `web/static/vendor/`.
+Attribution: the Mobiki web UI includes a footer credit **"Powered by Mobiki"** linking to the repository, and the footer contribution guide links to [CONTRIBUTIONS.md](CONTRIBUTIONS.md) and the MIT License. Bundled third-party libraries (for example Alpine.js, Tiptap/ProseMirror, and Mermaid) retain their own licenses; see [package.json](package.json) and the license header in `web/static/vendor/`.
 
 ## Non-goals and limitations
 

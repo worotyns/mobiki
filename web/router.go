@@ -39,12 +39,6 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) {
 		}
 		s.handleOnThisDay(w, r)
 		return
-	case "/contributions":
-		if !s.allow(w, r, http.MethodGet) {
-			return
-		}
-		s.handleContributions(w, r)
-		return
 	case "/index":
 		if !s.allow(w, r, http.MethodGet) {
 			return

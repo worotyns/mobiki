@@ -26,10 +26,10 @@
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="icon" href="{{.Favicon}}"{{if .FaviconType}} type="{{.FaviconType}}"{{end}}>
   <link rel="apple-touch-icon" href="{{.Favicon}}">
-  <link rel="stylesheet" href="/static/css/app.css">
+  <link rel="stylesheet" href="{{assetURL "/static/css/app.css"}}">
   <script type="application/json" id="i18n">{{.I18nJSON}}</script>
-  <script defer src="/static/js/app.js"></script>
-  <script defer src="/static/vendor/alpine.csp.min.js"></script>
+  <script defer src="{{assetURL "/static/js/app.js"}}"></script>
+  <script defer src="{{assetURL "/static/vendor/alpine.csp.min.js"}}"></script>
   {{template "scripts" .}}
 </head>
 <body id="top">
@@ -74,7 +74,7 @@
           <li><a href="/random">{{t "footer.random"}}</a></li>
           <li><a href="/create">{{t "footer.create"}}</a></li>
           <li><a href="/on-this-day">{{t "footer.on_this_day"}}</a></li>
-          <li><a href="/contributions">{{t "footer.contributions"}}</a></li>
+          <li><a class="external-link" href="https://github.com/worotyns/mobiki/blob/main/CONTRIBUTIONS.md" rel="noopener noreferrer">{{t "footer.contributions"}}</a></li>
           <li><a href="#top">{{t "footer.back_to_top"}}</a></li>
         </ul>
       </nav>

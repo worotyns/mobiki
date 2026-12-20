@@ -283,7 +283,7 @@ Los tokens no caducan automáticamente: revoca los que ya no uses.
 
 Se aceptan solicitudes de tareas, informes de errores, contenido y
 traducciones, pero no se integran pull requests externos de código. Consulta
-[CONTRIBUTING.md](CONTRIBUTING.md) y las plantillas en
+[CONTRIBUTIONS.md](CONTRIBUTIONS.md) (solo en inglés; también enlazado en el pie de la wiki) y las plantillas en
 [`.github/ISSUE_TEMPLATE/`](.github/ISSUE_TEMPLATE/). No incluyas secretos,
 tokens, datos personales ni registros privados en los issues. Editar páginas
 en una instancia Mobiki es independiente de contribuir al software.

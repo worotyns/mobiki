@@ -66,7 +66,8 @@ checklista MVP (sekcja 22) i wymagane testy (sekcja 23).
 
 Dodatkowo zrealizowane poza pierwotną checklistą (świadome rozszerzenia):
 - [x] `POST /mcp` (MCP Streamable HTTP, tokeny per autor, scope `search`/`edit`)
-- [x] `/contributions`, `/on-this-day`, `/index`, sekcje/breadcrumbs, dynamiczny OG SVG, favicon
+- [x] `/on-this-day`, `/index`, sekcje/breadcrumbs, dynamiczny OG SVG, favicon
+- [x] Contributions poza wiki: `CONTRIBUTIONS.md` w repo (English only), link w stopce; brak strony `/contributions` w wiki
 - [x] Opcjonalny S3-compatible asset storage + asynchroniczny worker
 - [x] Tabele GFM w Markdownie i edytorze (#46, na życzenie użytkownika)
 - [x] Pełne i18n EN/PL/ES UI, seedów i dokumentacji

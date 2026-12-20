@@ -2,7 +2,9 @@ package web
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"embed"
+	"encoding/hex"
 	"fmt"
 	"html"
 	"html/template"
@@ -10,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -222,6 +225,7 @@ func templateFuncsFor(bundle *i18n.Bundle, lang string) template.FuncMap {
 		"authorURL": func(id string) string {
 			return "/author/" + url.PathEscape(id)
 		},
+		"assetURL": assetURL,
 		"pageURL": func(path string) string {
 			return "/" + strings.TrimPrefix(path, "/")
 		},
@@ -412,4 +416,27 @@ func (s *Server) renderCorruptPage(w http.ResponseWriter, r *http.Request, err e
 
 func readEmbedded(name string) ([]byte, error) {
 	return fs.ReadFile(embeddedFS, name)
+}
+
+var assetVersionCache sync.Map // map[string]string
+
+// assetURL appends a short content hash to an embedded static asset path.
+// The hash changes automatically whenever the asset content changes, so HTML
+// always references the exact build without manual version bumps. Query
+// strings are ignored by the static handler and still resolve to the file.
+func assetURL(path string) string {
+	if !strings.HasPrefix(path, "/static/") {
+		return path
+	}
+	if cached, ok := assetVersionCache.Load(path); ok {
+		return path + "?v=" + cached.(string)
+	}
+	data, err := readEmbedded(strings.TrimPrefix(path, "/"))
+	if err != nil {
+		return path
+	}
+	sum := sha256.Sum256(data)
+	version := hex.EncodeToString(sum[:6])
+	assetVersionCache.Store(path, version)
+	return path + "?v=" + version
 }

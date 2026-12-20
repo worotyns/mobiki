@@ -162,7 +162,6 @@ func TestFooterLinksAttributionAndTopAnchor(t *testing.T) {
 		{"/random", "Random"},
 		{"/create", "Create page"},
 		{"/on-this-day", "On this day"},
-		{"/contributions", "Contributions"},
 		{"#top", "Back to top"},
 	} {
 		want := `<a href="` + link.href + `">` + link.label + `</a>`
@@ -206,6 +205,10 @@ func TestFooterLinksAttributionAndTopAnchor(t *testing.T) {
 	if !strings.Contains(footer, "Powered by <a") {
 		t.Errorf("footer missing Powered by label before attribution link:\n%s", footer)
 	}
+	const contributionsURL = "https://github.com/worotyns/mobiki/blob/main/CONTRIBUTIONS.md"
+	if !strings.Contains(footer, `href="`+contributionsURL+`"`) || !strings.Contains(footer, ">Contributions</a>") {
+		t.Errorf("footer missing external CONTRIBUTIONS.md link:\n%s", footer)
+	}
 
 	// Footer targets that exist all resolve.
 	if rec := env.get("/index"); rec.Code != http.StatusOK {
@@ -217,8 +220,8 @@ func TestFooterLinksAttributionAndTopAnchor(t *testing.T) {
 	if rec := env.get("/on-this-day"); rec.Code != http.StatusOK {
 		t.Errorf("GET /on-this-day = %d, want 200", rec.Code)
 	}
-	if rec := env.get("/contributions"); rec.Code != http.StatusOK {
-		t.Errorf("GET /contributions = %d, want 200", rec.Code)
+	if rec := env.get("/contributions"); rec.Code != http.StatusNotFound {
+		t.Errorf("GET /contributions = %d, want 404 (contributions live outside the wiki)", rec.Code)
 	}
 	if rec := env.get("/random"); rec.Code != http.StatusFound {
 		t.Errorf("GET /random = %d, want 302", rec.Code)

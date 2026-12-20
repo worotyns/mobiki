@@ -10,13 +10,15 @@ import (
 
 func TestNormalizePagePath(t *testing.T) {
 	good := map[string]string{
-		"getting-started": "getting-started",
-		"topics/example":  "topics/example",
-		"a_b/c-1/d2":      "a_b/c-1/d2",
-		"2026/notes":      "2026/notes",
-		"my-page-2":       "my-page-2",
-		"legacy/diff":     "legacy/diff",
-		"foo/diff":        "foo/diff",
+		"getting-started":   "getting-started",
+		"topics/example":    "topics/example",
+		"a_b/c-1/d2":        "a_b/c-1/d2",
+		"2026/notes":        "2026/notes",
+		"my-page-2":         "my-page-2",
+		"legacy/diff":       "legacy/diff",
+		"foo/diff":          "foo/diff",
+		"contributions":     "contributions",
+		"foo/contributions": "foo/contributions",
 	}
 	for in, want := range good {
 		got, err := NormalizePagePath(in)
@@ -31,7 +33,6 @@ func TestNormalizePagePath(t *testing.T) {
 		"login", "logout", "index", "index/foo", "index/bar/baz", "create", "create/foo",
 		"new", "new/foo", "mcp", "mcp/foo", "mcp/bar/baz",
 		"on-this-day", "on-this-day/foo",
-		"contributions", "contributions/foo",
 		"foo/edit", "foo/history", "foo/revisions", "foo/restore", "foo/edit/bar",
 		"diff", "diff/foo", "foo/diff/bar", "foo/diff/1/2", "foo/create", "create/foo", "foo/create/bar",
 		string(make([]byte, 65)),

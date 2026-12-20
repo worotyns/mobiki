@@ -1097,15 +1097,6 @@ func (s *Server) handleOnThisDay(w http.ResponseWriter, r *http.Request) {
 	s.render(w, r, http.StatusOK, "on_this_day.html", data)
 }
 
-func (s *Server) handleContributions(w http.ResponseWriter, r *http.Request) {
-	data := pageData{
-		Title: s.translate("contributions.heading"),
-		Path:  "contributions",
-	}
-	data = s.withSystemSEO(data, s.translate("meta.contributions_desc"), false)
-	s.render(w, r, http.StatusOK, "contributions.html", data)
-}
-
 func (s *Server) handleRandom(w http.ResponseWriter, r *http.Request) {
 	rec := s.wiki.RandomPage()
 	if rec == nil {

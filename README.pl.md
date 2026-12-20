@@ -279,7 +279,7 @@ TTL; unieważniaj nieużywane.
 
 Zgłoszenia zadań, błędów, treści i tłumaczeń są mile widziane, natomiast
 zewnętrzne pull requesty z kodem nie są przyjmowane. Zobacz
-[CONTRIBUTING.md](CONTRIBUTING.md) i szablony zgłoszeń w
+[CONTRIBUTIONS.md](CONTRIBUTIONS.md) (po angielsku; link także w stopce wiki) i szablony zgłoszeń w
 [`.github/ISSUE_TEMPLATE/`](.github/ISSUE_TEMPLATE/). Nie umieszczaj w issue
 sekretów, tokenów, danych osobowych ani prywatnych logów. Edycja stron na
 instancji Mobiki jest niezależna od współtworzenia oprogramowania.

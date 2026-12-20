@@ -5,7 +5,7 @@ tymczasowym z `mobiki seed -lang pl`, mobilny viewport **390×844 @2x**
 (`isMobile`, `hasTouch`), systemowy Chrome przez `playwright-core` (bez pobierania
 przeglądarki), uwierzytelnianie przez **CDP virtual WebAuthn authenticator**
 (bez produkcyjnego bypassu i bez testowego seedowania sesji). Finalny przebieg:
-**21/21 kroków PASS**, **42 screenshoty** w `docs/e2e/1.0.0/`, **0 błędów
+**21/21 kroków PASS**, **41 screenshotów** w `docs/e2e/1.0.0/`, **0 błędów
 aplikacji**, **0 zmian w kodzie produkcyjnym** wymuszonych przez E2E.
 
 Pełna macierz zadań (#12–#46) i wyniki komend są w [`report.json`](report.json).
@@ -16,7 +16,7 @@ Ocena zgodności z `concept.md` (sekcje 22–23) jest w
 
 | Komenda | Wynik |
 |---|---|
-| `MOBIKI_E2E_PODMAN_BUILD=1 npm run test:e2e` | PASS — 21/21 kroków, 42 screenshoty, `podman build` w przebiegu |
+| `MOBIKI_E2E_PODMAN_BUILD=1 npm run test:e2e` | PASS — 21/21 kroków, 41 screenshotów, `podman build` w przebiegu |
 | `go test ./...` | PASS — wszystkie pakiety, w tym `internal/i18n`, `internal/markdown/table_test.go`, `internal/seed`, `web/i18n_test.go`, `web/docs_i18n_test.go` |
 | `go test -race ./internal/storage/... ./internal/index/... ./internal/auth/... ./internal/wiki/... ./web/...` | PASS |
 | `go vet ./...` | PASS |
@@ -54,7 +54,7 @@ Ocena zgodności z `concept.md` (sekcje 22–23) jest w
   `create_page`/`get_page`/`search_page`/`index`/`edit_page`, konflikt rewizji,
   scope enforcement, revoke w UI → 401, brak tokenu w logu serwera.
 - **Strony:** `/warunki`, `/jak-korzystac`, `/`, `/index`, `/recent`, `/random`,
-  `/search?q=`, `/on-this-day` (empty + historyczna rewizja), `/contributions`,
+  `/search?q=`, `/on-this-day` (empty + historyczna rewizja), `/contributions` → 404 (przeniesione do repo `CONTRIBUTIONS.md`),
   404, 400 zła ścieżka/traversal, 500 uszkodzona strona, auto-indeksy
   `/wiadomosci`, `/lokale`, `/lokale/knajpy`, breadcrumbs, `/healthz`.
 - **i18n (EN/PL/ES + fallback):** główny serwer `lang=pl`; osobne świeże serwery
@@ -66,7 +66,7 @@ Ocena zgodności z `concept.md` (sekcje 22–23) jest w
   `39-i18n-es-terminos.png`.
 - **SEO/OG/favicon/PWA:** meta/canonical/OG/Twitter, `/og/...svg` + podgląd
   `34-og-image.png`, skonfigurowany favicon + `/favicon.ico`, manifest, service
-  worker (cache tylko statyków, bez HTML/API/draftów), lazy Mermaid bez
+  worker (cache tylko statyków, network-first + `mobiki-static-v3`, bez HTML/API/draftów), lazy Mermaid bez
   requestów na stronach bez diagramu, brak błędów CSP.
 - **Bezpieczeństwo:** XSS w tytule/treści escapowany i niewykonywany, złośliwy
   Mermaid bez JS/wstrzyknięć, odrzucenie HTML/SVG/ukrytego HTML w PNG/JS (415)
@@ -101,22 +101,29 @@ Pełna tabela z dowodami i testami jednostkowymi jest w `report.json`.
 | #28 backup restic (smoke) | PASS | infra… | — |
 | #29 backup Git (smoke) | PASS | infra… | — |
 | #30 MCP tokeny/narzędzia/revoke | PASS | mcp-tokens-tools-scope-revoke, secrets-not-in-server-log | 16…18 |
-| #31 MIT/README/atrybucja | PASS | public-home…, public-discovery…, infra… | 19-home.jpg, 27-contributions.jpg |
+| #31 MIT/README/atrybucja | PASS | public-home…, public-discovery…, infra… | 19-home.jpg |
 | #32 On this day | PASS | public-discovery-pages | 25-on-this-day-empty.png, 26-on-this-day-history.png |
 | #33 release/GHCR | N/A | infra… (statycznie; bez tagu/release) | — |
 | #34 Fly.io example (smoke) | PASS | infra… | — |
 | #35 Display Name 30 dni | PASS | display-name…, public-author-profiles, editor… | 15-profile.jpg, 33-author-public.jpg |
 | #36 seed EN/PL/ES | PASS | public-seed-pages, i18n-languages-seeds-and-fallback | 20, 21, 37, 38, 39 |
 | #37 Mermaid | PASS | editor…, mermaid-lazy-load-and-csp, history… | 11-mermaid-rendered.png, 35-mermaid-malicious-safe.png |
-| #38 E2E + raporty | PASS | wszystkie 21 kroków | wszystkie 42 |
+| #38 E2E + raporty | PASS | wszystkie 21 kroków | wszystkie 41 |
 | #39 OWASP audyt | PASS | security-xss-upload-path, rate-limit…, mermaid… | 35, 36 |
 | #40 i18n docs/seed | PASS | public-seed-pages, i18n-languages-seeds-and-fallback | 20, 21, 37, 38, 39 |
 | #41 i18n UI | PASS | i18n…, editor…, auth… | 01, 06, 15, 37, 38, 39 |
 | #42 S3 + async worker | PASS | editor…, security…, infra… | 10-page-published.jpg |
-| #43 Contributions | PASS | public-discovery-pages | 27-contributions.jpg |
-| #44 finalne E2E + compliance | PASS | wszystkie 21 kroków | wszystkie 42 |
+| #43 Contributions → CONTRIBUTIONS.md (EN, poza wiki) | PASS | public-home-navigation-footer, public-discovery-pages | 19-home.jpg |
+| #44 finalne E2E + compliance | PASS | wszystkie 21 kroków | wszystkie 41 |
 | #45 UI polish (checkboxy/toolbar) | PASS | editor-create-rich-page | 06-editor-toolbar.png |
 | #46 tabele GFM (Markdown/edytor) | PASS | editor-create-rich-page | 11b-table-rendered.png |
+
+## Zmiany po przeglądzie użytkownika
+
+- Statyczne assety mają dynamiczny `?v=<12-hex content hash>` (`assetURL` liczony z embedded plików) — bez ręcznego bumpowania daty wersji.
+- Service worker działa network-first dla statyków (`mobiki-static-v3`) i nie serwuje wiecznie starego CSS.
+- Strona `/contributions` została przeniesiona poza wiki do `CONTRIBUTIONS.md` (English only) i podlinkowana z footera; `/contributions` zwraca 404.
+- Home nie powtarza już nagłówka z nazwą wiki i tagline (są tylko w SEO/OG/brandzie).
 
 ## Ograniczenia i świadome odstępstwa
 

@@ -87,7 +87,7 @@ old credential), then logs out and logs in with the newly created credential.
   UI revoke and 401 after revoke, no token in server log.
 - Public pages: seed `/warunki` and `/jak-korzystac`, home (sections, recent,
   header/footer/nav, no main forms), index, recent, random, search, on-this-day
-  empty + historical fixture, contributions, 404 “Create this page”, 400
+  empty + historical fixture, 404 “Create this page”, 400
   invalid/traversal path, 500 corrupt page, auto-index `/wiadomosci`,
   `/lokale`, `/lokale/knajpy`, breadcrumbs, `/healthz`.
 - SEO/OG/favicon/PWA: meta/canonical/OG/Twitter on page/home, noindex and no OG

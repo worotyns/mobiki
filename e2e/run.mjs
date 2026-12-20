@@ -1729,6 +1729,12 @@ async function main() {
     assert.ok((await page.locator('.brand').innerText()).includes('Mobiki E2E'));
     assert.equal(await page.locator('.site-header #header-search').count(), 1);
     assert.equal(await page.locator('.site-header form.search-form-header').getAttribute('action'), '/search');
+    const assetLinks = await page.evaluate(() => ({
+      css: document.querySelector('link[rel="stylesheet"]')?.getAttribute('href') || '',
+      app: document.querySelector('script[src*="/static/js/app.js"]')?.getAttribute('src') || '',
+    }));
+    assert.match(assetLinks.css, /^\/static\/css\/app\.css\?v=[0-9a-f]{12}$/);
+    assert.match(assetLinks.app, /^\/static\/js\/app\.js\?v=[0-9a-f]{12}$/);
     assert.equal((await page.locator('.avatar').textContent()).trim(), 'KT');
     assert.equal(await page.locator('.avatar').getAttribute('href'), `/author/${mainAuthorId}`);
     const headerText = await page.locator('.site-header').innerText();
@@ -1740,6 +1746,7 @@ async function main() {
     // Home main has sections + recent, no search/create forms.
     assert.equal(await page.locator('main form').count(), 0, 'home main must not contain forms');
     assert.equal(await page.locator('main input').count(), 0, 'home main must not contain inputs');
+    assert.equal(await page.locator('.home-shell .page-header').count(), 0, 'home should not repeat site name/tagline header');
     assert.equal(await page.locator('#sections-heading').textContent(), 'Sekcje');
     const cardTitles = await page.locator('.home-sections .section-card-title').allInnerTexts();
     assert.deepEqual(cardTitles.slice(0, 3), ['Wiadomości', 'Lokale', 'Spotted']);
@@ -1752,12 +1759,15 @@ async function main() {
     for (const label of ['Indeks', 'Ostatnie zmiany', 'Losowa strona', 'Utwórz stronę', 'Tego dnia', 'Wkład', 'Na górę']) {
       assert.ok(footerText.includes(label), `footer missing ${label}`);
     }
-    for (const href of ['/index', '/recent', '/random', '/create', '/on-this-day', '/contributions', '#top']) {
+    for (const href of ['/index', '/recent', '/random', '/create', '/on-this-day', '#top']) {
       assert.ok(await page.locator(`.site-footer a[href="${href}"]`).count() === 1, `footer link ${href}`);
     }
+    const contributionsLink = page.locator('.site-footer a.external-link[href="https://github.com/worotyns/mobiki/blob/main/CONTRIBUTIONS.md"]');
+    assert.equal(await contributionsLink.count(), 1);
+    assert.equal((await contributionsLink.innerText()).trim(), 'Wkład');
     assert.match(footerText, /Obsługiwane przez\s+Mobiki/);
     assert.equal(footerText.includes('©'), false, 'footer should not contain copyright text');
-    const attribution = page.locator('.site-footer a.external-link');
+    const attribution = page.locator('.site-footer .footer-powered a.external-link');
     assert.equal(await attribution.getAttribute('href'), 'https://github.com/worotyns/mobiki');
     assert.equal((await attribution.innerText()).trim(), 'Mobiki');
     assert.equal(await page.locator('#top').count(), 1);
@@ -1960,18 +1970,11 @@ async function main() {
     await assertNoOverflow('/on-this-day');
     await shot('26-on-this-day-history');
 
-    // /contributions
+    // Contributions live in the repository (CONTRIBUTIONS.md), not as a wiki page/route.
     response = await goto('/contributions');
-    assert.equal(response.status(), 200);
-    assert.equal(await page.locator('.page-header h1').textContent(), 'Wkład');
-    const contributionsText = await page.locator('main').innerText();
-    assert.ok(contributionsText.includes('Nie przyjmujemy zewnętrznych wkładów w kod ani żądań pull request.'));
-    assert.ok(contributionsText.includes('Jak zgłosić zadanie'));
-    assert.ok(contributionsText.includes('Co dzieje się dalej'));
-    assert.equal(await page.locator('a[href^="https://github.com/worotyns/mobiki/issues"]').count() >= 2, true);
-    assert.equal(await page.locator('a[href="https://github.com/worotyns/mobiki/blob/main/LICENSE"]').count(), 1);
+    assert.equal(response.status(), 404);
+    assert.equal(await page.locator('h1').textContent(), 'Nie znaleziono strony');
     await assertNoOverflow('/contributions');
-    await shot('27-contributions', { fullPage: true, jpeg: true });
 
     // 404 for a missing page with "Create this page".
     response = await goto('/nie-ma-takiej-strony-e2e');

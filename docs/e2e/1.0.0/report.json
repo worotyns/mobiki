@@ -2,14 +2,14 @@
   "issue": 38,
   "title": "[1.0.0] E2E wszystkich funkcjonalności, mobilne screenshoty i raporty w issues (seed:pl)",
   "release": "1.0.0",
-  "generated_at": "2026-12-20T17:03:52.000Z",
+  "generated_at": "2026-12-20T17:16:32.492Z",
   "result": "PASS",
   "summary": {
     "e2e_command": "npm run test:e2e",
     "e2e_final_run_with_podman_build": true,
     "steps_total": 21,
     "steps_passed": 21,
-    "screenshots": 42,
+    "screenshots": 41,
     "application_bugs_found": 0,
     "application_code_changes": [],
     "harness_and_docs_changes": [
@@ -66,7 +66,7 @@
   "commands": {
     "npm run test:e2e": {
       "status": "PASS",
-      "note": "Finalny przebieg z MOBIKI_E2E_PODMAN_BUILD=1: 21/21 kroków PASS, 42 screenshoty (w tym 11b-table-rendered.png, 37-i18n-en-home.png, 38-i18n-es-home.png, 39-i18n-es-terminos.png)."
+      "note": "Final run: 21/21 steps PASS, 41 screenshots (dynamic asset ?v= hashes, GFM table, i18n EN/PL/ES, contributions moved out of wiki to CONTRIBUTIONS.md, no home site-name/tagline header)."
     },
     "go test ./...": {
       "status": "PASS",
@@ -146,7 +146,6 @@
     "docs/e2e/1.0.0/24-search.png",
     "docs/e2e/1.0.0/25-on-this-day-empty.png",
     "docs/e2e/1.0.0/26-on-this-day-history.png",
-    "docs/e2e/1.0.0/27-contributions.jpg",
     "docs/e2e/1.0.0/28-not-found.png",
     "docs/e2e/1.0.0/28b-corrupt-page-500.png",
     "docs/e2e/1.0.0/29-section-wiadomosci.png",
@@ -215,7 +214,7 @@
     {
       "name": "public-discovery-pages",
       "status": "PASS",
-      "description": "/index, /recent, /random redirect, /search?q=, /on-this-day empty and historical fixture, /contributions, 404 Create this page, 400 invalid/traversal path, 500 corrupt page."
+      "description": "Index, recent, random redirect, search?q=, on-this-day empty and historical fixture, /contributions returns 404 (moved to repo CONTRIBUTIONS.md), 404 Create this page, 400 invalid/traversal path, 500 corrupt page."
     },
     {
       "name": "public-sections-breadcrumbs",
@@ -602,13 +601,10 @@
         "infra-seed-idempotent-worker-and-scripts"
       ],
       "screenshots": [
-        "docs/e2e/1.0.0/19-home.jpg",
-        "docs/e2e/1.0.0/27-contributions.jpg"
+        "docs/e2e/1.0.0/19-home.jpg"
       ],
-      "evidence": "Atrybucja w footerze z linkiem https://github.com/worotyns/mobiki i tekstem worotyns/mobiki; /contributions linkuje do LICENSE; pliki LICENSE i README.md obecne.",
-      "unit_tests": [
-        "web/contributions_test.go"
-      ]
+      "evidence": "Atrybucja w footerze: \"Powered by Mobiki\" z linkiem https://github.com/worotyns/mobiki; stopka linkuje też do CONTRIBUTIONS.md i LICENSE; pliki LICENSE/README obecne.",
+      "unit_tests": []
     },
     {
       "task": 32,
@@ -768,7 +764,6 @@
         "docs/e2e/1.0.0/24-search.png",
         "docs/e2e/1.0.0/25-on-this-day-empty.png",
         "docs/e2e/1.0.0/26-on-this-day-history.png",
-        "docs/e2e/1.0.0/27-contributions.jpg",
         "docs/e2e/1.0.0/28-not-found.png",
         "docs/e2e/1.0.0/28b-corrupt-page-500.png",
         "docs/e2e/1.0.0/29-section-wiadomosci.png",
@@ -783,7 +778,7 @@
         "docs/e2e/1.0.0/38-i18n-es-home.png",
         "docs/e2e/1.0.0/39-i18n-es-terminos.png"
       ],
-      "evidence": "Finalny E2E 1.0.0: 21/21 kroków PASS, 42 screenshoty w repo, 0 błędów aplikacji; go test/vet/race, npm test (110), npm run build, podman build i podman compose config PASS.",
+      "evidence": "Finalny E2E 1.0.0: 21/21 kroków PASS, 41 screenshotów w repo, 0 błędów aplikacji; go test/vet/race, npm test (110), npm run build, podman build i podman compose config PASS.",
       "unit_tests": [
         "e2e/run.mjs"
       ]
@@ -879,17 +874,19 @@
     },
     {
       "task": 43,
-      "title": "Strona „Contributions”: zgłaszanie tasków przez GitHub Issues, brak zewnętrznych PR (maintainer robi agentowo)",
+      "title": "Strona „Contributions” → przeniesiona poza wiki do CONTRIBUTIONS.md (EN)",
       "status": "PASS",
       "e2e_scenarios": [
+        "public-home-navigation-footer",
         "public-discovery-pages"
       ],
       "screenshots": [
-        "docs/e2e/1.0.0/27-contributions.jpg"
+        "docs/e2e/1.0.0/19-home.jpg"
       ],
-      "evidence": "Strona /contributions renderuje sekcje How to request a task / What happens next / What we do not accept / Wiki content vs software / Project and license, linki do GitHub Issues i LICENSE.",
+      "evidence": "Na życzenie użytkownika treść przeniesiona do CONTRIBUTIONS.md w repo (English only), CONTRIBUTING.md wskazuje na ten plik; link zewnętrzny w stopce; /contributions zwraca 404 (nie ma strony/trasy w wiki).",
       "unit_tests": [
-        "web/contributions_test.go"
+        "web/nav_test.go",
+        "web/asset_url_test.go"
       ]
     },
     {
@@ -948,7 +945,6 @@
         "docs/e2e/1.0.0/24-search.png",
         "docs/e2e/1.0.0/25-on-this-day-empty.png",
         "docs/e2e/1.0.0/26-on-this-day-history.png",
-        "docs/e2e/1.0.0/27-contributions.jpg",
         "docs/e2e/1.0.0/28-not-found.png",
         "docs/e2e/1.0.0/28b-corrupt-page-500.png",
         "docs/e2e/1.0.0/29-section-wiadomosci.png",
@@ -963,7 +959,7 @@
         "docs/e2e/1.0.0/38-i18n-es-home.png",
         "docs/e2e/1.0.0/39-i18n-es-terminos.png"
       ],
-      "evidence": "Finalny E2E 21/21 PASS (seed:pl + domyślny EN + seed:es, mobile 390x844@2x), tabela GFM, MCP, worker, Mermaid, security; raporty docs/e2e/1.0.0/REPORT.md, report.json i CONCEPT_COMPLIANCE.md; komentarze w issues i push na origin.",
+      "evidence": "Finalny E2E 21/21 PASS (seed:pl + domyślny EN + seed:es, mobile 390x844@2x), tabela GFM, MCP, worker, Mermaid, security; dynamiczne ?v=hash dla statyków; usunięty nagłówek home; contributions w CONTRIBUTIONS.md; raporty REPORT.md/report.json/CONCEPT_COMPLIANCE.md.",
       "unit_tests": [
         "e2e/run.mjs",
         "web/docs_i18n_test.go"
@@ -1017,7 +1013,7 @@
   ],
   "notes_for_issue_comments": {
     "screenshot_url_pattern": "https://raw.githubusercontent.com/worotyns/mobiki/main/docs/e2e/1.0.0/<file> (repo prywatne do publikacji; po upublicznieniu linki zadziałają, a pliki są też w repo)",
-    "issue_38": "Finalny E2E 1.0.0: 21/21 kroków PASS, 42 screenshoty w repo, 0 błędów aplikacji; go test/vet/race, npm test (110), npm run build, podman build, podman compose config PASS; domyślny EN + seed:es + fallback lang pokryte.",
+    "issue_38": "Finalny E2E 1.0.0: 21/21 kroków PASS, 41 screenshotów w repo, 0 błędów aplikacji; go test/vet/race, npm test, npm run build, podman build i compose PASS; domyślny EN + seed:es + fallback lang; dynamiczne ?v= hash na statykach.",
     "issue_39": "Audyt 1.0.0 zakończony: docs/en/SECURITY_AUDIT.md (+ pl/es), govulncheck Go 1.27.5 = 0, npm audit = 0, testy regresji bezpieczeństwa w Go/JS/E2E.",
     "issue_40": "README EN/PL/ES + docs/{en,pl,es}/** + Fly README×3 + seed:en (domyślny)/pl/es (`terminos`, `como-usar`), tłumaczenia PL/ES przez GPT-6 Luna, test docs_i18n_test.go.",
     "issue_41": "config.lang en/pl/es z domyślnym EN i fallbackiem per klucz; 572 klucze YAML w internal/i18n/locales/{en,pl,es}.yaml; wszystkie szablony/JS/edytor; testy Go/JS/E2E en/pl/es + fallback; recenzja PL/ES GPT-6 Luna.",
