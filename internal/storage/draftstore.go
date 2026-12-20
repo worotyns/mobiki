@@ -12,6 +12,7 @@ import (
 	"sync"
 
 	"github.com/worotyns/mobiki/internal/fsutil"
+	"github.com/worotyns/mobiki/internal/markdown"
 	"github.com/worotyns/mobiki/internal/model"
 )
 
@@ -79,15 +80,46 @@ func validateDraftForSave(d model.Draft) error {
 	if d.SchemaVersion != model.SchemaVersion {
 		return invalidf(nil, "unsupported draft schema_version %d", d.SchemaVersion)
 	}
-	if d.Path == "" {
+	if d.Path != "" {
+		norm, err := validateDraftPath(d.Path)
+		if err != nil {
+			return invalidf(err, "invalid draft path %q", d.Path)
+		}
+		if norm != d.Path {
+			return invalidf(nil, "draft path %q is not normalized", d.Path)
+		}
+	}
+	if d.BlockIDs != nil {
+		if err := validateDraftBlockIDs(d); err != nil {
+			return invalidf(err, "draft %q: invalid block_ids", d.PageID)
+		}
+	}
+	return nil
+}
+
+// validateDraftBlockIDs validates optional sidecar block_ids: every ID must be
+// valid, unique and present 1:1 for the top-level blocks in Content. A nil
+// BlockIDs slice is a legacy draft and is accepted without validation.
+func validateDraftBlockIDs(d model.Draft) error {
+	if d.BlockIDs == nil {
 		return nil
 	}
-	norm, err := validateDraftPath(d.Path)
-	if err != nil {
-		return invalidf(err, "invalid draft path %q", d.Path)
+	seen := make(map[string]struct{}, len(d.BlockIDs))
+	for i, id := range d.BlockIDs {
+		if err := fsutil.ValidateBlockID(id); err != nil {
+			return fmt.Errorf("block_ids[%d]: %w", i, err)
+		}
+		if _, dup := seen[id]; dup {
+			return fmt.Errorf("duplicate block id %q in block_ids", id)
+		}
+		seen[id] = struct{}{}
 	}
-	if norm != d.Path {
-		return invalidf(nil, "draft path %q is not normalized", d.Path)
+	doc, err := markdown.Parse(d.Content)
+	if err != nil {
+		return fmt.Errorf("parse markdown: %w", err)
+	}
+	if len(doc.Blocks) != len(d.BlockIDs) {
+		return fmt.Errorf("block_ids length %d does not match %d content blocks", len(d.BlockIDs), len(doc.Blocks))
 	}
 	return nil
 }
@@ -102,15 +134,19 @@ func validateLoadedDraft(d model.Draft, pageID string) error {
 	if d.PageID != pageID {
 		return corruptf("draft %q: embedded page_id %q does not match filename", pageID, d.PageID)
 	}
-	if d.Path == "" {
-		return nil
+	if d.Path != "" {
+		norm, err := validateDraftPath(d.Path)
+		if err != nil {
+			return corruptWrap(err, "draft %q: invalid path %q", pageID, d.Path)
+		}
+		if norm != d.Path {
+			return corruptf("draft %q: path %q is not normalized", pageID, d.Path)
+		}
 	}
-	norm, err := validateDraftPath(d.Path)
-	if err != nil {
-		return corruptWrap(err, "draft %q: invalid path %q", pageID, d.Path)
-	}
-	if norm != d.Path {
-		return corruptf("draft %q: path %q is not normalized", pageID, d.Path)
+	if d.BlockIDs != nil {
+		if err := validateDraftBlockIDs(d); err != nil {
+			return corruptWrap(err, "draft %q: invalid block_ids", pageID)
+		}
 	}
 	return nil
 }

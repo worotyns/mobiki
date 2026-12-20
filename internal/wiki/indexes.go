@@ -6,7 +6,6 @@ import (
 
 	"github.com/worotyns/mobiki/internal/fsutil"
 	"github.com/worotyns/mobiki/internal/index"
-	"github.com/worotyns/mobiki/internal/markdown"
 	"github.com/worotyns/mobiki/internal/model"
 	"github.com/worotyns/mobiki/internal/storage"
 )
@@ -70,7 +69,7 @@ func (s *Service) buildIndexLocked() (*index.Index, error) {
 				failed = true
 				break
 			}
-			doc, err := markdown.Parse(snap.Content)
+			doc, err := parseHydrated(snap.Content, snap.Meta.Blocks)
 			if err != nil {
 				broken[path] = "parse revision " + strconv.Itoa(info.Revision) + ": " + err.Error()
 				failed = true

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/worotyns/mobiki/internal/markdown"
 	"github.com/worotyns/mobiki/internal/model"
 	"github.com/worotyns/mobiki/internal/storage"
 )
@@ -29,6 +30,7 @@ type EditorSession struct {
 	Title         string    `json:"title"`
 	Tags          []string  `json:"tags"`
 	Content       string    `json:"content"`
+	BlockIDs      []string  `json:"block_ids"`
 	BaseRevision  int       `json:"base_revision"`
 	DraftVersion  int       `json:"draft_version"`
 	IsNew         bool      `json:"is_new"`
@@ -196,6 +198,10 @@ func (s *Service) OpenEditor(path, authorID string) (*EditorSession, error) {
 		!existing.IsNew && existing.Path == norm && existing.BaseRevision == snap.Meta.PublishedRevision {
 		draft = existing
 	} else {
+		doc, err := parseHydrated(snap.Content, snap.Meta.Blocks)
+		if err != nil {
+			return nil, fmt.Errorf("%w: parse page content: %w", ErrCorrupt, err)
+		}
 		fresh := &model.Draft{
 			SchemaVersion: model.SchemaVersion,
 			PageID:        pageID,
@@ -205,6 +211,7 @@ func (s *Service) OpenEditor(path, authorID string) (*EditorSession, error) {
 			BaseRevision:  snap.Meta.PublishedRevision,
 			DraftVersion:  1,
 			Content:       snap.Content,
+			BlockIDs:      cloneStrings(markdown.BlockIDs(doc)),
 			UpdatedAt:     now,
 			UpdatedBy:     authorID,
 			IsNew:         false,
@@ -265,6 +272,14 @@ func (s *Service) findNewDraftByPathLocked(norm string) (*model.Draft, error) {
 	return nil, nil
 }
 
+func editorBlockIDs(draft *model.Draft) []string {
+	ids := resolveDraftIDsLenient(draft)
+	if ids == nil {
+		return []string{}
+	}
+	return ids
+}
+
 func sessionFromDraft(draft *model.Draft, path, token string, expires time.Time) *EditorSession {
 	if draft == nil {
 		return nil
@@ -279,6 +294,7 @@ func sessionFromDraft(draft *model.Draft, path, token string, expires time.Time)
 		Title:         draft.Title,
 		Tags:          cloneStrings(draft.Tags),
 		Content:       draft.Content,
+		BlockIDs:      editorBlockIDs(draft),
 		BaseRevision:  draft.BaseRevision,
 		DraftVersion:  draft.DraftVersion,
 		IsNew:         draft.IsNew,
@@ -379,6 +395,7 @@ func (s *Service) StartNewPage(path, authorID, title string) (*EditorSession, er
 		BaseRevision:  0,
 		DraftVersion:  1,
 		Content:       "",
+		BlockIDs:      []string{},
 		UpdatedAt:     now,
 		UpdatedBy:     authorID,
 		IsNew:         true,

@@ -10,9 +10,15 @@ import (
 
 var langRe = regexp.MustCompile(`^[A-Za-z0-9_+#.-]{0,32}$`)
 
-// Serialize produces the canonical Mobiki Markdown representation. Every top-level
-// block is preceded by a <!-- block:<id> --> marker and blocks are separated by a
-// blank line. The output ends with a single newline unless the document is empty.
+// emptyParagraphSentinel is the canonical clean-Markdown representation of an
+// empty paragraph block. User text consisting of a single backslash always
+// serializes as "\\", so this line is unambiguous.
+const emptyParagraphSentinel = `\`
+
+// Serialize produces the canonical Mobiki Markdown representation: clean,
+// standard Markdown with no block ID markers. Top-level blocks are separated by
+// a blank line and the output ends with a single newline unless the document is
+// empty. Block identity lives in page.json / draft sidecar block_ids instead.
 func Serialize(doc model.Document) (string, error) {
 	if len(doc.Blocks) == 0 {
 		return "", nil
@@ -23,8 +29,7 @@ func Serialize(doc model.Document) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		marker := "<!-- block:" + block.ID + " -->"
-		parts = append(parts, marker+"\n"+body)
+		parts = append(parts, body)
 	}
 	return strings.Join(parts, "\n\n") + "\n", nil
 }
@@ -35,6 +40,11 @@ func serializeBlock(block model.Block) (string, error) {
 		body, err := serializeInlines(block.Inlines)
 		if err != nil {
 			return "", err
+		}
+		if body == "" {
+			// An empty paragraph is encoded as a single escaped line break so it
+			// survives a clean-Markdown round trip without HTML markers.
+			return emptyParagraphSentinel, nil
 		}
 		lines := strings.Split(body, "\n")
 		for i := range lines {

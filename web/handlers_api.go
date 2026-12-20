@@ -252,6 +252,7 @@ type draftRequest struct {
 	Title            string   `json:"title"`
 	Tags             []string `json:"tags"`
 	Content          string   `json:"content"`
+	BlockIDs         []string `json:"block_ids"`
 }
 
 func (s *Server) handleAPIDraft(w http.ResponseWriter, r *http.Request) {
@@ -267,7 +268,7 @@ func (s *Server) handleAPIDraft(w http.ResponseWriter, r *http.Request) {
 		s.handleJSONDecodeError(w, r, err)
 		return
 	}
-	draft, expires, err := s.wiki.SaveDraft(author.AuthorID, req.PageID, req.Token, req.BaseDraftVersion, req.Title, req.Tags, req.Content)
+	draft, expires, err := s.wiki.SaveDraft(author.AuthorID, req.PageID, req.Token, req.BaseDraftVersion, req.Title, req.Tags, req.Content, req.BlockIDs)
 	if err != nil {
 		s.writeWikiError(w, r, err)
 		return
@@ -287,6 +288,7 @@ type publishRequest struct {
 	Title            string   `json:"title"`
 	Tags             []string `json:"tags"`
 	Content          string   `json:"content"`
+	BlockIDs         []string `json:"block_ids"`
 }
 
 func (s *Server) handleAPIPublish(w http.ResponseWriter, r *http.Request) {
@@ -302,7 +304,7 @@ func (s *Server) handleAPIPublish(w http.ResponseWriter, r *http.Request) {
 		s.handleJSONDecodeError(w, r, err)
 		return
 	}
-	res, err := s.wiki.Publish(author.AuthorID, req.PageID, req.Token, req.ExpectedRevision, req.DraftVersion, req.Title, req.Tags, req.Content)
+	res, err := s.wiki.Publish(author.AuthorID, req.PageID, req.Token, req.ExpectedRevision, req.DraftVersion, req.Title, req.Tags, req.Content, req.BlockIDs)
 	if err != nil {
 		s.writeWikiError(w, r, err)
 		return

@@ -69,6 +69,9 @@ type Draft struct {
 	UpdatedAt     time.Time `json:"updated_at"`
 	UpdatedBy     string    `json:"updated_by"`
 	IsNew         bool      `json:"is_new"`
+	// BlockIDs holds the ordered top-level block IDs for Content. Legacy drafts
+	// written before sidecar block IDs were introduced omit this field (nil).
+	BlockIDs []string `json:"block_ids"`
 }
 
 // Inline is a run of inline content. Text runs carry Text; links carry Text and Href;

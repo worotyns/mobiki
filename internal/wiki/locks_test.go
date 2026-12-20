@@ -21,7 +21,7 @@ func TestOpenEditorExistingPageLocksAndResume(t *testing.T) {
 
 	sess := openEditor(t, env.svc, "docs/article", authorB)
 	if sess.PageID != res.PageID || sess.Path != "docs/article" || sess.Title != "Edit Me" ||
-		len(sess.Tags) != 1 || sess.Tags[0] != "tag1" || sess.Content != buildDoc(para("block-1", "hello world")) ||
+		len(sess.Tags) != 1 || sess.Tags[0] != "tag1" || sess.Content != "hello world\n" || !slicesEqualStrings(sess.BlockIDs, []string{"block-1"}) ||
 		sess.BaseRevision != 1 || sess.DraftVersion != 1 || sess.IsNew {
 		t.Fatalf("unexpected session: %+v", sess)
 	}
@@ -91,7 +91,7 @@ func TestOpenEditorExistingPageLocksAndResume(t *testing.T) {
 	}
 	env.clock.Advance(2 * time.Minute)
 	resumed := openEditor(t, env.svc, "docs/article", authorB)
-	if resumed.DraftVersion != 2 || resumed.Title != "Changed Title" || resumed.Content != buildDoc(para("block-1", "changed body")) ||
+	if resumed.DraftVersion != 2 || resumed.Title != "Changed Title" || resumed.Content != "changed body\n" || !slicesEqualStrings(resumed.BlockIDs, []string{"block-1"}) ||
 		len(resumed.Tags) != 1 || resumed.Tags[0] != "tag2" || resumed.IsNew || resumed.BaseRevision != 1 {
 		t.Fatalf("resumed session = %+v", resumed)
 	}
@@ -111,7 +111,7 @@ func TestOpenEditorExistingPageLocksAndResume(t *testing.T) {
 		t.Fatalf("expired heartbeat error = %v", err)
 	}
 	taken := openEditor(t, env.svc, "docs/article", authorA)
-	if taken.LockToken == "" || taken.DraftVersion != 2 || taken.Content != buildDoc(para("block-1", "changed body")) {
+	if taken.LockToken == "" || taken.DraftVersion != 2 || taken.Content != "changed body\n" {
 		t.Fatalf("takeover session = %+v", taken)
 	}
 	info, ok = env.svc.LockStatus(taken.PageID)
@@ -221,7 +221,7 @@ func TestStartNewPageAndDraftResume(t *testing.T) {
 	saveDraft(t, env.svc, sess, authorA, "New Page", []string{"draft"}, buildDoc(para("block-1", "draft body")))
 	opened := openEditor(t, env.svc, "fresh/page", authorA)
 	if opened.PageID != sess.PageID || !opened.IsNew || opened.BaseRevision != 0 ||
-		opened.DraftVersion != 2 || opened.Content != buildDoc(para("block-1", "draft body")) ||
+		opened.DraftVersion != 2 || opened.Content != "draft body\n" || !slicesEqualStrings(opened.BlockIDs, []string{"block-1"}) ||
 		len(opened.Tags) != 1 || opened.Tags[0] != "draft" {
 		t.Fatalf("opened draft = %+v", opened)
 	}
@@ -234,7 +234,7 @@ func TestStartNewPageAndDraftResume(t *testing.T) {
 	if err != nil {
 		t.Fatalf("StartNewPage resume: %v", err)
 	}
-	if resumed.PageID != sess.PageID || resumed.DraftVersion != 2 || resumed.Content != buildDoc(para("block-1", "draft body")) {
+	if resumed.PageID != sess.PageID || resumed.DraftVersion != 2 || resumed.Content != "draft body\n" {
 		t.Fatalf("resumed draft = %+v", resumed)
 	}
 	if resumed.Title != "New Page" {

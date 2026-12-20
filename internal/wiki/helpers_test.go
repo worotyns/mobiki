@@ -12,6 +12,7 @@ import (
 
 	"github.com/worotyns/mobiki/internal/assets"
 	"github.com/worotyns/mobiki/internal/config"
+	"github.com/worotyns/mobiki/internal/markdown"
 	"github.com/worotyns/mobiki/internal/model"
 	"github.com/worotyns/mobiki/internal/storage"
 )
@@ -122,6 +123,19 @@ func buildDoc(blocks ...string) string {
 		return ""
 	}
 	return strings.Join(blocks, "\n\n") + "\n"
+}
+
+// cleanContent returns the canonical clean-Markdown serialization of raw.
+func cleanContent(raw string) string {
+	doc, err := markdown.Parse(raw)
+	if err != nil {
+		panic(err)
+	}
+	out, err := markdown.Serialize(doc)
+	if err != nil {
+		panic(err)
+	}
+	return out
 }
 
 func publishNew(t *testing.T, svc *Service, path, author, title string, tags []string, content string) *PublishResult {

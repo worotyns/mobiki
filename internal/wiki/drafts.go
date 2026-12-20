@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/worotyns/mobiki/internal/markdown"
 	"github.com/worotyns/mobiki/internal/model"
 	"github.com/worotyns/mobiki/internal/storage"
 )
@@ -13,7 +14,7 @@ import (
 // draft fields and atomically persists the draft. Only a real change bumps
 // DraftVersion and extends the lock TTL to now + PageLockTTL. A storage error
 // never extends the TTL.
-func (s *Service) SaveDraft(authorID, pageID, token string, baseDraftVersion int, title string, tags []string, content string) (*model.Draft, time.Time, error) {
+func (s *Service) SaveDraft(authorID, pageID, token string, baseDraftVersion int, title string, tags []string, content string, blockIDs ...[]string) (*model.Draft, time.Time, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := s.now()
@@ -40,15 +41,24 @@ func (s *Service) SaveDraft(authorID, pageID, token string, baseDraftVersion int
 	if err != nil {
 		return nil, time.Time{}, err
 	}
-	_, canonical, err := normalizeContent(content)
+	reqIDs, idsProvided := explicitBlockIDs(blockIDs)
+	doc, canonical, err := normalizeContentWithIDs(content, reqIDs, idsProvided)
 	if err != nil {
 		return nil, time.Time{}, err
 	}
+	newIDs := cloneStrings(markdown.BlockIDs(doc))
 
 	// Identical normalized values: no version bump, no write, no TTL extension.
 	existingTitle, existingTags, existingContent := draftNormalizedFields(draft)
-	if existingTitle == normTitle && slicesEqualStrings(existingTags, normTags) && existingContent == canonical {
-		return cloneDraft(draft), entry.info.ExpiresAt, nil
+	existingIDs, err := resolveDraftIDs(draft)
+	if err != nil {
+		return nil, time.Time{}, err
+	}
+	if existingTitle == normTitle && slicesEqualStrings(existingTags, normTags) &&
+		existingContent == canonical && slicesEqualStrings(existingIDs, newIDs) {
+		unchanged := cloneDraft(draft)
+		unchanged.BlockIDs = cloneStrings(newIDs)
+		return unchanged, entry.info.ExpiresAt, nil
 	}
 
 	updated := *draft
@@ -56,6 +66,7 @@ func (s *Service) SaveDraft(authorID, pageID, token string, baseDraftVersion int
 	updated.Title = normTitle
 	updated.Tags = normTags
 	updated.Content = canonical
+	updated.BlockIDs = cloneStrings(newIDs)
 	updated.DraftVersion = draft.DraftVersion + 1
 	updated.UpdatedAt = now
 	updated.UpdatedBy = authorID
@@ -119,5 +130,8 @@ func cloneDraft(d *model.Draft) *model.Draft {
 	}
 	c := *d
 	c.Tags = cloneStrings(d.Tags)
+	if d.BlockIDs != nil {
+		c.BlockIDs = append([]string{}, d.BlockIDs...)
+	}
 	return &c
 }

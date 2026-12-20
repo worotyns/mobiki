@@ -34,7 +34,8 @@ func TestSaveDraftNormalizationVersionAndTTL(t *testing.T) {
 	}
 	if draft.DraftVersion != 2 || draft.Title != "New Title" ||
 		!slicesEqualStrings(draft.Tags, []string{"one", "two"}) ||
-		draft.Content != "<!-- block:block-1 -->\nhello world\n" ||
+		draft.Content != "hello world\n" ||
+		!slicesEqualStrings(draft.BlockIDs, []string{"block-1"}) ||
 		!draft.UpdatedAt.Equal(t1) || draft.UpdatedBy != authorB || !expires.Equal(t1.Add(ttl)) {
 		t.Fatalf("draft after real change = %+v expires=%v", draft, expires)
 	}
@@ -76,7 +77,8 @@ func TestSaveDraftNormalizationVersionAndTTL(t *testing.T) {
 	if err != nil {
 		t.Fatalf("SaveDraft second change: %v", err)
 	}
-	if draft3.DraftVersion != 3 || draft3.UpdatedBy != authorB || !draft3.UpdatedAt.Equal(t2) || !expires3.Equal(t2.Add(ttl)) {
+	if draft3.DraftVersion != 3 || draft3.UpdatedBy != authorB || !draft3.UpdatedAt.Equal(t2) || !expires3.Equal(t2.Add(ttl)) ||
+		!slicesEqualStrings(draft3.BlockIDs, []string{"block-1"}) {
 		t.Fatalf("second change draft = %+v expires=%v", draft3, expires3)
 	}
 
@@ -85,7 +87,7 @@ func TestSaveDraftNormalizationVersionAndTTL(t *testing.T) {
 	if err != nil {
 		t.Fatalf("LoadDraft: %v", err)
 	}
-	if stored.DraftVersion != 3 || stored.Content != buildDoc(para("block-1", "changed body")) || stored.Title != "New Title" {
+	if stored.DraftVersion != 3 || stored.Content != "changed body\n" || stored.Title != "New Title" || !slicesEqualStrings(stored.BlockIDs, []string{"block-1"}) {
 		t.Fatalf("stored draft = %+v", stored)
 	}
 }
@@ -108,7 +110,6 @@ func TestSaveDraftValidationAndErrors(t *testing.T) {
 
 	invalidContents := []string{
 		"```go\nunterminated",
-		"# Heading without block marker",
 		"<!-- block:dup -->\na\n\n<!-- block:dup -->\nb\n",
 		"<!-- block:block-1 -->\n[bad](javascript:alert(1))\n",
 		"<!-- block:block-1 -->\n![bad](https://evil.example/x.png)\n",
@@ -153,7 +154,7 @@ func TestSaveDraftValidationAndErrors(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if after.DraftVersion != 3 || after.Title != "" || after.Content != buildDoc(para("block-1", "body 3")) {
+	if after.DraftVersion != 3 || after.Title != "" || after.Content != "body 3\n" || !slicesEqualStrings(after.BlockIDs, []string{"block-1"}) {
 		t.Fatalf("draft after errors = %+v", after)
 	}
 	if before.DraftVersion != 2 {
@@ -184,7 +185,7 @@ func TestSaveDraftStaleVersionAndTokenRotation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if stored.DraftVersion != 2 || stored.Title != "Rot" || stored.Content != buildDoc(para("block-1", "body 2")) {
+	if stored.DraftVersion != 2 || stored.Title != "Rot" || stored.Content != "body 2\n" {
 		t.Fatalf("delayed autosave modified draft: %+v", stored)
 	}
 	// Current session continues with the next version.
@@ -334,7 +335,7 @@ func TestSaveDraftStorageFailureDoesNotExtendTTL(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if stored.DraftVersion != 2 || stored.Content != buildDoc(para("block-1", "v2")) {
+	if stored.DraftVersion != 2 || stored.Content != "v2\n" {
 		t.Fatalf("failed save modified draft: %+v", stored)
 	}
 

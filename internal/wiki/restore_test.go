@@ -73,7 +73,7 @@ func TestRestoreCreatesNewRevisionAndMetadata(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if current.Revision != 3 || current.Content != content1 || current.Meta.Title != "Title V1" ||
+	if current.Revision != 3 || current.Content != cleanContent(content1) || current.Meta.Title != "Title V1" ||
 		!reflect.DeepEqual(current.Meta.Tags, []string{"v1"}) ||
 		!current.Meta.CreatedAt.Equal(t1) || current.Meta.CreatedBy != authorA ||
 		!current.Meta.UpdatedAt.Equal(t3) || current.Meta.UpdatedBy != authorC ||
@@ -94,7 +94,7 @@ func TestRestoreCreatesNewRevisionAndMetadata(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetRevision 2: %v", err)
 	}
-	if rev2.Snapshot.Meta.Title != "Title V2" || rev2.Snapshot.Content != content2 {
+	if rev2.Snapshot.Meta.Title != "Title V2" || rev2.Snapshot.Content != cleanContent(content2) {
 		t.Fatalf("revision 2 overwritten: %+v", rev2.Snapshot)
 	}
 	hist, err := env.svc.History("versions/page")

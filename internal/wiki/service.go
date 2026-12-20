@@ -247,7 +247,7 @@ func (s *Service) GetPage(path string) (*PageView, error) {
 	if err != nil {
 		return nil, mapStorageErr(err)
 	}
-	doc, err := markdown.Parse(snap.Content)
+	doc, err := parseHydrated(snap.Content, snap.Meta.Blocks)
 	if err != nil {
 		return nil, fmt.Errorf("%w: parse page content: %w", ErrCorrupt, err)
 	}
@@ -281,7 +281,7 @@ func (s *Service) GetRevision(path string, rev int) (*RevisionView, error) {
 	if err != nil {
 		return nil, mapStorageErr(err)
 	}
-	doc, err := markdown.Parse(snap.Content)
+	doc, err := parseHydrated(snap.Content, snap.Meta.Blocks)
 	if err != nil {
 		return nil, fmt.Errorf("%w: parse revision %d: %w", ErrCorrupt, rev, err)
 	}

@@ -56,12 +56,47 @@ func normalizeTags(raw []string) ([]string, error) {
 	return out, nil
 }
 
+// explicitBlockIDs extracts an optional block_ids argument. A nil slice or no
+// argument means the sidecar was not supplied (legacy/transitional path).
+func explicitBlockIDs(opts [][]string) ([]string, bool) {
+	if len(opts) == 0 {
+		return nil, false
+	}
+	ids := opts[0]
+	if ids == nil {
+		return nil, false
+	}
+	return ids, true
+}
+
+func allBlocksHaveIDs(doc model.Document) bool {
+	for _, block := range doc.Blocks {
+		if block.ID == "" {
+			return false
+		}
+	}
+	return true
+}
+
 // normalizeContent parses, validates (unique block IDs, safe links/assets) and
-// canonically serializes a document.
+// canonically serializes a document. If block_ids are not supplied, legacy
+// marker IDs are preserved and remaining blocks get deterministic block-ext IDs.
 func normalizeContent(raw string) (model.Document, string, error) {
+	return normalizeContentWithIDs(raw, nil, false)
+}
+
+func normalizeContentWithIDs(raw string, blockIDs []string, idsProvided bool) (model.Document, string, error) {
 	doc, err := markdown.Parse(raw)
 	if err != nil {
 		return model.Document{}, "", fmt.Errorf("%w: parse markdown: %w", ErrInvalidDocument, err)
+	}
+	if idsProvided {
+		doc, err = markdown.ApplyBlockIDs(doc, blockIDs)
+		if err != nil {
+			return model.Document{}, "", fmt.Errorf("%w: validate block_ids: %w", ErrInvalidDocument, err)
+		}
+	} else {
+		doc = markdown.HydrateBlockIDs(doc, nil)
 	}
 	if err := markdown.ValidateForPublish(doc); err != nil {
 		return model.Document{}, "", fmt.Errorf("%w: validate document: %w", ErrInvalidDocument, err)
@@ -71,6 +106,52 @@ func normalizeContent(raw string) (model.Document, string, error) {
 		return model.Document{}, "", fmt.Errorf("%w: serialize document: %w", ErrInvalidDocument, err)
 	}
 	return doc, canonical, nil
+}
+
+// parseHydrated parses page content and hydrates missing block IDs from ordered
+// page.json block metadata without rewriting page.json.
+func parseHydrated(raw string, metas []model.BlockMeta) (model.Document, error) {
+	doc, err := markdown.Parse(raw)
+	if err != nil {
+		return model.Document{}, err
+	}
+	return markdown.HydrateBlockIDs(doc, metas), nil
+}
+
+// resolveDraftIDs returns the ordered block IDs for a draft. Legacy drafts
+// without sidecar block_ids derive IDs from legacy markers or deterministic
+// external block hashes.
+func resolveDraftIDs(draft *model.Draft) ([]string, error) {
+	if draft == nil {
+		return []string{}, nil
+	}
+	if draft.BlockIDs != nil {
+		if err := markdown.ValidateBlockIDs(draft.BlockIDs); err != nil {
+			return nil, fmt.Errorf("%w: draft block_ids: %w", ErrInvalidDocument, err)
+		}
+		doc, err := markdown.Parse(draft.Content)
+		if err != nil {
+			return nil, fmt.Errorf("%w: parse draft content: %w", ErrInvalidDocument, err)
+		}
+		if len(doc.Blocks) != len(draft.BlockIDs) {
+			return nil, fmt.Errorf("%w: draft block_ids length %d does not match %d content blocks", ErrInvalidDocument, len(draft.BlockIDs), len(doc.Blocks))
+		}
+		return cloneStrings(draft.BlockIDs), nil
+	}
+	doc, err := markdown.Parse(draft.Content)
+	if err != nil {
+		return nil, fmt.Errorf("%w: parse draft content: %w", ErrInvalidDocument, err)
+	}
+	doc = markdown.HydrateBlockIDs(doc, nil)
+	return cloneStrings(markdown.BlockIDs(doc)), nil
+}
+
+func resolveDraftIDsLenient(draft *model.Draft) []string {
+	ids, err := resolveDraftIDs(draft)
+	if err != nil {
+		return nil
+	}
+	return ids
 }
 
 func normalizeTagsLenient(raw []string) []string {

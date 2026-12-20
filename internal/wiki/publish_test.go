@@ -300,7 +300,7 @@ func TestPublishValidationMismatchAndLocks(t *testing.T) {
 	}
 	// Invalid content/title.
 	if _, err := env.svc.Publish(authorB, sess.PageID, sess.LockToken, 1, sess.DraftVersion,
-		sess.Title, sess.Tags, "not a marker document"); !errors.Is(err, ErrInvalidDocument) {
+		sess.Title, sess.Tags, "```go\nunterminated"); !errors.Is(err, ErrInvalidDocument) {
 		t.Fatalf("invalid content error = %v", err)
 	}
 	if _, err := env.svc.Publish(authorB, sess.PageID, sess.LockToken, 1, sess.DraftVersion,

@@ -228,8 +228,13 @@ func TestFullEditAutosavePublishRevisionRestoreFlow(t *testing.T) {
 	if cfg["expectedRevision"] != float64(1) || cfg["isNew"] != false || cfg["pageId"] != pageID {
 		t.Fatalf("existing editor config = %v", cfg)
 	}
-	if cfg["content"] != content1 {
-		t.Fatalf("existing editor content = %v", cfg["content"])
+	cleanContent1 := "Hello **world** linking [[docs/target]]\n"
+	if cfg["content"] != cleanContent1 {
+		t.Fatalf("existing editor content = %q, want %q", cfg["content"], cleanContent1)
+	}
+	ids, _ := cfg["blockIds"].([]any)
+	if len(ids) != 1 || ids[0] != "block-b1" {
+		t.Fatalf("existing editor blockIds = %v, want [block-b1]", cfg["blockIds"])
 	}
 	token2 := cfg["token"].(string)
 	draftVersion := int(cfg["draftVersion"].(float64))

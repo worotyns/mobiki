@@ -21,8 +21,11 @@ var (
 	fenceRe       = regexp.MustCompile("^(`{3,})([A-Za-z0-9_+#.-]*)$")
 )
 
-// Parse parses Mobiki Markdown, including the optional <!-- block:<id> --> markers,
-// into a Document. Unsupported or malformed structural constructs return an error.
+// Parse parses Mobiki Markdown into a Document. It reads both the canonical
+// clean Markdown format and legacy content with <!-- block:<id> --> markers;
+// marker IDs are preserved on the parsed blocks while clean Markdown blocks
+// have an empty ID until hydrated from page.json/draft block_ids. Unsupported or
+// malformed structural constructs return an error.
 func Parse(src string) (model.Document, error) {
 	src = strings.ReplaceAll(src, "\r\n", "\n")
 	src = strings.ReplaceAll(src, "\r", "\n")
@@ -61,6 +64,9 @@ func looksLikeBlockStart(line string) bool {
 	if line == "" || blockMarkerRe.MatchString(line) {
 		return line != "" && blockMarkerRe.MatchString(line)
 	}
+	if line == emptyParagraphSentinel {
+		return true
+	}
 	if fenceRe.MatchString(line) {
 		return true
 	}
@@ -79,6 +85,10 @@ func looksLikeBlockStart(line string) bool {
 
 func parseBlock(lines []string, i int) (model.Block, int, error) {
 	line := lines[i]
+
+	if line == emptyParagraphSentinel {
+		return model.Block{Type: model.BlockParagraph}, i + 1, nil
+	}
 
 	if m := fenceRe.FindStringSubmatch(line); m != nil {
 		fence := m[1]

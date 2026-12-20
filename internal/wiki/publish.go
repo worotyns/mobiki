@@ -16,7 +16,7 @@ import (
 // normalization and draft comparison, metadata construction, atomic storage
 // write, index update (with rebuild on failure), best-effort cache write,
 // draft deletion and lock release.
-func (s *Service) Publish(authorID, pageID, token string, expectedRevision, draftVersion int, title string, tags []string, content string) (*PublishResult, error) {
+func (s *Service) Publish(authorID, pageID, token string, expectedRevision, draftVersion int, title string, tags []string, content string, blockIDs ...[]string) (*PublishResult, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := s.now()
@@ -47,11 +47,16 @@ func (s *Service) Publish(authorID, pageID, token string, expectedRevision, draf
 	if err != nil {
 		return nil, err
 	}
-	doc, canonical, err := normalizeContent(content)
+	doc, canonical, err := normalizePublishContent(content, draft, blockIDs...)
 	if err != nil {
 		return nil, err
 	}
-	if !draftMatches(normTitle, normTags, canonical, draft) {
+	draftIDs, err := resolveDraftIDs(draft)
+	if err != nil {
+		return nil, err
+	}
+	if !draftMatches(normTitle, normTags, canonical, draft) ||
+		!slicesEqualStrings(draftIDs, markdown.BlockIDs(doc)) {
 		return nil, draftMismatchf("publish request differs from the saved draft; save the draft first")
 	}
 
@@ -122,7 +127,7 @@ func (s *Service) Publish(authorID, pageID, token string, expectedRevision, draf
 		if current.Meta.PublishedRevision != expectedRevision {
 			return nil, revisionConflictf("page %q expected revision %d, current is %d", path, expectedRevision, current.Meta.PublishedRevision)
 		}
-		prevDoc, err := markdown.Parse(current.Content)
+		prevDoc, err := parseHydrated(current.Content, current.Meta.Blocks)
 		if err != nil {
 			return nil, fmt.Errorf("%w: parse current revision: %w", ErrCorrupt, err)
 		}
@@ -162,6 +167,33 @@ func (s *Service) Publish(authorID, pageID, token string, expectedRevision, draf
 		Revision: meta.PublishedRevision,
 		URL:      "/" + path,
 	}, nil
+}
+
+// normalizePublishContent resolves block IDs for a publish request. Explicit
+// block_ids are authoritative. Without them, legacy markers in the content are
+// preserved; otherwise the saved draft's block_ids are reused when the block
+// count matches (transitional edit-before-#14 compatibility); finally IDs are
+// generated deterministically from the content.
+func normalizePublishContent(raw string, draft *model.Draft, blockIDs ...[]string) (model.Document, string, error) {
+	reqIDs, provided := explicitBlockIDs(blockIDs)
+	if provided {
+		return normalizeContentWithIDs(raw, reqIDs, true)
+	}
+	rawDoc, err := markdown.Parse(raw)
+	if err != nil {
+		return model.Document{}, "", fmt.Errorf("%w: parse markdown: %w", ErrInvalidDocument, err)
+	}
+	if allBlocksHaveIDs(rawDoc) {
+		return normalizeContentWithIDs(raw, nil, false)
+	}
+	if draft != nil {
+		if draftIDs, derr := resolveDraftIDs(draft); derr == nil && len(draftIDs) == len(rawDoc.Blocks) {
+			if doc, canonical, err := normalizeContentWithIDs(raw, draftIDs, true); err == nil {
+				return doc, canonical, nil
+			}
+		}
+	}
+	return normalizeContentWithIDs(raw, nil, false)
 }
 
 func validatePublishDraftState(draft *model.Draft, expectedRevision int) error {
@@ -349,11 +381,11 @@ func (s *Service) Restore(path string, revision int, authorID string, expectedRe
 	if err != nil {
 		return nil, mapStorageErr(err)
 	}
-	currentDoc, err := markdown.Parse(current.Content)
+	currentDoc, err := parseHydrated(current.Content, current.Meta.Blocks)
 	if err != nil {
 		return nil, fmt.Errorf("%w: parse current revision: %w", ErrCorrupt, err)
 	}
-	targetDoc, err := markdown.Parse(target.Content)
+	targetDoc, err := parseHydrated(target.Content, target.Meta.Blocks)
 	if err != nil {
 		return nil, fmt.Errorf("%w: parse revision %d: %w", ErrCorrupt, revision, err)
 	}

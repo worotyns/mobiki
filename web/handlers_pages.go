@@ -137,6 +137,7 @@ type editorConfigJSON struct {
 	Title               string          `json:"title"`
 	Tags                []string        `json:"tags"`
 	Content             string          `json:"content"`
+	BlockIDs            []string        `json:"blockIds"`
 	IsNew               bool            `json:"isNew"`
 	CSRFToken           string          `json:"csrfToken"`
 	AutosaveDebounceMs  int             `json:"autosaveDebounceMs"`
@@ -331,6 +332,10 @@ func (s *Server) renderEditor(w http.ResponseWriter, r *http.Request, session *w
 	if tags == nil {
 		tags = []string{}
 	}
+	blockIDs := session.BlockIDs
+	if blockIDs == nil {
+		blockIDs = []string{}
+	}
 	cfg := editorConfigJSON{
 		PageID:              session.PageID,
 		Path:                session.Path,
@@ -340,6 +345,7 @@ func (s *Server) renderEditor(w http.ResponseWriter, r *http.Request, session *w
 		Title:               session.Title,
 		Tags:                tags,
 		Content:             session.Content,
+		BlockIDs:            blockIDs,
 		IsNew:               session.IsNew,
 		CSRFToken:           csrf,
 		AutosaveDebounceMs:  int(config.DefaultAutosave / time.Millisecond),
