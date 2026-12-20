@@ -27,6 +27,7 @@ import {
   parseTags,
   planVideoInsertion,
   runAssetUpload,
+  toolbarScrollState,
 } from './editor-logic.js';
 import { renderToolbarButtonContent } from './icons.js';
 import { ApiError, createEditorApi, createSaveQueue } from './client.js';
@@ -87,6 +88,8 @@ export function mountEditor(app, rawConfig) {
   const config = normalizeConfig(rawConfig);
 
   const toolbarEl = findElement(app, 'editor-toolbar');
+  const toolbarPrev = findElement(app, 'editor-toolbar-prev');
+  const toolbarNext = findElement(app, 'editor-toolbar-next');
   const contentEl = findElement(app, 'editor-content');
   const statusEl = findElement(app, 'editor-status');
   const titleInput = findElement(app, 'page-title');
@@ -110,6 +113,53 @@ export function mountEditor(app, rawConfig) {
   let heartbeatInFlight = false;
   let loadError = null;
   let videoDialog = null;
+  let toolbarScrollWired = false;
+
+  function updateToolbarScrollButtons() {
+    if (!toolbarEl) return;
+    const state = toolbarScrollState({
+      scrollLeft: toolbarEl.scrollLeft,
+      clientWidth: toolbarEl.clientWidth,
+      scrollWidth: toolbarEl.scrollWidth,
+    });
+    if (toolbarPrev) {
+      toolbarPrev.hidden = !state.canScrollLeft;
+      toolbarPrev.disabled = !state.canScrollLeft;
+    }
+    if (toolbarNext) {
+      toolbarNext.hidden = !state.canScrollRight;
+      toolbarNext.disabled = !state.canScrollRight;
+    }
+  }
+
+  function scrollToolbar(direction) {
+    if (!toolbarEl) return;
+    const step = Math.max(120, Math.round(toolbarEl.clientWidth * 0.65)) * direction;
+    if (typeof toolbarEl.scrollBy === 'function') {
+      toolbarEl.scrollBy({ left: step, behavior: 'smooth' });
+    } else {
+      toolbarEl.scrollLeft += step;
+    }
+    if (typeof window !== 'undefined') window.setTimeout(updateToolbarScrollButtons, 250);
+  }
+
+  function wireToolbarScroll() {
+    if (toolbarScrollWired || !toolbarEl) return;
+    toolbarScrollWired = true;
+    toolbarEl.addEventListener('scroll', updateToolbarScrollButtons, { passive: true });
+    if (toolbarPrev) toolbarPrev.addEventListener('click', () => scrollToolbar(-1));
+    if (toolbarNext) toolbarNext.addEventListener('click', () => scrollToolbar(1));
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+      window.addEventListener('resize', updateToolbarScrollButtons);
+    }
+    if (typeof ResizeObserver !== 'undefined') {
+      try {
+        new ResizeObserver(updateToolbarScrollButtons).observe(toolbarEl);
+      } catch {
+        // ResizeObserver is a progressive enhancement.
+      }
+    }
+  }
 
   function setStatus(text, state) {
     if (!statusEl) return;
@@ -691,10 +741,15 @@ export function mountEditor(app, rawConfig) {
       option.textContent = language.label;
       languageSelect.appendChild(option);
     }
-    languageSelect.addEventListener('change', () => setCodeBlockLanguage(languageSelect.value));
+    languageSelect.addEventListener('change', () => {
+      setCodeBlockLanguage(languageSelect.value);
+      updateToolbarScrollButtons();
+    });
     languageGroup.appendChild(languageLabel);
     languageGroup.appendChild(languageSelect);
     toolbarEl.appendChild(languageGroup);
+    updateToolbarScrollButtons();
+    if (typeof window !== 'undefined') window.setTimeout(updateToolbarScrollButtons, 0);
   }
 
   function startHeartbeat() {
@@ -794,6 +849,7 @@ export function mountEditor(app, rawConfig) {
   }
 
   buildToolbar();
+  wireToolbarScroll();
   updateToolbarState();
   editor.on('selectionUpdate', updateToolbarState);
   editor.on('transaction', updateToolbarState);

@@ -86,5 +86,6 @@ test('toolbar CSS styles icons, active/disabled states and touch targets', () =>
   assert.match(css, /\.mobiki-toolbar-button svg\s*\{[^}]*flex-shrink:\s*0/);
   assert.match(css, /\.mobiki-toolbar-button\.is-active\s*\{/);
   assert.match(css, /\.mobiki-toolbar-button:disabled\s*\{/);
-  assert.match(css, /\.mobiki-toolbar\s*\{[^}]*flex-wrap:\s*wrap/);
+  assert.match(css, /\.mobiki-toolbar\s*\{[^}]*flex-wrap:\s*nowrap/);
+  assert.match(css, /\.mobiki-toolbar\s*\{[^}]*overflow-x:\s*auto/);
 });

@@ -753,6 +753,37 @@ async function main() {
     }
     assert.equal(await page.locator('.mobiki-toolbar[role="toolbar"]').count(), 1);
     assert.equal(await page.locator('.mobiki-toolbar-group[role="group"]').count(), 6);
+
+    // Single-row toolbar with horizontal scrolling and visible arrow controls.
+    const toolbarMetrics = await page.evaluate(() => {
+      const el = document.getElementById('editor-toolbar');
+      const buttons = [...el.querySelectorAll('.mobiki-toolbar-button')];
+      const rows = new Set(buttons.map((button) => Math.round(button.getBoundingClientRect().top)));
+      return {
+        flexWrap: getComputedStyle(el).flexWrap,
+        overflowX: getComputedStyle(el).overflowX,
+        rows: rows.size,
+        scrollWidth: el.scrollWidth,
+        clientWidth: el.clientWidth,
+        scrollLeft: el.scrollLeft,
+      };
+    });
+    assert.equal(toolbarMetrics.flexWrap, 'nowrap');
+    assert.equal(toolbarMetrics.overflowX, 'auto');
+    assert.equal(toolbarMetrics.rows, 1);
+    assert.ok(toolbarMetrics.scrollWidth > toolbarMetrics.clientWidth, 'toolbar should overflow on mobile');
+    assert.equal(await page.locator('#editor-toolbar-prev').isVisible(), false);
+    assert.equal(await page.locator('#editor-toolbar-next').isVisible(), true);
+    await page.click('#editor-toolbar-next');
+    await page.waitForTimeout(450);
+    const scrolledToolbar = await page.evaluate(() => {
+      const el = document.getElementById('editor-toolbar');
+      return { scrollLeft: el.scrollLeft, prevHidden: document.getElementById('editor-toolbar-prev').hidden };
+    });
+    assert.ok(scrolledToolbar.scrollLeft > toolbarMetrics.scrollLeft, 'next arrow should scroll toolbar');
+    assert.equal(scrolledToolbar.prevHidden, false);
+    await page.click('#editor-toolbar-prev');
+    await page.waitForTimeout(450);
     await assertNoOverflow('/edit');
     await shot('06-editor-toolbar');
 
@@ -861,6 +892,61 @@ async function main() {
     assert.equal(await page.locator('[data-video-action="upload"]').count(), 1);
     assert.equal(await page.locator('[data-video-action="cancel"]').count(), 1);
     await shot('07-editor-video-dialog');
+    if (process.env.MOBIKI_E2E_DEBUG_DIALOG) {
+      const dialogDiag = await page.evaluate(() => {
+        const btn = document.querySelector('[data-video-action="embed"]');
+        const dialog = document.querySelector('.mobiki-video-dialog');
+        const backdrop = document.querySelector('.mobiki-video-dialog-backdrop');
+        const rect = (el) => {
+          const r = el.getBoundingClientRect();
+          return { x: r.x, y: r.y, w: r.width, h: r.height };
+        };
+        const b = btn.getBoundingClientRect();
+        const cx = b.x + b.width / 2;
+        const cy = b.y + b.height / 2;
+        const top = document.elementFromPoint(cx, cy);
+        const style = (el) => ({
+          pointerEvents: getComputedStyle(el).pointerEvents,
+          zIndex: getComputedStyle(el).zIndex,
+          position: getComputedStyle(el).position,
+          overflow: getComputedStyle(el).overflow,
+        });
+        const wide = [...document.querySelectorAll('body *')]
+          .map((el) => ({ el, r: el.getBoundingClientRect() }))
+          .filter(({ r }) => r.width > 400 || r.right > 950)
+          .slice(0, 15)
+          .map(({ el, r }) => ({
+            tag: el.tagName,
+            id: el.id,
+            cls: typeof el.className === 'string' ? el.className : '',
+            w: Math.round(r.width),
+            left: Math.round(r.left),
+            right: Math.round(r.right),
+          }));
+        return {
+          innerWidth,
+          innerHeight,
+          scrollX,
+          scrollY,
+          visualViewport: visualViewport
+            ? { width: visualViewport.width, height: visualViewport.height, scale: visualViewport.scale }
+            : null,
+          docScrollWidth: document.documentElement.scrollWidth,
+          bodyScrollWidth: document.body ? document.body.scrollWidth : 0,
+          wide,
+          btn: rect(btn),
+          dialog: rect(dialog),
+          backdrop: rect(backdrop),
+          center: { cx, cy },
+          top: top ? { tag: top.tagName, cls: top.className } : null,
+          btnStyle: style(btn),
+          dialogStyle: style(dialog),
+          backdropStyle: style(backdrop),
+          backdrops: document.querySelectorAll('.mobiki-video-dialog-backdrop').length,
+        };
+      });
+      console.log('DIALOG_DIAG', JSON.stringify(dialogDiag, null, 2));
+    }
 
     await answerDialog('https://www.youtube.com/watch?v=dQw4w9WgXcQ', () => page.click('[data-video-action="embed"]'));
     await page.waitForFunction(() => document.querySelectorAll('.ProseMirror iframe').length === 1);
@@ -1254,6 +1340,19 @@ async function main() {
     // Existing self profile.
     assert.equal(await page.locator('#mcp-token-result').isHidden(), true);
     assert.ok(await page.locator('[data-mcp-empty]').count() === 1);
+
+    // Scope checkboxes use normal control sizing (not the full-width text input size).
+    const checkboxSizes = await page.locator('input[name="scopes"][type="checkbox"]').evaluateAll((boxes) =>
+      boxes.map((box) => {
+        const rect = box.getBoundingClientRect();
+        return { width: rect.width, height: rect.height };
+      }),
+    );
+    assert.ok(checkboxSizes.length >= 2);
+    for (const size of checkboxSizes) {
+      assert.ok(size.width >= 14 && size.width <= 24, `checkbox width out of range: ${size.width}`);
+      assert.ok(size.height >= 14 && size.height <= 24, `checkbox height out of range: ${size.height}`);
+    }
 
     // Generate full access token (Search + Edit) through the profile UI.
     await page.fill('#mcp-token-name', 'E2E Agent');

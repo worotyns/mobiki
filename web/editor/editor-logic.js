@@ -502,3 +502,16 @@ export function snapshotKey(snapshot) {
     blockIds,
   ]);
 }
+
+// Pure geometry helper for the single-row toolbar scroll arrows.
+export function toolbarScrollState({ scrollLeft = 0, clientWidth = 0, scrollWidth = 0 } = {}) {
+  const left = Number(scrollLeft) || 0;
+  const client = Math.max(0, Number(clientWidth) || 0);
+  const content = Math.max(0, Number(scrollWidth) || 0);
+  const maxScroll = Math.max(0, content - client);
+  return {
+    maxScroll,
+    canScrollLeft: left > 1,
+    canScrollRight: maxScroll > 1 && left < maxScroll - 1,
+  };
+}
