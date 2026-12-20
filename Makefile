@@ -17,7 +17,7 @@ vet:
 	go vet ./...
 
 build-editor:
-	npm run build:editor
+	npm run build
 
 test-editor:
 	npm test
