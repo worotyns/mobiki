@@ -1,0 +1,63 @@
+# Backup i restore Mobiki z restic (szyfrowane, deduplikowane repozytorium).
+# Pełny standard, retencja i procedura restore: docs/BACKUP.md.
+#
+# Ten plik służy do jednorazowych wywołań, nie do `up -d`:
+#   docker compose -f docker-compose.backup.yml run --rm restic init
+#   docker compose -f docker-compose.backup.yml run --rm restic backup ...
+#   docker compose -f docker-compose.backup.yml run --rm restic snapshots
+#   docker compose -f docker-compose.backup.yml run --rm restic restore latest --target /restore
+#
+# Przed pierwszym użyciem:
+#   cp .env.example .env                  # ustaw RESTIC_LOCAL_PATH / RESTIC_REPOSITORY
+#   cp config.example.json config.json    # jeśli jeszcze nie istnieje
+#   mkdir -p secrets && chmod 700 secrets
+#   # utwórz secrets/restic-password z długim hasłem i chmod 600
+# Nie commituj .env, secrets/ ani lokalnego repozytorium restic.
+
+services:
+  restic:
+    # Pinowany obraz (aktualny na 2026-12-20). Zmieniaj świadomie i przetestuj restore.
+    image: restic/restic:0.20.0
+    restart: "no"
+    working_dir: "/"
+    environment:
+      RESTIC_REPOSITORY: "${RESTIC_REPOSITORY:-/repository}"
+      RESTIC_PASSWORD_FILE: /run/secrets/restic-password
+      RESTIC_HOST: "${RESTIC_HOST:-mobiki}"
+      # Opcjonalne poświadczenia dla repozytoriów zdalnych (S3 / Backblaze B2).
+      # Dla repozytorium lokalnego pozostaw puste.
+      AWS_ACCESS_KEY_ID: "${AWS_ACCESS_KEY_ID:-}"
+      AWS_SECRET_ACCESS_KEY: "${AWS_SECRET_ACCESS_KEY:-}"
+      AWS_DEFAULT_REGION: "${AWS_DEFAULT_REGION:-}"
+      B2_ACCOUNT_ID: "${B2_ACCOUNT_ID:-}"
+      B2_ACCOUNT_KEY: "${B2_ACCOUNT_KEY:-}"
+    volumes:
+      # Źródło prawdy Mobiki — montowane tylko do odczytu.
+      - type: bind
+        source: ./data
+        target: /data
+        read_only: true
+      # Konfiguracja aplikacji. Plik musi istnieć przed uruchomieniem (create_host_path: false).
+      - type: bind
+        source: ./config.json
+        target: /config.json
+        read_only: true
+        bind:
+          create_host_path: false
+      # Hasło restic w pliku poza repozytorium kodu (secrets/ jest w .gitignore).
+      - type: bind
+        source: ./secrets/restic-password
+        target: /run/secrets/restic-password
+        read_only: true
+        bind:
+          create_host_path: false
+      # Lokalne repozytorium restic, używane gdy RESTIC_REPOSITORY=/repository.
+      # Domyślnie poza katalogiem repozytorium kodu.
+      - type: bind
+        source: "${RESTIC_LOCAL_PATH:-../mobiki-restic}"
+        target: /repository
+      # Katalog roboczy restore. Nigdy nie przywracaj bezpośrednio na ./data.
+      - type: bind
+        source: "${RESTIC_RESTORE_PATH:-../mobiki-restore}"
+        target: /restore
+    command: ["snapshots"]
