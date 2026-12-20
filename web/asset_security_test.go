@@ -22,7 +22,7 @@ func tinyPNG(t *testing.T) []byte {
 
 func TestAssetUploadServeAndRejections(t *testing.T) {
 	env := newTestEnv(t, func(c *envConfig) { c.maxAssetBytes = 512 })
-	env.addAuthor("author-aaaaaa", "Alice")
+	env.addAuthor("author-aaaaaa", "Alice Smith")
 	sess, cookie := env.sessionFor("author-aaaaaa")
 
 	png := tinyPNG(t)
@@ -147,7 +147,7 @@ func TestAssetUploadServeAndRejections(t *testing.T) {
 
 func TestXSSEscapedAndNoInlineScriptsInScreens(t *testing.T) {
 	env := newTestEnv(t)
-	env.addAuthor("author-aaaaaa", "Alice")
+	env.addAuthor("author-aaaaaa", "Alice Smith")
 	env.publishPage("xss-page", "author-aaaaaa", `<img src=x onerror=alert(1)>`, nil,
 		"<!-- block:block-b1 -->\n<script>alert('xss')</script> and <a href=\"javascript:alert(1)\">raw</a> and regular text\n")
 

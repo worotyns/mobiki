@@ -13,7 +13,7 @@ import (
 
 func TestAuthRedirectsCSRFAndLogout(t *testing.T) {
 	env := newTestEnv(t)
-	env.addAuthor("author-aaaaaa", "Alice")
+	env.addAuthor("author-aaaaaa", "Alice Smith")
 	sess, cookie := env.sessionFor("author-aaaaaa")
 
 	// Anonymous edit redirect to login with safe next.
@@ -114,7 +114,7 @@ func TestAuthRedirectsCSRFAndLogout(t *testing.T) {
 
 func TestAuthorProfile(t *testing.T) {
 	env := newTestEnv(t)
-	env.addAuthor("author-aaaaaa", "Alice")
+	env.addAuthor("author-aaaaaa", "Alice Smith")
 	env.publishPage("docs/one", "author-aaaaaa", "Doc One", []string{"tag"}, "<!-- block:block-b1 -->\nHello profile\n")
 	env.publishPage("docs/two", "author-aaaaaa", "Doc Two", nil, "<!-- block:block-b2 -->\nMore\n")
 
@@ -124,7 +124,7 @@ func TestAuthorProfile(t *testing.T) {
 		t.Fatalf("GET author = %d", rec.Code)
 	}
 	body := rec.Body.String()
-	for _, want := range []string{"Alice", "Created blocks", "Unique edited blocks", "Published changes", "Current blocks", "Doc One", "Doc Two"} {
+	for _, want := range []string{"Alice Smith", "Created blocks", "Unique edited blocks", "Published changes", "Current blocks", "Doc One", "Doc Two"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("profile missing %q", want)
 		}
@@ -182,12 +182,65 @@ func TestAuthorProfile(t *testing.T) {
 	}
 }
 
+func TestRegisterFormUsesFullNameField(t *testing.T) {
+	env := newTestEnv(t)
+	for _, target := range []string{"/register", "/login"} {
+		rec := env.get(target)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET %s = %d", target, rec.Code)
+		}
+		body := rec.Body.String()
+		for _, want := range []string{
+			`for="register-display-name">Imię i nazwisko</label>`,
+			`name="display_name"`,
+			`maxlength="80"`,
+			`autocomplete="name"`,
+			`placeholder="Mateusz Worotyński"`,
+			"Podaj imię i nazwisko. Jeśli nazwa jest już zajęta, numer np. #2 zostanie dodany automatycznie.",
+		} {
+			if !strings.Contains(body, want) {
+				t.Errorf("GET %s body missing %q", target, want)
+			}
+		}
+		for _, bad := range []string{`autocomplete="nickname"`, "Your public pseudonym", "pseudonym", "Display name"} {
+			if strings.Contains(body, bad) {
+				t.Errorf("GET %s body still contains %q", target, bad)
+			}
+		}
+	}
+}
+
+func TestAuthorProfileShowsUniqueSuffix(t *testing.T) {
+	env := newTestEnv(t)
+	const displayName = "Mateusz Worotyński #2"
+	env.addAuthor("author-aaaaaa", displayName)
+	env.publishPage("docs/one", "author-aaaaaa", "Doc One", nil, "<!-- block:block-b1 -->\nHello suffix\n")
+
+	rec := env.get("/author/author-aaaaaa")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET author = %d", rec.Code)
+	}
+	body := rec.Body.String()
+	if !strings.Contains(body, "<h1>"+displayName+"</h1>") {
+		t.Errorf("profile missing suffixed display name %q", displayName)
+	}
+	if !strings.Contains(body, displayName) {
+		t.Errorf("profile body missing %q", displayName)
+	}
+	// The suffixed name also renders in the signed-in header.
+	_, cookie := env.sessionFor("author-aaaaaa")
+	rec = env.get("/", cookie)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), displayName) {
+		t.Errorf("home header missing suffixed display name %q (status %d)", displayName, rec.Code)
+	}
+}
+
 func TestAuthAPIBeginFinishCeremonyCookie(t *testing.T) {
 	env := newTestEnv(t)
 	csrf, csrfCookie := env.anonCSRF()
 
 	// Missing CSRF is rejected.
-	rec := env.doRequest(http.MethodPost, "/api/auth/register/begin", []byte(`{"display_name":"Bob"}`), "application/json", []*http.Cookie{csrfCookie}, nil, "")
+	rec := env.doRequest(http.MethodPost, "/api/auth/register/begin", []byte(`{"display_name":"Bob Jones"}`), "application/json", []*http.Cookie{csrfCookie}, nil, "")
 	if rec.Code != http.StatusForbidden {
 		t.Fatalf("register begin without CSRF = %d, want 403", rec.Code)
 	}
@@ -197,7 +250,7 @@ func TestAuthAPIBeginFinishCeremonyCookie(t *testing.T) {
 
 	// Register begin returns options and sets ceremony cookie.
 	headers := map[string]string{"X-CSRF-Token": csrf}
-	rec = env.doRequest(http.MethodPost, "/api/auth/register/begin", []byte(`{"display_name":"Bob"}`), "application/json", []*http.Cookie{csrfCookie}, headers, "")
+	rec = env.doRequest(http.MethodPost, "/api/auth/register/begin", []byte(`{"display_name":"Bob Jones"}`), "application/json", []*http.Cookie{csrfCookie}, headers, "")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("register begin = %d body=%s", rec.Code, rec.Body.String())
 	}
@@ -225,13 +278,24 @@ func TestAuthAPIBeginFinishCeremonyCookie(t *testing.T) {
 		t.Errorf("ceremony cookie MaxAge = %d, want 300", ceremonyCookie.MaxAge)
 	}
 
-	// Invalid display name.
-	rec = env.doRequest(http.MethodPost, "/api/auth/register/begin", []byte(`{"display_name":"   "}`), "application/json", []*http.Cookie{csrfCookie}, headers, "")
-	if rec.Code != http.StatusBadRequest {
-		t.Fatalf("register begin blank name = %d, want 400", rec.Code)
-	}
-	if out := decodeJSONBody(t, rec); out["code"] != "invalid_display_name" {
-		t.Fatalf("blank name code = %v", out)
+	// Invalid display names: blank, single word, digits and '#'.
+	for _, payload := range []string{
+		`{"display_name":"   "}`,
+		`{"display_name":"Bob"}`,
+		`{"display_name":"Bob 123"}`,
+		`{"display_name":"Bob Jones #2"}`,
+	} {
+		rec = env.doRequest(http.MethodPost, "/api/auth/register/begin", []byte(payload), "application/json", []*http.Cookie{csrfCookie}, headers, "")
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("register begin %s = %d, want 400", payload, rec.Code)
+		}
+		out = decodeJSONBody(t, rec)
+		if out["code"] != "invalid_display_name" {
+			t.Fatalf("invalid name %s code = %v", payload, out)
+		}
+		if msg, _ := out["error"].(string); !strings.Contains(msg, "first and last name") {
+			t.Fatalf("invalid name %s message = %q, want readable full-name error", payload, msg)
+		}
 	}
 
 	// Finish with the ceremony cookie but malformed WebAuthn body fails and

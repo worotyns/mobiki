@@ -132,14 +132,14 @@ func TestBeginRegistrationOptions(t *testing.T) {
 	clock := newFakeClock(testTime())
 	svc := newTestService(t, clock)
 
-	creation, ceremonyID, err := svc.BeginRegistration("  Alice  ")
+	creation, ceremonyID, err := svc.BeginRegistration("  Alice   Smith  ")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if creation.Response.RelyingParty.ID != "wiki.example.com" || creation.Response.RelyingParty.Name != "Test Wiki" {
 		t.Fatalf("unexpected RP: %+v", creation.Response.RelyingParty)
 	}
-	if creation.Response.User.Name != "Alice" || creation.Response.User.DisplayName != "Alice" {
+	if creation.Response.User.Name != "Alice Smith" || creation.Response.User.DisplayName != "Alice Smith" {
 		t.Fatalf("unexpected user entity: %+v", creation.Response.User)
 	}
 	authorID := decodeUserID(t, creation.Response.User.ID)
@@ -175,7 +175,7 @@ func TestBeginRegistrationOptions(t *testing.T) {
 		t.Fatalf("GetAuthor before finish = %v, want ErrNotFound", err)
 	}
 
-	creation2, ceremonyID2, err := svc.BeginRegistration("Bob")
+	creation2, ceremonyID2, err := svc.BeginRegistration("Bob Jones")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -193,13 +193,33 @@ func TestBeginRegistrationOptions(t *testing.T) {
 		t.Fatalf("ceremony count = %d, want 2", svc.ceremonies.count())
 	}
 
-	for _, bad := range []string{"", "   ", "a\nb", strings.Repeat("x", 81)} {
+	for _, bad := range []string{"", "   ", "Alice", "Alice 123", "Alice #2", "a\nb", strings.Repeat("x", 81)} {
 		if _, _, err := svc.BeginRegistration(bad); !errors.Is(err, ErrInvalidDisplayName) {
 			t.Errorf("BeginRegistration(%q) error = %v, want ErrInvalidDisplayName", bad, err)
 		}
 	}
 	if svc.ceremonies.count() != 2 {
 		t.Fatalf("failed BeginRegistration left ceremony behind: %d", svc.ceremonies.count())
+	}
+}
+
+func TestBeginRegistrationDoesNotReserveDisplayName(t *testing.T) {
+	svc := newTestService(t, nil)
+	first, _, err := svc.BeginRegistration("Mateusz Worotyński")
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, _, err := svc.BeginRegistration("  Mateusz   Worotyński ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, creation := range []*protocol.CredentialCreation{first, second} {
+		if creation.Response.User.DisplayName != "Mateusz Worotyński" {
+			t.Fatalf("begin %d display name = %q, want base without suffix", i, creation.Response.User.DisplayName)
+		}
+	}
+	if count, err := svc.AuthorCount(); err != nil || count != 0 {
+		t.Fatalf("author persisted before finish: count=%d err=%v", count, err)
 	}
 }
 
@@ -248,7 +268,7 @@ func TestCeremonyOneTimeAndPurposeBinding(t *testing.T) {
 	}
 
 	// Registration failure consumes the ceremony and does not write an author.
-	_, regID, err := svc.BeginRegistration("Alice")
+	_, regID, err := svc.BeginRegistration("Alice Smith")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -270,7 +290,7 @@ func TestCeremonyOneTimeAndPurposeBinding(t *testing.T) {
 	}
 
 	// Expiry.
-	_, expID, err := svc.BeginRegistration("Alice")
+	_, expID, err := svc.BeginRegistration("Alice Smith")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -283,7 +303,7 @@ func TestCeremonyOneTimeAndPurposeBinding(t *testing.T) {
 	}
 
 	// Not expired just before TTL (validated request fails, ceremony consumed).
-	_, almostID, err := svc.BeginRegistration("Alice")
+	_, almostID, err := svc.BeginRegistration("Alice Smith")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -304,7 +324,7 @@ func TestCeremonyOneTimeAndPurposeBinding(t *testing.T) {
 		t.Fatalf("consumed ceremony error = %v, want ErrCeremonyInvalid", err)
 	}
 
-	_, regID2, err := svc.BeginRegistration("Alice")
+	_, regID2, err := svc.BeginRegistration("Alice Smith")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -341,7 +361,7 @@ func TestAddPasskeyBeginsAndExcludesExisting(t *testing.T) {
 	author := &Author{
 		SchemaVersion: AuthorSchemaVersion,
 		AuthorID:      testAuthorID,
-		DisplayName:   "Alice",
+		DisplayName:   "Alice Smith",
 		CreatedAt:     testTime(),
 		Credentials:   []webauthn.Credential{testCredential(1), testCredential(2)},
 	}
@@ -359,7 +379,7 @@ func TestAddPasskeyBeginsAndExcludesExisting(t *testing.T) {
 	if got := decodeUserID(t, creation.Response.User.ID); got != testAuthorID {
 		t.Fatalf("user id = %q, want %q", got, testAuthorID)
 	}
-	if creation.Response.User.DisplayName != "Alice" {
+	if creation.Response.User.DisplayName != "Alice Smith" {
 		t.Fatalf("display name = %q", creation.Response.User.DisplayName)
 	}
 	if len(creation.Response.CredentialExcludeList) != 2 {
@@ -389,7 +409,7 @@ func TestFinishAddPasskeyBindingAndFailure(t *testing.T) {
 		if err := svc.createAuthor(&Author{
 			SchemaVersion: AuthorSchemaVersion,
 			AuthorID:      id,
-			DisplayName:   "Author",
+			DisplayName:   "Author Person",
 			CreatedAt:     testTime(),
 			Credentials:   []webauthn.Credential{testCredential(1)},
 		}); err != nil {

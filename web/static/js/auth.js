@@ -208,6 +208,31 @@
     return url + '?next=' + encodeURIComponent(next);
   }
 
+  function normalizeDisplayNameInput(value) {
+    return String(value || '').trim().replace(/\s+/g, ' ');
+  }
+
+  function validateDisplayName(value) {
+    var raw = String(value || '');
+    if (/[\u0000-\u001f\u007f-\u009f]/.test(raw)) {
+      return 'Name must not contain control characters.';
+    }
+    var name = normalizeDisplayNameInput(raw);
+    if (!name) return 'Enter your first and last name.';
+    if (Array.from(name).length > 80) return 'Name must be at most 80 characters.';
+    if (name.indexOf('#') !== -1) return 'Do not include # in the name; a number is added automatically when needed.';
+    if (/\d/.test(name)) return 'Name must not contain digits.';
+    var words = name.split(' ');
+    if (words.length < 2) return 'Enter your first and last name (at least two words).';
+    var wordPattern = /^[\p{L}\p{M}]+(?:[-'’\u2010\u2011][\p{L}\p{M}]+)*$/u;
+    for (var i = 0; i < words.length; i += 1) {
+      if (!wordPattern.test(words[i])) {
+        return 'Use letters, hyphens and apostrophes only in each name.';
+      }
+    }
+    return '';
+  }
+
   function registerPasskey(displayName, next) {
     return postJson('/api/auth/register/begin', { display_name: displayName })
       .then(function (options) {
@@ -280,12 +305,13 @@
       event.preventDefault();
       var input = document.getElementById('register-display-name');
       var name = input ? input.value : '';
-      if (!name || !name.trim()) {
-        setStatus('Enter a display name first.', true);
+      var validationError = validateDisplayName(name);
+      if (validationError) {
+        setStatus(validationError, true);
         if (input) input.focus();
         return;
       }
-      runAction(function () { return registerPasskey(name, currentNext()); });
+      runAction(function () { return registerPasskey(normalizeDisplayNameInput(name), currentNext()); });
     } else if (action === 'add-passkey') {
       event.preventDefault();
       runAction(function () {
@@ -304,6 +330,8 @@
     prepareRequestOptions: prepareRequestOptions,
     serializeCreationCredential: serializeCreationCredential,
     serializeAssertionCredential: serializeAssertionCredential,
+    normalizeDisplayNameInput: normalizeDisplayNameInput,
+    validateDisplayName: validateDisplayName,
     registerPasskey: registerPasskey,
     loginWithPasskey: loginWithPasskey,
     addPasskey: addPasskey,

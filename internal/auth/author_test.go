@@ -3,6 +3,7 @@ package auth
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -14,14 +15,66 @@ import (
 	"github.com/worotyns/mobiki/internal/fsutil"
 )
 
-func TestDisplayNameValidation(t *testing.T) {
+func TestFullNameValidation(t *testing.T) {
+	valid := map[string]string{
+		"Jan Kowalski":             "Jan Kowalski",
+		"  Jan    Kowalski  ":      "Jan Kowalski",
+		"Anna Maria Nowak":         "Anna Maria Nowak",
+		"Jan Kowalski-Nowak":       "Jan Kowalski-Nowak",
+		"O'Brien Smith":            "O'Brien Smith",
+		"O’Brien Smith":            "O’Brien Smith",
+		"Żółć Ćma":                 "Żółć Ćma",
+		"  Mateusz   Worotyński  ": "Mateusz Worotyński",
+		strings.Repeat("ż", 39) + " " + strings.Repeat("ż", 40): strings.Repeat("ż", 39) + " " + strings.Repeat("ż", 40),
+	}
+	for in, want := range valid {
+		got, err := NormalizeFullName(in)
+		if err != nil || got != want {
+			t.Errorf("NormalizeFullName(%q) = %q, %v; want %q", in, got, err, want)
+		}
+	}
+	bad := []string{
+		"",
+		"   ",
+		"Alice",
+		"  Alice  ",
+		"Jan",
+		"Jan 123",
+		"123 456",
+		"Jan #2",
+		"Jan Kowalski #2",
+		"Jan2 Kowalski",
+		"-Jan Kowalski",
+		"Jan- Kowalski",
+		"Jan--Kowalski",
+		"Jan_Kowalski",
+		"Jan.Kowalski",
+		"Jan@Kowalski",
+		"line\nbreak break",
+		"tab\tname",
+		"nul\x00name",
+		"bel\x07 name",
+		string([]byte{0xff, 0xfe}),
+		strings.Repeat("ż", 40) + " " + strings.Repeat("ż", 41),
+	}
+	for _, in := range bad {
+		if got, err := NormalizeFullName(in); err == nil {
+			t.Errorf("NormalizeFullName(%q) = %q, want error", in, got)
+		} else if !errors.Is(err, ErrInvalidDisplayName) {
+			t.Errorf("NormalizeFullName(%q) error = %v, want ErrInvalidDisplayName", in, err)
+		}
+	}
+}
+
+func TestLegacyDisplayNameValidation(t *testing.T) {
+	// Existing stored records may use historical (even single-word) names.
 	valid := map[string]string{
 		"Alice":                   "Alice",
 		"  Alice  ":               "Alice",
-		strings.Repeat("a", 80):   strings.Repeat("a", 80),
-		"  Żółć i ćma 123  ":      "Żółć i ćma 123",
-		strings.Repeat("ż", 80):   strings.Repeat("ż", 80),
+		"Old   Pseudonym  #2":     "Old Pseudonym #2",
 		"Author (pseudonym) - 1!": "Author (pseudonym) - 1!",
+		"Żółć i ćma 123":          "Żółć i ćma 123",
+		strings.Repeat("ż", MaxStoredDisplayNameLength): strings.Repeat("ż", MaxStoredDisplayNameLength),
 	}
 	for in, want := range valid {
 		got, err := NormalizeDisplayName(in)
@@ -32,8 +85,7 @@ func TestDisplayNameValidation(t *testing.T) {
 	bad := []string{
 		"",
 		"   ",
-		strings.Repeat("a", 81),
-		strings.Repeat("ż", 81),
+		strings.Repeat("ż", MaxStoredDisplayNameLength+1),
 		"line\nbreak",
 		"tab\tname",
 		"nul\x00name",
@@ -49,6 +101,33 @@ func TestDisplayNameValidation(t *testing.T) {
 	}
 }
 
+func TestUniqueDisplayName(t *testing.T) {
+	cases := []struct {
+		name     string
+		base     string
+		existing []string
+		want     string
+	}{
+		{name: "free", base: "Mateusz Worotyński", existing: nil, want: "Mateusz Worotyński"},
+		{name: "free_among_others", base: "Mateusz Worotyński", existing: []string{"Jan Kowalski", "Anna Nowak"}, want: "Mateusz Worotyński"},
+		{name: "exact_collision", base: "Mateusz Worotyński", existing: []string{"Mateusz Worotyński"}, want: "Mateusz Worotyński #2"},
+		{name: "case_and_whitespace_collision", base: "Mateusz Worotyński", existing: []string{"  mateusz   worotyński "}, want: "Mateusz Worotyński #2"},
+		{name: "case_insensitive_suffix_check", base: "Mateusz Worotyński", existing: []string{"mateusz worotyński", "MATEUSZ WOROTYŃSKI #2"}, want: "Mateusz Worotyński #3"},
+		{name: "existing_2_goes_3", base: "Mateusz Worotyński", existing: []string{"Mateusz Worotyński", "Mateusz Worotyński #2"}, want: "Mateusz Worotyński #3"},
+		{name: "gap_fills_2", base: "Mateusz Worotyński", existing: []string{"Mateusz Worotyński", "Mateusz Worotyński #3"}, want: "Mateusz Worotyński #2"},
+		{name: "existing_suffix_only_base_free", base: "Mateusz Worotyński", existing: []string{"Mateusz Worotyński #2"}, want: "Mateusz Worotyński"},
+		{name: "multiple_authors_unicode", base: "Żółć Ćma", existing: []string{"żółć ćma", "Żółć Ćma #2", "ŻÓŁĆ ĆMA #3"}, want: "Żółć Ćma #4"},
+		{name: "normalizes_base_whitespace", base: "  Jan   Kowalski  ", existing: []string{"Jan Kowalski"}, want: "Jan Kowalski #2"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := UniqueDisplayName(tc.base, tc.existing); got != tc.want {
+				t.Fatalf("UniqueDisplayName(%q, %v) = %q, want %q", tc.base, tc.existing, got, tc.want)
+			}
+		})
+	}
+}
+
 func TestAuthorStoreRoundTripListAndCount(t *testing.T) {
 	clock := newFakeClock(testTime())
 	svc := newTestService(t, clock)
@@ -56,7 +135,7 @@ func TestAuthorStoreRoundTripListAndCount(t *testing.T) {
 	a1 := &Author{
 		SchemaVersion: AuthorSchemaVersion,
 		AuthorID:      testAuthorID,
-		DisplayName:   "Alice",
+		DisplayName:   "Alice Smith",
 		CreatedAt:     clock.Now(),
 		Credentials:   []webauthn.Credential{testCredential(1), testCredential(2)},
 	}
@@ -64,7 +143,7 @@ func TestAuthorStoreRoundTripListAndCount(t *testing.T) {
 	a2 := &Author{
 		SchemaVersion: AuthorSchemaVersion,
 		AuthorID:      testAuthorID2,
-		DisplayName:   "Bob",
+		DisplayName:   "Bob Jones",
 		CreatedAt:     clock.Now(),
 		Credentials:   []webauthn.Credential{},
 	}
@@ -82,7 +161,7 @@ func TestAuthorStoreRoundTripListAndCount(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.SchemaVersion != 1 || got.AuthorID != testAuthorID || got.DisplayName != "Alice" ||
+	if got.SchemaVersion != 1 || got.AuthorID != testAuthorID || got.DisplayName != "Alice Smith" ||
 		!got.CreatedAt.Equal(a1.CreatedAt) || len(got.Credentials) != 2 {
 		t.Fatalf("unexpected author: %+v", got)
 	}
@@ -142,6 +221,146 @@ func TestAuthorStoreRoundTripListAndCount(t *testing.T) {
 	}
 }
 
+func TestLegacySingleWordAuthorRemainsReadable(t *testing.T) {
+	svc := newTestService(t, nil)
+	// Legacy author record with a single-word display name and an old-style name.
+	for i, name := range []string{"Alice", "Old (pseudonym) 1!"} {
+		id := fmt.Sprintf("author-legacy%04d", i)
+		writeAuthorFixture(t, svc, &Author{
+			SchemaVersion: AuthorSchemaVersion,
+			AuthorID:      id,
+			DisplayName:   name,
+			CreatedAt:     testTime().Add(time.Duration(i) * time.Minute),
+			Credentials:   []webauthn.Credential{},
+		})
+		got, err := svc.GetAuthor(id)
+		if err != nil {
+			t.Fatalf("GetAuthor(%q): %v", id, err)
+		}
+		if got.DisplayName != name {
+			t.Fatalf("legacy DisplayName = %q, want %q", got.DisplayName, name)
+		}
+	}
+	list, err := svc.ListAuthors()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 2 || list[0].DisplayName != "Alice" || list[1].DisplayName != "Old (pseudonym) 1!" {
+		t.Fatalf("unexpected legacy author list: %+v", list)
+	}
+}
+
+func TestCreateAuthorWithUniqueDisplayNameSequential(t *testing.T) {
+	svc := newTestService(t, nil)
+	ids := []string{"author-000001", "author-000002", "author-000003"}
+	want := []string{"Mateusz Worotyński", "Mateusz Worotyński #2", "Mateusz Worotyński #3"}
+	for i, id := range ids {
+		author := &Author{
+			SchemaVersion: AuthorSchemaVersion,
+			AuthorID:      id,
+			CreatedAt:     testTime().Add(time.Duration(i) * time.Minute),
+			Credentials:   []webauthn.Credential{},
+		}
+		if err := svc.createAuthorWithUniqueDisplayName(author, "Mateusz Worotyński"); err != nil {
+			t.Fatal(err)
+		}
+		if author.DisplayName != want[i] {
+			t.Fatalf("author %d DisplayName = %q, want %q", i, author.DisplayName, want[i])
+		}
+		got, err := svc.GetAuthor(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.DisplayName != want[i] {
+			t.Fatalf("GetAuthor(%q).DisplayName = %q, want %q", id, got.DisplayName, want[i])
+		}
+	}
+	// New registration is case/whitespace-insensitive against stored names.
+	fourth := &Author{SchemaVersion: AuthorSchemaVersion, AuthorID: "author-000004", CreatedAt: testTime().Add(4 * time.Minute), Credentials: []webauthn.Credential{}}
+	if err := svc.createAuthorWithUniqueDisplayName(fourth, "  mateusz   worotyński "); err != nil {
+		t.Fatal(err)
+	}
+	if fourth.DisplayName != "mateusz worotyński #4" {
+		t.Fatalf("fourth DisplayName = %q, want %q", fourth.DisplayName, "mateusz worotyński #4")
+	}
+	// Invalid new names are rejected before touching disk.
+	bad := &Author{SchemaVersion: AuthorSchemaVersion, AuthorID: "author-000005", CreatedAt: testTime(), Credentials: []webauthn.Credential{}}
+	if err := svc.createAuthorWithUniqueDisplayName(bad, "Alice"); !errors.Is(err, ErrInvalidDisplayName) {
+		t.Fatalf("invalid base error = %v, want ErrInvalidDisplayName", err)
+	}
+}
+
+func TestCreateAuthorWithUniqueDisplayNameConcurrent(t *testing.T) {
+	svc := newTestService(t, nil)
+	const total = 24
+	var wg sync.WaitGroup
+	errCh := make(chan error, total)
+	nameCh := make(chan string, total)
+	start := make(chan struct{})
+	for i := 0; i < total; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			<-start
+			id := fmt.Sprintf("author-%012x", i)
+			author := &Author{
+				SchemaVersion: AuthorSchemaVersion,
+				AuthorID:      id,
+				CreatedAt:     testTime(),
+				Credentials:   []webauthn.Credential{},
+			}
+			if err := svc.createAuthorWithUniqueDisplayName(author, "Mateusz Worotyński"); err != nil {
+				errCh <- err
+				return
+			}
+			nameCh <- author.DisplayName
+		}(i)
+	}
+	close(start)
+	wg.Wait()
+	close(errCh)
+	close(nameCh)
+	for err := range errCh {
+		t.Fatalf("concurrent create: %v", err)
+	}
+	got := make(map[string]bool, total)
+	for name := range nameCh {
+		if got[name] {
+			t.Fatalf("duplicate assigned display name %q", name)
+		}
+		got[name] = true
+	}
+	if len(got) != total {
+		t.Fatalf("assigned %d names, want %d", len(got), total)
+	}
+	for i := 1; i <= total; i++ {
+		want := "Mateusz Worotyński"
+		if i > 1 {
+			want = fmt.Sprintf("Mateusz Worotyński #%d", i)
+		}
+		if !got[want] {
+			t.Errorf("missing assigned name %q", want)
+		}
+	}
+	list, err := svc.ListAuthors()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != total {
+		t.Fatalf("stored authors = %d, want %d", len(list), total)
+	}
+	persisted := make(map[string]bool, total)
+	for _, a := range list {
+		if persisted[a.DisplayName] {
+			t.Fatalf("persisted duplicate display name %q", a.DisplayName)
+		}
+		persisted[a.DisplayName] = true
+	}
+	if len(persisted) != total {
+		t.Fatalf("persisted %d unique names, want %d", len(persisted), total)
+	}
+}
+
 func TestAuthorCorruptFiles(t *testing.T) {
 	svc := newTestService(t, nil)
 	dir := svc.authorsDir
@@ -160,9 +379,9 @@ func TestAuthorCorruptFiles(t *testing.T) {
 	}{
 		{"invalid_json", testAuthorID, `{"author_id":`},
 		{"empty_file", testAuthorID, ``},
-		{"wrong_schema", testAuthorID, `{"schema_version":2,"author_id":"` + testAuthorID + `","display_name":"A","created_at":"2026-01-01T00:00:00Z","credentials":[]}`},
-		{"missing_schema", testAuthorID, `{"author_id":"` + testAuthorID + `","display_name":"A","credentials":[]}`},
-		{"id_mismatch", testAuthorID, `{"schema_version":1,"author_id":"` + testAuthorID2 + `","display_name":"A","credentials":[]}`},
+		{"wrong_schema", testAuthorID, `{"schema_version":2,"author_id":"` + testAuthorID + `","display_name":"A B","created_at":"2026-01-01T00:00:00Z","credentials":[]}`},
+		{"missing_schema", testAuthorID, `{"author_id":"` + testAuthorID + `","display_name":"A B","credentials":[]}`},
+		{"id_mismatch", testAuthorID, `{"schema_version":1,"author_id":"` + testAuthorID2 + `","display_name":"A B","credentials":[]}`},
 		{"invalid_display_name", testAuthorID, `{"schema_version":1,"author_id":"` + testAuthorID + `","display_name":"bad\nname","credentials":[]}`},
 	}
 	for _, tc := range cases {
@@ -179,7 +398,7 @@ func TestAuthorCorruptFiles(t *testing.T) {
 	}
 
 	t.Run("list_fails_on_corrupt", func(t *testing.T) {
-		good := &Author{SchemaVersion: 1, AuthorID: testAuthorID2, DisplayName: "Good", CreatedAt: testTime(), Credentials: []webauthn.Credential{}}
+		good := &Author{SchemaVersion: 1, AuthorID: testAuthorID2, DisplayName: "Good Name", CreatedAt: testTime(), Credentials: []webauthn.Credential{}}
 		writeAuthorFixture(t, svc, good)
 		defer os.Remove(filepath.Join(dir, testAuthorID2+".json"))
 		writeRaw(testAuthorID+".json", "not json")
@@ -217,7 +436,7 @@ func TestAuthorCredentialsMutationAndConcurrency(t *testing.T) {
 	author := &Author{
 		SchemaVersion: AuthorSchemaVersion,
 		AuthorID:      testAuthorID,
-		DisplayName:   "Alice",
+		DisplayName:   "Alice Smith",
 		CreatedAt:     testTime(),
 		Credentials:   []webauthn.Credential{testCredential(1)},
 	}

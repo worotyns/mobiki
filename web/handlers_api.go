@@ -62,6 +62,8 @@ func (s *Server) handleJSONDecodeError(w http.ResponseWriter, r *http.Request, e
 	writeJSONError(w, http.StatusBadRequest, "Invalid JSON request", "invalid_json")
 }
 
+const invalidDisplayNameMessage = "Enter your first and last name (at least two words, letters only, no digits or #, max 80 characters)"
+
 type registerBeginRequest struct {
 	DisplayName string `json:"display_name"`
 }
@@ -82,7 +84,7 @@ func (s *Server) handleRegisterBegin(w http.ResponseWriter, r *http.Request) {
 		message := "Could not start passkey registration"
 		if errors.Is(err, auth.ErrInvalidDisplayName) {
 			code = "invalid_display_name"
-			message = "Display name must be 1-80 characters without control characters"
+			message = invalidDisplayNameMessage
 		} else {
 			s.logger.Error("web: begin registration failed", "error", err)
 			status = http.StatusInternalServerError
@@ -194,7 +196,7 @@ func (s *Server) handleAddPasskeyFinish(w http.ResponseWriter, r *http.Request) 
 func (s *Server) writeAuthError(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
 	case errors.Is(err, auth.ErrInvalidDisplayName):
-		writeJSONError(w, http.StatusBadRequest, "Invalid display name", "invalid_display_name")
+		writeJSONError(w, http.StatusBadRequest, invalidDisplayNameMessage, "invalid_display_name")
 	case errors.Is(err, auth.ErrInvalidAuthorID):
 		writeJSONError(w, http.StatusBadRequest, "Invalid author ID", "invalid_author_id")
 	case errors.Is(err, auth.ErrCeremonyInvalid),

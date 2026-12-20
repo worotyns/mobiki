@@ -77,8 +77,9 @@ type Service struct {
 	wa         *webauthn.WebAuthn
 	authorsDir string
 
-	authorLocksMu sync.Mutex
-	authorLocks   map[string]*sync.Mutex
+	authorLocksMu    sync.Mutex
+	authorLocks      map[string]*sync.Mutex
+	authorCreationMu sync.Mutex
 
 	ceremonies  *ceremonyStore
 	sessions    *sessionStore
@@ -284,7 +285,7 @@ func (s *Service) generateAuthorID() (string, error) {
 // BeginRegistration starts passkey registration for a new author. The author
 // is not persisted until FinishRegistration succeeds.
 func (s *Service) BeginRegistration(displayName string) (*protocol.CredentialCreation, string, error) {
-	name, err := NormalizeDisplayName(displayName)
+	name, err := NormalizeFullName(displayName)
 	if err != nil {
 		return nil, "", err
 	}
@@ -330,7 +331,9 @@ func (s *Service) FinishRegistration(ceremonyID string, r *http.Request) (*Autho
 		CreatedAt:     s.now(),
 		Credentials:   []webauthn.Credential{*credential},
 	}
-	if err := s.createAuthor(author); err != nil {
+	// Allocate the unique final name only now, after the WebAuthn ceremony has
+	// succeeded, so failed or abandoned ceremonies never reserve a suffix.
+	if err := s.createAuthorWithUniqueDisplayName(author, cer.DisplayName); err != nil {
 		return nil, nil, "", err
 	}
 	s.destroyRequestSession(r)

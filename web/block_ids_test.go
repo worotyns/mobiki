@@ -14,7 +14,7 @@ import (
 
 func TestAPIDraftPublishBlockIDsAndEditorConfig(t *testing.T) {
 	env := newTestEnv(t)
-	env.addAuthor("author-aaaaaa", "Alice")
+	env.addAuthor("author-aaaaaa", "Alice Smith")
 	sess, cookie := env.sessionFor("author-aaaaaa")
 
 	rec := env.postForm(sess, cookie, "/new", map[string][]string{"path": {"clean/page"}, "title": {"Clean Page"}})
@@ -163,8 +163,8 @@ func TestAPIDraftPublishBlockIDsAndEditorConfig(t *testing.T) {
 
 func TestLegacyMarkerPayloadPublishesCleanMarkdownAndPreservesAuthorship(t *testing.T) {
 	env := newTestEnv(t)
-	env.addAuthor("author-aaaaaa", "Alice")
-	env.addAuthor("author-bbbbbb", "Bob")
+	env.addAuthor("author-aaaaaa", "Alice Smith")
+	env.addAuthor("author-bbbbbb", "Bob Jones")
 
 	// Legacy-like publish with markers and no block_ids still works.
 	env.publishPage("legacy/page", "author-aaaaaa", "Legacy", nil,

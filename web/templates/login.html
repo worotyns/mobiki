@@ -17,10 +17,11 @@
 
   <section class="card auth-actions" aria-labelledby="register-heading">
     <h2 id="register-heading">Create author with passkey</h2>
-    <p>New authors register with a public display name and a passkey. You can add more passkeys later on your profile.</p>
+    <p>New authors register with a full name (first and last name) and a passkey. If the name is already taken, a number like #2 is added automatically. You can add more passkeys later on your profile.</p>
     <div class="field">
-      <label for="register-display-name">Display name</label>
-      <input id="register-display-name" name="display_name" maxlength="80" autocomplete="nickname" placeholder="Your public pseudonym">
+      <label for="register-display-name">Imię i nazwisko</label>
+      <input id="register-display-name" name="display_name" maxlength="80" autocomplete="name" placeholder="Mateusz Worotyński" aria-describedby="register-display-name-hint">
+      <p id="register-display-name-hint" class="field-hint">Podaj imię i nazwisko. Jeśli nazwa jest już zajęta, numer np. #2 zostanie dodany automatycznie.</p>
     </div>
     <div>
       <button id="passkey-register-button" type="button" class="button-primary" data-auth-action="register">Create author with passkey</button>

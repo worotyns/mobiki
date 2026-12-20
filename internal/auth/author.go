@@ -22,9 +22,14 @@ import (
 const (
 	// AuthorSchemaVersion is the schema version stored in author JSON files.
 	AuthorSchemaVersion = 1
-	// MaxDisplayNameLength is the maximum display name length in runes.
+	// MaxDisplayNameLength is the maximum length of a newly registered full
+	// name (first and last name) in runes, after whitespace normalization.
 	MaxDisplayNameLength = 80
-	authorIDRandomBytes  = 16
+	// MaxStoredDisplayNameLength is the maximum length accepted when reading
+	// persisted display names. It leaves room for the server-assigned " #N"
+	// suffix appended to names that collide with an existing author.
+	MaxStoredDisplayNameLength = MaxDisplayNameLength + 24
+	authorIDRandomBytes        = 16
 )
 
 // Author is the persisted public record of a wiki author. Credentials contain
@@ -37,22 +42,134 @@ type Author struct {
 	Credentials   []webauthn.Credential `json:"credentials"`
 }
 
-// NormalizeDisplayName trims surrounding whitespace and validates that the
-// public pseudonym is 1-80 runes and contains no control characters.
+// collapseDisplayNameWhitespace trims surrounding whitespace and collapses
+// consecutive whitespace to a single ASCII space.
+func collapseDisplayNameWhitespace(raw string) string {
+	return strings.Join(strings.Fields(raw), " ")
+}
+
+// NormalizeDisplayName validates and normalizes a persisted (including legacy)
+// display name. It accepts single-word and otherwise historical names so that
+// existing author records remain readable, and it leaves room for the
+// server-assigned " #N" suffix. New registrations must use NormalizeFullName.
 func NormalizeDisplayName(raw string) (string, error) {
 	if !utf8.ValidString(raw) {
 		return "", fmt.Errorf("%w: not valid UTF-8", ErrInvalidDisplayName)
 	}
-	name := strings.TrimSpace(raw)
-	if name == "" || utf8.RuneCountInString(name) > MaxDisplayNameLength {
-		return "", fmt.Errorf("%w: must be 1-%d characters", ErrInvalidDisplayName, MaxDisplayNameLength)
-	}
-	for _, r := range name {
+	for _, r := range raw {
 		if unicode.IsControl(r) {
 			return "", fmt.Errorf("%w: control characters are not allowed", ErrInvalidDisplayName)
 		}
 	}
+	name := collapseDisplayNameWhitespace(raw)
+	if name == "" || utf8.RuneCountInString(name) > MaxStoredDisplayNameLength {
+		return "", fmt.Errorf("%w: must be 1-%d characters", ErrInvalidDisplayName, MaxStoredDisplayNameLength)
+	}
 	return name, nil
+}
+
+func isFullNameWordRune(r rune) bool {
+	return unicode.IsLetter(r) || unicode.IsMark(r)
+}
+
+func isFullNameJoiner(r rune) bool {
+	switch r {
+	case '-', '\'', '’', '‐', '‑':
+		return true
+	default:
+		return false
+	}
+}
+
+// NormalizeFullName validates and normalizes a new author's full name (first
+// and last name). It trims surrounding whitespace, collapses consecutive
+// whitespace to one space, rejects control characters, digits and '#', requires
+// at least two words made of Unicode letters/marks with optional internal
+// hyphens or apostrophes, and limits the base name to MaxDisplayNameLength
+// runes. The server may append a " #N" suffix later, so the stored final name
+// can be slightly longer.
+func NormalizeFullName(raw string) (string, error) {
+	if !utf8.ValidString(raw) {
+		return "", fmt.Errorf("%w: not valid UTF-8", ErrInvalidDisplayName)
+	}
+	for _, r := range raw {
+		if unicode.IsControl(r) {
+			return "", fmt.Errorf("%w: control characters are not allowed", ErrInvalidDisplayName)
+		}
+	}
+	name := collapseDisplayNameWhitespace(raw)
+	if name == "" {
+		return "", fmt.Errorf("%w: enter a first and last name", ErrInvalidDisplayName)
+	}
+	if utf8.RuneCountInString(name) > MaxDisplayNameLength {
+		return "", fmt.Errorf("%w: must be at most %d characters", ErrInvalidDisplayName, MaxDisplayNameLength)
+	}
+	for _, r := range name {
+		switch {
+		case r == '#':
+			return "", fmt.Errorf("%w: '#' is not allowed (a suffix is added automatically)", ErrInvalidDisplayName)
+		case unicode.IsDigit(r) || unicode.IsNumber(r):
+			return "", fmt.Errorf("%w: digits are not allowed", ErrInvalidDisplayName)
+		case unicode.IsSpace(r), isFullNameWordRune(r), isFullNameJoiner(r):
+			// Validated per word below.
+		default:
+			return "", fmt.Errorf("%w: contains unsupported character %q", ErrInvalidDisplayName, r)
+		}
+	}
+	words := strings.Split(name, " ")
+	if len(words) < 2 {
+		return "", fmt.Errorf("%w: enter a first and last name (at least two words)", ErrInvalidDisplayName)
+	}
+	for _, word := range words {
+		runes := []rune(word)
+		if len(runes) == 0 || !isFullNameWordRune(runes[0]) || !isFullNameWordRune(runes[len(runes)-1]) {
+			return "", fmt.Errorf("%w: hyphens and apostrophes must be inside words", ErrInvalidDisplayName)
+		}
+		prevJoiner := false
+		for _, r := range runes {
+			if isFullNameJoiner(r) {
+				if prevJoiner {
+					return "", fmt.Errorf("%w: consecutive hyphens or apostrophes are not allowed", ErrInvalidDisplayName)
+				}
+				prevJoiner = true
+				continue
+			}
+			if !isFullNameWordRune(r) {
+				return "", fmt.Errorf("%w: contains unsupported character %q", ErrInvalidDisplayName, r)
+			}
+			prevJoiner = false
+		}
+	}
+	return name, nil
+}
+
+// displayNameKey returns a case-insensitive, whitespace-normalized comparison
+// key for display names.
+func displayNameKey(name string) string {
+	return strings.ToLower(collapseDisplayNameWhitespace(name))
+}
+
+// UniqueDisplayName returns base when no existing author has an equivalent
+// name, or the first free "base #N" suffix starting at N=2. Comparison ignores
+// case and redundant whitespace. Existing suffixed names and gaps are handled
+// because candidates are checked against the existing set in order.
+func UniqueDisplayName(base string, existing []string) string {
+	base = collapseDisplayNameWhitespace(base)
+	taken := make(map[string]struct{}, len(existing))
+	for _, name := range existing {
+		if key := displayNameKey(name); key != "" {
+			taken[key] = struct{}{}
+		}
+	}
+	if _, ok := taken[displayNameKey(base)]; !ok {
+		return base
+	}
+	for n := 2; ; n++ {
+		candidate := fmt.Sprintf("%s #%d", base, n)
+		if _, ok := taken[displayNameKey(candidate)]; !ok {
+			return candidate
+		}
+	}
 }
 
 func validateAuthorID(id string) error {
@@ -203,6 +320,33 @@ func (s *Service) createAuthor(author *Author) error {
 		return fmt.Errorf("write author %s: %w", author.AuthorID, err)
 	}
 	return nil
+}
+
+// createAuthorWithUniqueDisplayName atomically allocates a unique final display
+// name from baseName against the current author set and writes the new author.
+// The whole read-allocate-write sequence runs under authorCreationMu, so
+// concurrent registrations cannot receive the same name. No suffix is reserved
+// before this succeeds.
+func (s *Service) createAuthorWithUniqueDisplayName(author *Author, baseName string) error {
+	if author == nil {
+		return errors.New("author is nil")
+	}
+	base, err := NormalizeFullName(baseName)
+	if err != nil {
+		return err
+	}
+	s.authorCreationMu.Lock()
+	defer s.authorCreationMu.Unlock()
+	authors, err := s.ListAuthors()
+	if err != nil {
+		return err
+	}
+	existing := make([]string, 0, len(authors))
+	for _, a := range authors {
+		existing = append(existing, a.DisplayName)
+	}
+	author.DisplayName = UniqueDisplayName(base, existing)
+	return s.createAuthor(author)
 }
 
 // appendCredential atomically adds a new passkey to an existing author. The

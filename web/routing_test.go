@@ -219,7 +219,7 @@ func TestPublicRoutesLandingAndPWA(t *testing.T) {
 
 func TestHomePageOverridesLanding(t *testing.T) {
 	env := newTestEnv(t)
-	env.addAuthor("author-aaaaaa", "Alice")
+	env.addAuthor("author-aaaaaa", "Alice Smith")
 	env.publishPage("home", "author-aaaaaa", "Welcome Home", []string{"start"}, "<!-- block:block-b1 -->\nWelcome to **the wiki**\n")
 
 	rec := env.get("/")
@@ -245,7 +245,7 @@ func TestHomePageOverridesLanding(t *testing.T) {
 
 func TestCorruptPageReturns500(t *testing.T) {
 	env := newTestEnv(t)
-	env.addAuthor("author-aaaaaa", "Alice")
+	env.addAuthor("author-aaaaaa", "Alice Smith")
 	env.publishPage("broken", "author-aaaaaa", "Broken", nil, "<!-- block:block-b1 -->\nOriginal content\n")
 	manifestPath := filepath.Join(env.dir, "pages", "broken", "current.json")
 	if err := os.WriteFile(manifestPath, []byte("{not json"), 0o644); err != nil {
@@ -278,7 +278,7 @@ func TestCorruptPageReturns500(t *testing.T) {
 
 func TestGetAndCreateFlowsDoNotCreatePagesImplicitly(t *testing.T) {
 	env := newTestEnv(t)
-	env.addAuthor("author-aaaaaa", "Alice")
+	env.addAuthor("author-aaaaaa", "Alice Smith")
 	sess, cookie := env.sessionFor("author-aaaaaa")
 
 	// Authenticated missing page edit shows create form without creating a page or draft.
@@ -337,7 +337,7 @@ func TestGetAndCreateFlowsDoNotCreatePagesImplicitly(t *testing.T) {
 	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "Invalid page path") {
 		t.Fatalf("POST /new invalid = %d", rec.Code)
 	}
-	env.addAuthor("author-bbbbbb", "Bob")
+	env.addAuthor("author-bbbbbb", "Bob Jones")
 	sessA, cookieA := env.sessionFor("author-aaaaaa")
 	rec = env.postForm(sessA, cookieA, "/new", map[string][]string{"path": {"other-page"}, "title": {"Other"}})
 	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/other-page/edit" {

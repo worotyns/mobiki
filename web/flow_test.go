@@ -14,8 +14,8 @@ import (
 
 func TestFullEditAutosavePublishRevisionRestoreFlow(t *testing.T) {
 	env := newTestEnv(t)
-	env.addAuthor("author-aaaaaa", "Alice")
-	env.addAuthor("author-bbbbbb", "Bob")
+	env.addAuthor("author-aaaaaa", "Alice Smith")
+	env.addAuthor("author-bbbbbb", "Bob Jones")
 	sess, cookie := env.sessionFor("author-aaaaaa")
 
 	// Create a new page through /new -> new draft, not published yet.
@@ -130,7 +130,7 @@ func TestFullEditAutosavePublishRevisionRestoreFlow(t *testing.T) {
 		t.Fatalf("invalid document draft = %d body=%s", rec.Code, rec.Body.String())
 	}
 	// Cross-author token use is forbidden.
-	env.addAuthor("author-cccccc", "Carol")
+	env.addAuthor("author-cccccc", "Carol White")
 	sessC, cookieC := env.sessionFor("author-cccccc")
 	rec = env.postJSON(sessC, cookieC, "/api/draft", map[string]any{"page_id": pageID, "token": token, "base_draft_version": 2, "title": "Hello World", "tags": []string{"tag1", "tag2"}, "content": content1})
 	if rec.Code != http.StatusForbidden {
@@ -166,7 +166,7 @@ func TestFullEditAutosavePublishRevisionRestoreFlow(t *testing.T) {
 		t.Fatalf("GET published page = %d", rec.Code)
 	}
 	pageBody := rec.Body.String()
-	for _, want := range []string{"Hello World", "<strong>world</strong>", `href="/docs/target"`, "tag1", "tag2", "Alice", "/docs/hello/history"} {
+	for _, want := range []string{"Hello World", "<strong>world</strong>", `href="/docs/target"`, "tag1", "tag2", "Alice Smith", "/docs/hello/history"} {
 		if !strings.Contains(pageBody, want) {
 			t.Errorf("published page missing %q", want)
 		}
@@ -212,7 +212,7 @@ func TestFullEditAutosavePublishRevisionRestoreFlow(t *testing.T) {
 		t.Fatalf("GET history = %d", rec.Code)
 	}
 	hist := rec.Body.String()
-	if !strings.Contains(hist, "#1") || !strings.Contains(hist, "/docs/hello/revisions/1") || !strings.Contains(hist, "Alice") {
+	if !strings.Contains(hist, "#1") || !strings.Contains(hist, "/docs/hello/revisions/1") || !strings.Contains(hist, "Alice Smith") {
 		t.Fatalf("history missing revision info: %s", hist)
 	}
 	if strings.Contains(hist, `action="/docs/hello/restore/1"`) {
@@ -389,7 +389,7 @@ func TestFullEditAutosavePublishRevisionRestoreFlow(t *testing.T) {
 
 func TestReindexAPI(t *testing.T) {
 	env := newTestEnv(t)
-	env.addAuthor("author-aaaaaa", "Alice")
+	env.addAuthor("author-aaaaaa", "Alice Smith")
 	sess, cookie := env.sessionFor("author-aaaaaa")
 
 	// Publish a page through a separate service so the running server's index
@@ -459,8 +459,8 @@ func TestReindexAPI(t *testing.T) {
 
 func TestEditorLockingAndExpiry(t *testing.T) {
 	env := newTestEnv(t)
-	env.addAuthor("author-aaaaaa", "Alice")
-	env.addAuthor("author-bbbbbb", "Bob")
+	env.addAuthor("author-aaaaaa", "Alice Smith")
+	env.addAuthor("author-bbbbbb", "Bob Jones")
 	env.publishPage("docs/lock", "author-aaaaaa", "Locked Page", nil, "<!-- block:block-b1 -->\nVersion one\n")
 
 	aliceSess, aliceCookie := env.sessionFor("author-aaaaaa")
@@ -481,7 +481,7 @@ func TestEditorLockingAndExpiry(t *testing.T) {
 		t.Fatalf("Bob edit locked = %d, want 423", rec.Code)
 	}
 	body := rec.Body.String()
-	if !strings.Contains(body, "Page is being edited") || !strings.Contains(body, "Alice") || !strings.Contains(body, "/author/author-aaaaaa") || !strings.Contains(body, "/docs/lock") {
+	if !strings.Contains(body, "Page is being edited") || !strings.Contains(body, "Alice Smith") || !strings.Contains(body, "/author/author-aaaaaa") || !strings.Contains(body, "/docs/lock") {
 		t.Fatalf("locked page missing details: %s", body)
 	}
 	// Bob cannot use Alice's lock token to save.
