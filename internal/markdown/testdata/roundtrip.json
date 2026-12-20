@@ -1,0 +1,18 @@
+[
+  {
+    "name": "full-supported-subset",
+    "markdown": "<!-- block:block-001 -->\n# Getting started\n\n<!-- block:block-002 -->\nThis is **bold**, *italic*, ***both***, [link](https://example.com) and [[getting-started]].\n\n<!-- block:block-003 -->\n- first item\n- second **item**\n\n<!-- block:block-004 -->\n1. one\n2. two\n\n<!-- block:block-005 -->\n> quoted line\n> second line\n\n<!-- block:block-006 -->\n```go\npackage main\n\nfunc main() {}\n```\n\n<!-- block:block-007 -->\n---\n\n<!-- block:block-008 -->\n![A diagram](/assets/asset-abcdef123456)\n\n<!-- block:block-009 -->\n:::video\n/assets/asset-video123456\n:::\n"
+  },
+  {
+    "name": "unicode-and-special-characters",
+    "markdown": "<!-- block:block-101 -->\nZażółć gęślą jaźń — **łąka** i *jezioro*.\n\n<!-- block:block-102 -->\nLiteral \\*stars\\*, \\[brackets\\], \\<tag\\> and \\\\backslash.\n\n<!-- block:block-103 -->\n- item with [link](https://example.org/a?b=c) and [[topics/example]]\n\n<!-- block:block-104 -->\n```html\n<script>alert('x')</script>\n```\n"
+  },
+  {
+    "name": "leading-block-syntax-in-paragraph",
+    "markdown": "<!-- block:block-201 -->\n\\- not a list\n\\# not a heading\n\\1. not ordered\n\\> not a quote\n\\:::video\n\\---\n"
+  },
+  {
+    "name": "single-paragraph",
+    "markdown": "<!-- block:block-301 -->\nHello, **world**!\n"
+  }
+]
