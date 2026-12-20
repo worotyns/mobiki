@@ -181,14 +181,32 @@ export const UPLOAD_ACCEPT = {
     'application/pdf,text/plain,text/markdown,application/json,application/zip',
 };
 
-// Shortcuts are registered by Tiptap extensions (Bold, Italic, UndoRedo);
-// this table documents the contract and is verified by Node tests.
+// Shortcuts are registered by Tiptap extensions (Bold, Italic, UndoRedo,
+// Blockquote); this table documents the contract and is verified by Node tests.
 export const KEYBOARD_SHORTCUTS = {
   undo: ['Mod-z'],
   redo: ['Shift-Mod-z', 'Mod-y'],
   bold: ['Mod-b'],
   italic: ['Mod-i'],
+  exitBlockquote: ['Enter', 'Mod-Enter', 'Ctrl-Enter'],
 };
+
+// Decides what Enter inside a single-paragraph blockquote should do.
+// Return values:
+//   'exit'  -> close the quote and create an empty paragraph after it,
+//   'split' -> split the quote into two blockquote blocks at the caret,
+//   null    -> not in a blockquote (let the default Enter behavior run).
+export function resolveBlockquoteEnter({
+  inBlockquote = false,
+  selectionEmpty = true,
+  atParagraphEnd = false,
+  hasModifier = false,
+} = {}) {
+  if (!inBlockquote) return null;
+  if (hasModifier) return 'exit';
+  if (selectionEmpty && atParagraphEnd) return 'exit';
+  return 'split';
+}
 
 export function parseTags(raw) {
   if (Array.isArray(raw)) {

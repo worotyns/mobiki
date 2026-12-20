@@ -15,7 +15,7 @@ import Link from '@tiptap/extension-link';
 import Image from '@tiptap/extension-image';
 import { BulletList, OrderedList, ListItem } from '@tiptap/extension-list';
 import Blockquote from '@tiptap/extension-blockquote';
-import { Plugin, PluginKey } from '@tiptap/pm/state';
+import { Plugin, PluginKey, TextSelection } from '@tiptap/pm/state';
 
 import {
   isValidBlockId,
@@ -24,6 +24,7 @@ import {
   validateLinkUrl,
   validateWikiTarget,
 } from './markdown.js';
+import { resolveBlockquoteEnter } from './editor-logic.js';
 
 export const BLOCK_ID_TYPES = [
   'paragraph',
@@ -258,9 +259,112 @@ export const BlockId = Extension.create({
   },
 });
 
+// Plans Enter inside a single-paragraph blockquote without touching the DOM.
+// Returns null when not in a blockquote (or when the selection is not a text
+// selection), otherwise { action: 'exit' | 'split', tr }.
+//
+// 'exit' inserts a fresh empty paragraph immediately after the blockquote and
+// places the caret inside it; the quote's content and blockId stay untouched.
+// 'split' replaces the quote with two blockquotes at the caret. The first keeps
+// the original blockId, the second gets blockId null and is assigned a fresh
+// stable id by the BlockId plugin's appendTransaction. The caret goes to the
+// start of the second quote's paragraph.
+export function planBlockquoteEnter(state, { modifier = false } = {}) {
+  const selection = state.selection;
+  if (!(selection instanceof TextSelection)) return null;
+  const { $from, $to } = selection;
+
+  let quoteDepth = -1;
+  for (let depth = $from.depth; depth > 0; depth -= 1) {
+    if ($from.node(depth).type.name === 'blockquote') {
+      quoteDepth = depth;
+      break;
+    }
+  }
+  if (quoteDepth < 0) return null;
+  if ($from.depth !== quoteDepth + 1) return null;
+
+  const paragraph = $from.parent;
+  if (!paragraph || paragraph.type.name !== 'paragraph') return null;
+
+  const action = resolveBlockquoteEnter({
+    inBlockquote: true,
+    selectionEmpty: selection.empty,
+    atParagraphEnd:
+      selection.empty &&
+      $from.parentOffset >= paragraph.content.size,
+    hasModifier: Boolean(modifier),
+  });
+  if (!action) return null;
+
+  const makeParagraphAfterQuote = () => {
+    const tr = state.tr;
+    const insertPos = $from.after(quoteDepth);
+    const emptyParagraph = state.schema.nodes.paragraph.create();
+    tr.insert(insertPos, emptyParagraph);
+    tr.setSelection(TextSelection.create(tr.doc, insertPos + 1));
+    tr.scrollIntoView();
+    return { action: 'exit', tr };
+  };
+
+  if (action === 'exit') return makeParagraphAfterQuote();
+  // A selection spanning multiple blocks: leave the quote without deleting any
+  // content instead of attempting a cross-block split.
+  if (!selection.empty && !$from.sameParent($to)) {
+    return makeParagraphAfterQuote();
+  }
+
+  const blockquote = $from.node(quoteDepth);
+  const quoteStart = $from.before(quoteDepth);
+  const quoteEnd = $from.after(quoteDepth);
+  const fromOffset = $from.parentOffset;
+  const toOffset = selection.empty ? $from.parentOffset : $to.parentOffset;
+  const before = paragraph.content.cut(0, fromOffset);
+  const after = paragraph.content.cut(toOffset);
+
+  const firstParagraph = paragraph.type.create(paragraph.attrs, before, null);
+  const secondParagraph = paragraph.type.create(
+    { ...paragraph.attrs, blockId: null },
+    after,
+    null,
+  );
+  const firstQuote = blockquote.type.create(blockquote.attrs, firstParagraph, null);
+  const secondQuote = blockquote.type.create(
+    { ...blockquote.attrs, blockId: null },
+    secondParagraph,
+    null,
+  );
+
+  const tr = state.tr;
+  tr.replaceWith(quoteStart, quoteEnd, [firstQuote, secondQuote]);
+  const secondQuoteStart = quoteStart + firstQuote.nodeSize;
+  tr.setSelection(TextSelection.create(tr.doc, secondQuoteStart + 2));
+  tr.scrollIntoView();
+  return { action: 'split', tr };
+}
+
 export function createEditorExtensions() {
   const SingleParagraphListItem = ListItem.extend({ content: 'paragraph' });
-  const SingleParagraphBlockquote = Blockquote.extend({ content: 'paragraph' });
+  const SingleParagraphBlockquote = Blockquote.extend({
+    content: 'paragraph',
+
+    addKeyboardShortcuts() {
+      const parentShortcuts = this.parent ? this.parent() : {};
+      const enter = (modifier) => ({ editor }) => {
+        if (!editor || !editor.state || !editor.view) return false;
+        const plan = planBlockquoteEnter(editor.state, { modifier });
+        if (!plan) return false;
+        editor.view.dispatch(plan.tr);
+        return true;
+      };
+      return {
+        ...parentShortcuts,
+        Enter: enter(false),
+        'Mod-Enter': enter(true),
+        'Ctrl-Enter': enter(true),
+      };
+    },
+  });
 
   return [
     StarterKit.configure({
