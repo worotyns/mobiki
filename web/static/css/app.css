@@ -650,6 +650,8 @@ table.data-table {
   display: flex;
   flex-wrap: wrap;
   gap: 0.25rem;
+  min-width: 0;
+  max-width: 100%;
   padding-right: 0.35rem;
   border-right: 1px solid var(--border);
 }
@@ -660,17 +662,59 @@ table.data-table {
 }
 
 .mobiki-toolbar-button {
+  flex: 0 0 auto;
   min-height: 44px;
   min-width: 44px;
-  padding: 0.35rem 0.55rem;
+  padding: 0.35rem;
+  border: 1px solid transparent;
+  background: var(--surface);
+  color: var(--text);
   font-size: 0.9rem;
   font-weight: 600;
+  line-height: 1;
+}
+
+.mobiki-toolbar-button svg {
+  display: block;
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+  pointer-events: none;
+}
+
+.mobiki-toolbar-button:hover:not(:disabled) {
+  background: var(--surface-muted);
+  border-color: var(--border);
+  color: var(--text);
+}
+
+.mobiki-toolbar-button:active:not(:disabled) {
+  background: var(--surface-muted);
+  border-color: var(--accent);
 }
 
 .mobiki-toolbar-button.is-active {
   background: var(--accent);
   border-color: var(--accent);
   color: var(--accent-contrast);
+}
+
+.mobiki-toolbar-button.is-active:hover:not(:disabled) {
+  background: var(--accent-strong);
+  border-color: var(--accent-strong);
+  color: var(--accent-contrast);
+}
+
+.mobiki-toolbar-button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+@media (min-width: 720px) {
+  .mobiki-toolbar-button svg {
+    width: 22px;
+    height: 22px;
+  }
 }
 
 .editor-content {

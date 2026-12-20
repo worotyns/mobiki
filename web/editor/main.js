@@ -23,6 +23,7 @@ import {
   normalizeConfig,
   parseTags,
 } from './editor-logic.js';
+import { renderToolbarButtonContent } from './icons.js';
 import { ApiError, createEditorApi, createSaveQueue } from './client.js';
 import { createEditorExtensions } from './schema.js';
 
@@ -504,7 +505,7 @@ export function mountEditor(app, rawConfig) {
         button.dataset.command = item.command;
         button.setAttribute('aria-label', item.ariaLabel);
         button.title = item.title;
-        button.textContent = item.label;
+        button.innerHTML = renderToolbarButtonContent(item);
         if (item.activeKind) button.setAttribute('aria-pressed', 'false');
         button.addEventListener('click', () => runCommand(item.command));
         groupEl.appendChild(button);
