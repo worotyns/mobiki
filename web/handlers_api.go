@@ -329,6 +329,44 @@ func assetKindName(kind string) string {
 	}
 }
 
+func (s *Server) writeAssetUploadRequestError(w http.ResponseWriter, err error) {
+	if isTooLargeError(err) {
+		writeJSONError(w, http.StatusRequestEntityTooLarge, "File too large", "too_large")
+		return
+	}
+	if errors.Is(err, http.ErrMissingFile) {
+		writeJSONError(w, http.StatusBadRequest, "Missing file field", "missing_file")
+		return
+	}
+	writeJSONError(w, http.StatusBadRequest, "Invalid multipart upload", "invalid_upload")
+}
+
+func (s *Server) writeAssetUploadSaveError(w http.ResponseWriter, r *http.Request, err error) {
+	switch {
+	case errors.Is(err, assets.ErrTooLarge), isTooLargeError(err):
+		writeJSONError(w, http.StatusRequestEntityTooLarge, "File too large", "too_large")
+	case errors.Is(err, assets.ErrUnsupported):
+		writeJSONError(w, http.StatusUnsupportedMediaType, "Unsupported file type", "unsupported_media_type")
+	case errors.Is(err, assets.ErrInvalidID):
+		writeJSONError(w, http.StatusBadRequest, "Invalid upload", "invalid_upload")
+	case errors.Is(err, assets.ErrNotFound):
+		writeJSONError(w, http.StatusNotFound, "Not found", "not_found")
+	default:
+		s.logger.Error("web: save asset failed", "error", err)
+		writeJSONError(w, http.StatusInternalServerError, "Internal server error", "internal_error")
+	}
+}
+
+func (s *Server) writeAssetUploaded(w http.ResponseWriter, meta *assets.AssetMeta) {
+	writeJSON(w, http.StatusCreated, map[string]any{
+		"id":           meta.AssetID,
+		"url":          "/assets/" + meta.AssetID,
+		"kind":         assetKindName(meta.Kind),
+		"content_type": meta.ContentType,
+		"size":         meta.Size,
+	})
+}
+
 func (s *Server) handleAPIUploadAsset(w http.ResponseWriter, r *http.Request) {
 	if !s.allow(w, r, http.MethodPost) {
 		return
@@ -337,51 +375,56 @@ func (s *Server) handleAPIUploadAsset(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	file, header, err := r.FormFile("file")
-	if err != nil {
-		if isTooLargeError(err) {
-			writeJSONError(w, http.StatusRequestEntityTooLarge, "File too large", "too_large")
+
+	// If the CSRF middleware already parsed the multipart form (form-field
+	// token rather than the header), reuse its file handle. Otherwise stream
+	// the multipart part directly into the asset store so large videos never
+	// pass through an in-memory multipart buffer or a second temporary copy.
+	if r.MultipartForm != nil {
+		file, header, err := r.FormFile("file")
+		if err != nil {
+			s.writeAssetUploadRequestError(w, err)
 			return
 		}
-		if errors.Is(err, http.ErrMissingFile) {
-			writeJSONError(w, http.StatusBadRequest, "Missing file field", "missing_file")
+		defer file.Close()
+		defer r.MultipartForm.RemoveAll()
+		meta, err := s.assets.Save(file, header.Filename, author.AuthorID)
+		if err != nil {
+			s.writeAssetUploadSaveError(w, r, err)
 			return
 		}
-		writeJSONError(w, http.StatusBadRequest, "Invalid multipart upload", "invalid_upload")
+		s.writeAssetUploaded(w, meta)
 		return
 	}
-	defer file.Close()
-	if r.MultipartForm != nil {
-		defer r.MultipartForm.RemoveAll()
-	}
-	meta, err := s.assets.Save(file, header.Filename, author.AuthorID)
+
+	mr, err := r.MultipartReader()
 	if err != nil {
-		switch {
-		case errors.Is(err, assets.ErrTooLarge):
-			writeJSONError(w, http.StatusRequestEntityTooLarge, "File too large", "too_large")
-		case errors.Is(err, assets.ErrUnsupported):
-			writeJSONError(w, http.StatusUnsupportedMediaType, "Unsupported file type", "unsupported_media_type")
-		case errors.Is(err, assets.ErrInvalidID):
-			writeJSONError(w, http.StatusBadRequest, "Invalid upload", "invalid_upload")
-		case errors.Is(err, assets.ErrNotFound):
-			writeJSONError(w, http.StatusNotFound, "Not found", "not_found")
-		default:
-			if isTooLargeError(err) {
-				writeJSONError(w, http.StatusRequestEntityTooLarge, "File too large", "too_large")
+		s.writeAssetUploadRequestError(w, err)
+		return
+	}
+	for {
+		part, err := mr.NextPart()
+		if err != nil {
+			if errors.Is(err, io.EOF) {
+				s.writeAssetUploadRequestError(w, http.ErrMissingFile)
 				return
 			}
-			s.logger.Error("web: save asset failed", "error", err)
-			writeJSONError(w, http.StatusInternalServerError, "Internal server error", "internal_error")
+			s.writeAssetUploadRequestError(w, err)
+			return
 		}
+		if part.FormName() != "file" {
+			_ = part.Close()
+			continue
+		}
+		meta, saveErr := s.assets.Save(part, part.FileName(), author.AuthorID)
+		_ = part.Close()
+		if saveErr != nil {
+			s.writeAssetUploadSaveError(w, r, saveErr)
+			return
+		}
+		s.writeAssetUploaded(w, meta)
 		return
 	}
-	writeJSON(w, http.StatusCreated, map[string]any{
-		"id":           meta.AssetID,
-		"url":          "/assets/" + meta.AssetID,
-		"kind":         assetKindName(meta.Kind),
-		"content_type": meta.ContentType,
-		"size":         meta.Size,
-	})
 }
 
 func (s *Server) handleAPIReindex(w http.ResponseWriter, r *http.Request) {

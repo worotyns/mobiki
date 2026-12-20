@@ -48,7 +48,9 @@ type envConfig struct {
 	ogImage       string
 	baseURL       string
 	seo           config.SEOConfig
+	sections      []config.SectionConfig
 	maxAssetBytes int64
+	maxVideoBytes int64
 	lockTTL       time.Duration
 	authRateLimit int
 	authRateWin   time.Duration
@@ -85,11 +87,15 @@ func newTestEnv(t *testing.T, opts ...func(*envConfig)) *testEnv {
 	cfg.Favicon = ec.favicon
 	cfg.OGImage = ec.ogImage
 	cfg.SEO = ec.seo
+	cfg.Sections = ec.sections
 	cfg.BaseURL = "http://localhost:8080"
 	if ec.baseURL != "" {
 		cfg.BaseURL = ec.baseURL
 	}
 	cfg.MaxAssetBytes = ec.maxAssetBytes
+	if ec.maxVideoBytes != 0 {
+		cfg.MaxVideoBytes = ec.maxVideoBytes
+	}
 	cfg.PageLockTTL = ec.lockTTL.String()
 	cfg.PageLockTTLDuration = ec.lockTTL
 	if err := cfg.Validate(); err != nil {
@@ -106,7 +112,7 @@ func newTestEnv(t *testing.T, opts ...func(*envConfig)) *testEnv {
 	if err != nil {
 		t.Fatalf("NewDraftStore: %v", err)
 	}
-	assetStore, err := assets.NewStore(dir, cfg.MaxAssetBytes)
+	assetStore, err := assets.NewStore(dir, cfg.MaxAssetBytes, assets.WithMaxVideoBytes(cfg.MaxVideoBytes))
 	if err != nil {
 		t.Fatalf("assets.NewStore: %v", err)
 	}

@@ -40,12 +40,14 @@ Przykład: [`config.example.json`](config.example.json).
 | `favicon` | `/static/icons/icon-192.png` | Opcjonalny lokalny URL favicona: `/assets/asset-<id>` (obraz z asset store) lub `/static/...` (obraz z wbudowanych plików statycznych, np. dodany w `web/static/icons/`). Puste = domyślna ikona. Zewnętrzne URL-e, `data:` i ścieżki z `..` są odrzucane; brakujący/nie-obrazowy cel powoduje bezpieczny powrót do ikony domyślnej. |
 | `seo` | `{"mode":"auto"}` | Opcjonalne metadane SEO: `mode` (`auto`/`manual`), `title`, `description`, `keywords` (`[]string`). Puste/nieobecne = `auto`. |
 | `og_image` | `""` (auto) | Opcjonalny obraz `og:image`/`twitter:image`: puste lub `"auto"` = dynamiczny generator SVG per strona (`/og/{page-path}.svg`, `/og/home.svg` dla strony głównej); lokalna ścieżka `/assets/asset-<id>` lub `/static/<obraz>` = stały obraz (URL staje się absolutny przez `base_url`); absolutny URL `http(s)://...` = używany bez zmian. Odrzucane są `javascript:`, `data:`, URL-e protokołowe `//`, `..`, query/fragment przy ścieżkach lokalnych i znaki kontrolne. |
+| `sections` | `[]` | Opcjonalna lista sekcji top-level: `{"path": "wiadomosci", "title": "Wiadomości", "description": "..."}`. `path` jednosegmentowy, unikalny, nie `home`/rezerwowany; `title` (≤120) i `description` (≤200) opcjonalne. Kolejność listy wyznacza kolejność sekcji na stronie głównej i w `/index`. |
 | `base_url` | `http://localhost:8080` | Publiczny adres bazowy; z niego wynikają RP ID/origin WebAuthn, domyślne `Secure` cookies (HTTPS) i kanoniczne URL-e SEO. |
 | `data_dir` | `./data` | Katalog danych. |
 | `listen_addr` | `:8080` | Adres nasłuchu HTTP. |
 | `session_ttl` | `168h` | Czas życia sesji (duration Go). |
 | `page_lock_ttl` | `15m` | TTL blokady edycji od ostatniej rzeczywistej zmiany draftu. |
-| `max_asset_bytes` | `10485760` | Maksymalny rozmiar uploadu assetu. |
+| `max_asset_bytes` | `10485760` | Maksymalny rozmiar uploadu obrazów, audio i załączników (domyślnie 10 MiB). |
+| `max_video_bytes` | `262144000` | Maksymalny rozmiar uploadu pliku wideo (domyślnie 250 MiB = `250 * 1024 * 1024`). Upload jest strumieniowy (bez wczytywania całego pliku do RAM); przekroczenie limitu zwraca `413`. |
 | `cookie_secure` | auto (`true` dla https) | Opcjonalne wymuszenie flagi `Secure` cookies. |
 
 ### SEO (title, description, keywords, canonical)
@@ -63,6 +65,25 @@ Strony treści i strona główna/landing otrzymują w `<head>` znaczniki `og:tit
 - **Dynamiczny SVG**: publiczny endpoint `GET`/`HEAD /og/{page-path}.svg` (np. `/og/docs/getting-started.svg`; `/og/home.svg` dla strony głównej/landingu) generuje deterministyczny obraz 1200×630 z nazwą wiki, tytułem, ścieżką i tagami, bez zewnętrznych fontów, obrazów i skryptów. Odpowiedź ma `Content-Type: image/svg+xml; charset=utf-8`, `Cache-Control: public, max-age=300` i `X-Content-Type-Options: nosniff`. Nieistniejąca strona zwraca `404`, uszkodzona `500`, a ścieżka `og` jest zarezerwowana na najwyższym poziomie (podobnie jak `api`, `static` itd.). Inne metody niż `GET`/`HEAD` zwracają `405`.
 - **Override**: `og_image` ustawia stały obraz dla wszystkich stron. Zewnętrzny URL `http(s)` jest tylko renderowany w metadanych (serwer nigdy go nie pobiera) — bezpieczeństwo opiera się na zaufaniu do konfiguracji operatora i walidacji schematu. Lokalne ścieżki `/static/...` i `/assets/asset-...` są zamieniane na absolutne przez `base_url`.
 - **Ograniczenie MVP**: niektóre serwisy (Facebook, X/Twitter) nie renderują SVG jako `og:image`. W takim przypadku ustaw `og_image` na własny PNG/JPG (np. `/static/og.png`) lub poczekaj na przyszły generator PNG.
+
+### Struktura i sekcje stron
+
+Sekcje wynikają z hierarchii ścieżek opublikowanych stron — nie ma osobnych plików sekcji. Strony `wiadomosci/...` tworzą sekcję `wiadomosci`, a `lokale/knajpy/...` podsekcję `lokale/knajpy`. Nazwy (`wiadomosci`, `lokale`, `knajpy`, `spotted` itd.) są zwykłą treścią/konfiguracją, nie pojęciami wbudowanymi w kod.
+
+```json
+{
+  "sections": [
+    {"path": "wiadomosci", "title": "Wiadomości", "description": "Najnowsze informacje"},
+    {"path": "lokale", "title": "Lokale"},
+    {"path": "knajpy", "title": "Knajpy"}
+  ]
+}
+```
+
+- **Strona główna `/`** jest zawsze systemowym indeksem: karty sekcji top-level (w kolejności z `sections`, potem pozostałe alfabetycznie; z fallbackiem tytułu z segmentu ścieżki) oraz blok „Recently changed”. Strona o ścieżce `home`, jeśli istnieje, pozostaje zwykłą stroną pod `/home` i nie jest renderowana na `/`.
+- **Automatyczne indeksy**: `GET /{prefix}` renderuje stronę, jeśli istnieje; gdy strony brak, ale są potomkowie, zwraca indeks sekcji (200) z dziećmi, podsekcjami, licznikami i akcją utworzenia strony. Brak strony i potomków to dotychczasowe 404. GET nigdy nie tworzy stron ani katalogów.
+- **Breadcrumbs**: `Home / Sekcja / Podsekcja / ...`; etykieta prefiksu to tytuł strony pod prefiksem, inaczej skonfigurowany tytuł top-level, inaczej czytelna nazwa z segmentu. Bieżący element nie jest linkiem.
+- **Globalny indeks `/index`**: publiczna lista wszystkich opublikowanych stron pogrupowana po sekcjach top-level (kolejność jak wyżej), z linkami i licznikami; działa bez JavaScriptu. Segment `index` jest zarezerwowany i nie może być ścieżką strony (podobnie jak `api`, `static`, `og`).
 
 ## Układ danych
 

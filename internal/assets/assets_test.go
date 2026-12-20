@@ -83,6 +83,12 @@ func TestNewStoreCreatesLayoutAndDefaults(t *testing.T) {
 	if s.maxBytes != DefaultMaxBytes {
 		t.Fatalf("maxBytes = %d, want %d", s.maxBytes, DefaultMaxBytes)
 	}
+	if s.maxVideoBytes != DefaultMaxVideoBytes {
+		t.Fatalf("maxVideoBytes = %d, want %d", s.maxVideoBytes, DefaultMaxVideoBytes)
+	}
+	if DefaultMaxVideoBytes != 250*1024*1024 {
+		t.Fatalf("DefaultMaxVideoBytes = %d, want 250 MiB", DefaultMaxVideoBytes)
+	}
 	for _, kind := range assetKinds {
 		fi, err := os.Stat(filepath.Join(dataDir, "assets", kind))
 		if err != nil || !fi.IsDir() {
@@ -430,6 +436,164 @@ func TestSaveReadError(t *testing.T) {
 	_, err := s.Save(failingReader{}, "a.txt", "author-1")
 	if err == nil || errors.Is(err, ErrUnsupported) || errors.Is(err, ErrTooLarge) {
 		t.Fatalf("expected read error, got %v", err)
+	}
+}
+
+// generatedReader yields a fixed total number of bytes lazily without holding
+// the whole payload in memory. It can inject a read error at a byte offset.
+type generatedReader struct {
+	header []byte
+	total  int64
+	offset int64
+	errAt  int64
+	reads  int64
+}
+
+func (g *generatedReader) Read(p []byte) (int, error) {
+	if g.errAt > 0 && g.offset >= g.errAt {
+		return 0, errors.New("stream boom")
+	}
+	if g.offset >= g.total {
+		return 0, io.EOF
+	}
+	n := int64(len(p))
+	maxChunk := int64(4096)
+	if n > maxChunk {
+		n = maxChunk
+	}
+	if remaining := g.total - g.offset; n > remaining {
+		n = remaining
+	}
+	if g.errAt > 0 && g.offset+n > g.errAt {
+		n = g.errAt - g.offset
+	}
+	for i := int64(0); i < n; i++ {
+		if g.offset < int64(len(g.header)) {
+			p[i] = g.header[g.offset]
+		} else {
+			p[i] = 'x'
+		}
+		g.offset++
+	}
+	g.reads++
+	return int(n), nil
+}
+
+func TestSaveVideoUsesSeparateLimit(t *testing.T) {
+	dataDir := t.TempDir()
+	const assetLimit int64 = 32
+	const videoLimit int64 = 128
+	s, err := NewStore(dataDir, assetLimit, WithMaxVideoBytes(videoLimit))
+	if err != nil {
+		t.Fatalf("NewStore: %v", err)
+	}
+
+	// Image over the general asset limit is rejected.
+	if _, err := s.Save(bytes.NewReader(pngBytes), "big.png", "author-1"); !errors.Is(err, ErrTooLarge) {
+		t.Fatalf("image over asset limit: got %v, want ErrTooLarge", err)
+	}
+	// Same size as video is accepted under the video limit.
+	video := append(append([]byte{}, webmBytes...), make([]byte, 40)...)
+	if len(video) <= int(assetLimit) || len(video) > int(videoLimit) {
+		t.Fatalf("test video size %d out of range", len(video))
+	}
+	meta, err := s.Save(bytes.NewReader(video), "clip.webm", "author-1")
+	if err != nil {
+		t.Fatalf("Save video under video limit: %v", err)
+	}
+	if meta.Kind != "video" || meta.Size != int64(len(video)) || meta.ContentType != "video/webm" {
+		t.Fatalf("video meta = %+v", meta)
+	}
+	_, f, err := s.OpenContent(meta.AssetID)
+	if err != nil {
+		t.Fatalf("OpenContent: %v", err)
+	}
+	got, _ := io.ReadAll(f)
+	_ = f.Close()
+	if !bytes.Equal(got, video) {
+		t.Fatal("stored video content differs")
+	}
+
+	// Video over max_video_bytes is rejected with cleanup.
+	tooBig := append(append([]byte{}, webmBytes...), make([]byte, int(videoLimit))...)
+	if _, err := s.Save(bytes.NewReader(tooBig), "huge.webm", "author-1"); !errors.Is(err, ErrTooLarge) {
+		t.Fatalf("video over limit: got %v, want ErrTooLarge", err)
+	}
+	// A non-video file between the two limits is rejected by its own limit.
+	text := bytes.Repeat([]byte("a"), 64)
+	if _, err := s.Save(bytes.NewReader(text), "notes.txt", "author-1"); !errors.Is(err, ErrTooLarge) {
+		t.Fatalf("text over asset limit: got %v, want ErrTooLarge", err)
+	}
+	assertNoTempDirs(t, filepath.Join(dataDir, "assets"))
+	entries, err := os.ReadDir(filepath.Join(dataDir, "assets", "video"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 || entries[0].Name() != meta.AssetID {
+		t.Fatalf("unexpected video dir entries: %v", entries)
+	}
+	for _, kind := range []string{"images", "audio", "attachments"} {
+		entries, err := os.ReadDir(filepath.Join(dataDir, "assets", kind))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(entries) != 0 {
+			t.Fatalf("kind %s not empty after rejected uploads: %v", kind, entries)
+		}
+	}
+}
+
+func TestSaveStreamsLargeUploadInBoundedMemory(t *testing.T) {
+	const limit int64 = 1 << 20
+	dataDir := t.TempDir()
+	s, err := NewStore(dataDir, 64, WithMaxVideoBytes(limit))
+	if err != nil {
+		t.Fatalf("NewStore: %v", err)
+	}
+
+	// Exactly at the limit is accepted; the reader only produces chunks.
+	exact := &generatedReader{header: webmBytes, total: limit}
+	meta, err := s.Save(exact, "exact.webm", "author-1")
+	if err != nil {
+		t.Fatalf("Save at limit: %v", err)
+	}
+	if meta.Kind != "video" || meta.Size != limit {
+		t.Fatalf("meta = %+v", meta)
+	}
+	if exact.reads == 0 || exact.reads > 2048 {
+		t.Fatalf("unexpected read calls: %d", exact.reads)
+	}
+
+	// Oversized stream is rejected after reading only limit+1 bytes and leaves
+	// no temporary or asset directories behind.
+	over := &generatedReader{header: webmBytes, total: limit * 4}
+	if _, err := s.Save(over, "over.webm", "author-1"); !errors.Is(err, ErrTooLarge) {
+		t.Fatalf("Save over limit: got %v, want ErrTooLarge", err)
+	}
+	if over.offset != limit+1 {
+		t.Fatalf("read %d bytes, want limit+1=%d", over.offset, limit+1)
+	}
+	assertNoTempDirs(t, filepath.Join(dataDir, "assets"))
+	entries, err := os.ReadDir(filepath.Join(dataDir, "assets", "video"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 || entries[0].Name() != meta.AssetID {
+		t.Fatalf("unexpected video dir entries after oversized stream: %v", entries)
+	}
+
+	// A read error after the sniff window rejects the upload and cleans staging.
+	bad := &generatedReader{header: webmBytes, total: limit, errAt: 128 << 10}
+	if _, err := s.Save(bad, "broken.webm", "author-1"); err == nil || errors.Is(err, ErrTooLarge) || errors.Is(err, ErrUnsupported) {
+		t.Fatalf("mid-stream read error = %v", err)
+	}
+	assertNoTempDirs(t, filepath.Join(dataDir, "assets"))
+	entries, err = os.ReadDir(filepath.Join(dataDir, "assets", "video"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 {
+		t.Fatalf("unexpected video dir entries after read error: %v", entries)
 	}
 }
 

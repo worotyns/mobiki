@@ -1,10 +1,26 @@
 // Pure editor helpers shared by the browser app and Node tests.
 // No DOM or Tiptap dependencies live here.
 
-import { classifyVideoInput, validateCodeLanguage } from './markdown.js';
+import {
+  classifyVideoInput,
+  validateAssetUrl,
+  validateCodeLanguage,
+  validateLinkUrl,
+} from './markdown.js';
 
 export const VIDEO_URL_ERROR =
   'Invalid video URL — use a YouTube/Vimeo link or a safe http(s) URL';
+
+export const VIDEO_DIALOG_COPY = Object.freeze({
+  title: 'Insert video',
+  description:
+    'Embed a YouTube or Vimeo URL, link an external video, or upload a local video file.',
+  embedLabel: 'Embed / URL',
+  embedHint: 'YouTube, Vimeo or external link',
+  uploadLabel: 'Upload video',
+  uploadHint: 'MP4, WebM or Ogg file',
+  cancelLabel: 'Cancel',
+});
 
 export function planVideoInsertion(raw) {
   const parsed = classifyVideoInput(raw);
@@ -27,6 +43,62 @@ export function planVideoInsertion(raw) {
     };
   }
   return { kind: 'error', error: VIDEO_URL_ERROR };
+}
+
+// Turns a successful asset upload response into Tiptap content for the given
+// toolbar kind. Throws a user-facing error when the response is inconsistent.
+export function planUploadedAssetInsertion(kind, file, data) {
+  const url = data && typeof data.url === 'string' ? data.url : '';
+  if (url === '') throw new Error('Upload response did not include a URL');
+  const fileName = file && typeof file.name === 'string' ? file.name : '';
+  if (kind === 'image') {
+    if (data.kind && data.kind !== 'image') throw new Error('Uploaded file is not an image');
+    if (!validateAssetUrl(url)) throw new Error('Upload returned an invalid asset URL');
+    return { type: 'image', attrs: { src: url, alt: fileName } };
+  }
+  if (kind === 'video') {
+    if (data.kind && data.kind !== 'video') throw new Error('Uploaded file is not a video');
+    if (!validateAssetUrl(url)) throw new Error('Upload returned an invalid asset URL');
+    return { type: 'video', attrs: { src: url } };
+  }
+  if (!validateLinkUrl(url)) throw new Error('Upload returned an invalid asset URL');
+  return {
+    type: 'text',
+    text: fileName || url,
+    marks: [{ type: 'link', attrs: { href: url } }],
+  };
+}
+
+export function describeUploadError(error) {
+  const status = error && typeof error.status === 'number' ? error.status : 0;
+  if (status === 401) return 'Session expired — sign in again';
+  if (status === 413 || status === 415) {
+    return describeHttpError(status, error && error.body);
+  }
+  if (error && typeof error.message === 'string' && error.message.trim() !== '') {
+    if (error.name === 'TypeError') return 'Network error — could not reach the server';
+    return error.message;
+  }
+  return 'Upload failed';
+}
+
+// Runs an asset upload with status feedback and inserts the resulting node.
+// Injectable callbacks keep this testable without a DOM or Tiptap editor.
+export async function runAssetUpload({ kind, file, upload, insertContent, setStatus }) {
+  if (!file) return { kind: 'noop' };
+  const name = file.name || 'file';
+  if (typeof setStatus === 'function') setStatus(`Uploading ${name}…`, 'uploading');
+  try {
+    const data = await upload(file);
+    const content = planUploadedAssetInsertion(kind, file, data);
+    if (typeof insertContent === 'function') insertContent(content);
+    if (typeof setStatus === 'function') setStatus(`Uploaded ${name}`, 'saved');
+    return { kind: 'uploaded', content, data };
+  } catch (error) {
+    const message = describeUploadError(error);
+    if (typeof setStatus === 'function') setStatus(message, 'error');
+    return { kind: 'error', error, message };
+  }
 }
 
 export const DEFAULT_ENDPOINTS = {
@@ -192,7 +264,7 @@ export const TOOLBAR_GROUPS = [
         command: 'video',
         label: 'Video',
         ariaLabel: 'Insert video',
-        title: 'Insert video URL (YouTube, Vimeo or external link)',
+        title: 'Insert video (embed URL or upload file)',
         activeKind: null,
       },
       {

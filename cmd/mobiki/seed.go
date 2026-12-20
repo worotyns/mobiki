@@ -77,7 +77,7 @@ func runSeed(args []string) error {
 		if err != nil {
 			return fmt.Errorf("initialize draft store: %w", err)
 		}
-		assetStore, err := assets.NewStore(cfg.DataDir, cfg.MaxAssetBytes)
+		assetStore, err := assets.NewStore(cfg.DataDir, cfg.MaxAssetBytes, assets.WithMaxVideoBytes(cfg.MaxVideoBytes))
 		if err != nil {
 			return fmt.Errorf("initialize asset store: %w", err)
 		}

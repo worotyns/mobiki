@@ -10,7 +10,6 @@ import {
   newBlockId,
   parseMarkdown,
   serializeMarkdown,
-  validateAssetUrl,
   validateLinkUrl,
   validateWikiTarget,
 } from './markdown.js';
@@ -18,6 +17,7 @@ import {
   CODE_BLOCK_LANGUAGES,
   TOOLBAR_GROUPS,
   UPLOAD_ACCEPT,
+  VIDEO_DIALOG_COPY,
   describeHttpError,
   formatLockStatus,
   formatSavedStatus,
@@ -26,6 +26,7 @@ import {
   normalizeConfig,
   parseTags,
   planVideoInsertion,
+  runAssetUpload,
 } from './editor-logic.js';
 import { renderToolbarButtonContent } from './icons.js';
 import { ApiError, createEditorApi, createSaveQueue } from './client.js';
@@ -108,6 +109,7 @@ export function mountEditor(app, rawConfig) {
   let heartbeatTimer = null;
   let heartbeatInFlight = false;
   let loadError = null;
+  let videoDialog = null;
 
   function setStatus(text, state) {
     if (!statusEl) return;
@@ -148,6 +150,7 @@ export function mountEditor(app, rawConfig) {
     blockedMessage = message || 'Editing locked — reload the page';
     if (!blocked) {
       blocked = true;
+      closeVideoDialog({ restoreFocus: false });
       if (queue) queue.suspend();
       stopHeartbeat();
       if (editor) editor.setEditable(false);
@@ -414,6 +417,134 @@ export function mountEditor(app, rawConfig) {
     editor.chain().focus().insertContent(plan.content).run();
   }
 
+  function closeVideoDialog({ restoreFocus = true } = {}) {
+    if (!videoDialog) return;
+    const { overlay, previousFocus } = videoDialog;
+    videoDialog = null;
+    if (overlay && overlay.parentNode) overlay.parentNode.removeChild(overlay);
+    if (restoreFocus && previousFocus && typeof previousFocus.focus === 'function') {
+      try {
+        previousFocus.focus();
+      } catch {
+        // Focus restoration is best-effort.
+      }
+    }
+  }
+
+  function openVideoDialog() {
+    if (blocked) {
+      setStatus(blockedMessage || 'Editing locked — reload the page', 'error');
+      return;
+    }
+    if (typeof document === 'undefined') return;
+    closeVideoDialog({ restoreFocus: false });
+    const previousFocus = document.activeElement || null;
+
+    const overlay = document.createElement('div');
+    overlay.className = 'mobiki-video-dialog-backdrop';
+
+    const dialog = document.createElement('div');
+    dialog.className = 'mobiki-video-dialog';
+    dialog.setAttribute('role', 'dialog');
+    dialog.setAttribute('aria-modal', 'true');
+    dialog.setAttribute('aria-labelledby', 'mobiki-video-dialog-title');
+    dialog.setAttribute('aria-describedby', 'mobiki-video-dialog-description');
+
+    const title = document.createElement('h2');
+    title.id = 'mobiki-video-dialog-title';
+    title.className = 'mobiki-video-dialog-title';
+    title.textContent = VIDEO_DIALOG_COPY.title;
+
+    const description = document.createElement('p');
+    description.id = 'mobiki-video-dialog-description';
+    description.className = 'mobiki-video-dialog-description';
+    description.textContent = VIDEO_DIALOG_COPY.description;
+
+    const options = document.createElement('div');
+    options.className = 'mobiki-video-dialog-options';
+
+    function makeOption(action, label, hint, onSelect) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'mobiki-video-dialog-option';
+      button.dataset.videoAction = action;
+      const labelEl = document.createElement('span');
+      labelEl.className = 'mobiki-video-dialog-option-label';
+      labelEl.textContent = label;
+      const hintEl = document.createElement('span');
+      hintEl.className = 'mobiki-video-dialog-option-hint';
+      hintEl.textContent = hint;
+      button.appendChild(labelEl);
+      button.appendChild(hintEl);
+      button.addEventListener('click', () => {
+        closeVideoDialog();
+        onSelect();
+      });
+      return button;
+    }
+
+    const embedButton = makeOption(
+      'embed',
+      VIDEO_DIALOG_COPY.embedLabel,
+      VIDEO_DIALOG_COPY.embedHint,
+      () => insertVideo(),
+    );
+    const uploadButton = makeOption(
+      'upload',
+      VIDEO_DIALOG_COPY.uploadLabel,
+      VIDEO_DIALOG_COPY.uploadHint,
+      () => handleUpload('video'),
+    );
+    options.appendChild(embedButton);
+    options.appendChild(uploadButton);
+
+    const actions = document.createElement('div');
+    actions.className = 'mobiki-video-dialog-actions';
+    const cancelButton = document.createElement('button');
+    cancelButton.type = 'button';
+    cancelButton.className = 'mobiki-video-dialog-cancel';
+    cancelButton.dataset.videoAction = 'cancel';
+    cancelButton.textContent = VIDEO_DIALOG_COPY.cancelLabel;
+    cancelButton.addEventListener('click', () => closeVideoDialog());
+    actions.appendChild(cancelButton);
+
+    overlay.addEventListener('click', (event) => {
+      if (event.target === overlay) closeVideoDialog();
+    });
+    overlay.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        closeVideoDialog();
+        return;
+      }
+      if (event.key !== 'Tab') return;
+      const focusable = [embedButton, uploadButton, cancelButton];
+      const current = focusable.indexOf(document.activeElement);
+      const next = event.shiftKey
+        ? (current <= 0 ? focusable.length - 1 : current - 1)
+        : (current < 0 || current === focusable.length - 1 ? 0 : current + 1);
+      event.preventDefault();
+      try {
+        focusable[next].focus();
+      } catch {
+        // Focus movement is best-effort.
+      }
+    });
+
+    dialog.appendChild(title);
+    dialog.appendChild(description);
+    dialog.appendChild(options);
+    dialog.appendChild(actions);
+    overlay.appendChild(dialog);
+    document.body.appendChild(overlay);
+    videoDialog = { overlay, previousFocus };
+    try {
+      embedButton.focus();
+    } catch {
+      // Focus is best-effort.
+    }
+  }
+
   function pickFile(accept, onFile) {
     const input = document.createElement('input');
     input.type = 'file';
@@ -430,60 +561,24 @@ export function mountEditor(app, rawConfig) {
     input.click();
   }
 
-  function insertUploadedAsset(kind, file, data) {
-    const url = data && typeof data.url === 'string' ? data.url : '';
-    if (url === '') throw new Error('Upload response did not include a URL');
-    if (kind === 'image') {
-      if (data.kind && data.kind !== 'image') throw new Error('Uploaded file is not an image');
-      if (!validateAssetUrl(url)) throw new Error('Upload returned an invalid asset URL');
-      editor.chain().focus().insertContent({ type: 'image', attrs: { src: url, alt: file.name } }).run();
-    } else if (kind === 'video') {
-      if (data.kind && data.kind !== 'video') throw new Error('Uploaded file is not a video');
-      if (!validateAssetUrl(url)) throw new Error('Upload returned an invalid asset URL');
-      editor.chain().focus().insertContent({ type: 'video', attrs: { src: url } }).run();
-    } else {
-      if (!validateLinkUrl(url)) throw new Error('Upload returned an invalid asset URL');
-      const text = file.name || url;
-      editor
-        .chain()
-        .focus()
-        .insertContent({
-          type: 'text',
-          text,
-          marks: [{ type: 'link', attrs: { href: url } }],
-        })
-        .run();
-    }
-  }
-
   function handleUpload(kind) {
     if (blocked) {
       setStatus(blockedMessage || 'Editing locked — reload the page', 'error');
       return;
     }
     const accept = UPLOAD_ACCEPT[kind] || '*/*';
-    pickFile(accept, async (file) => {
+    pickFile(accept, (file) => {
       if (blocked) {
         setStatus(blockedMessage || 'Editing locked — reload the page', 'error');
         return;
       }
-      setStatus(`Uploading ${file.name}…`, 'uploading');
-      try {
-        const data = await api.uploadAsset(file);
-        insertUploadedAsset(kind, file, data);
-        setStatus(`Uploaded ${file.name}`, 'saved');
-      } catch (error) {
-        const status = error && typeof error.status === 'number' ? error.status : 0;
-        if (status === 401) {
-          setStatus('Session expired — sign in again', 'error');
-        } else if (status === 413) {
-          setStatus(describeHttpError(413, error && error.body), 'error');
-        } else if (status === 415) {
-          setStatus(describeHttpError(415, error && error.body), 'error');
-        } else {
-          setStatus(errorText(error, 'Upload failed'), 'error');
-        }
-      }
+      void runAssetUpload({
+        kind,
+        file,
+        upload: (f) => api.uploadAsset(f),
+        insertContent: (content) => editor.chain().focus().insertContent(content).run(),
+        setStatus,
+      }).then(() => updateToolbarState());
     });
   }
 
@@ -539,7 +634,7 @@ export function mountEditor(app, rawConfig) {
         handleUpload('image');
         break;
       case 'video':
-        insertVideo();
+        openVideoDialog();
         break;
       case 'attachment':
         handleUpload('attachment');
@@ -748,6 +843,7 @@ export function mountEditor(app, rawConfig) {
     getDraftVersion: () => draftVersion,
     getLockExpiresAt: () => lockExpiresAt,
     destroy() {
+      closeVideoDialog({ restoreFocus: false });
       stopHeartbeat();
       if (titleInput) titleInput.removeEventListener('input', handleMetadataChange);
       if (tagsInput) tagsInput.removeEventListener('input', handleMetadataChange);

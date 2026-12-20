@@ -24,8 +24,38 @@ func TestLoadDefaultsAndValidate(t *testing.T) {
 	if !cfg.SecureCookies() || !cfg.IsHTTPS() {
 		t.Fatal("expected secure cookies for https base_url")
 	}
-	if cfg.MaxAssetBytes != DefaultMaxAssetBytes || cfg.ListenAddr != DefaultListenAddr {
+	if cfg.MaxAssetBytes != DefaultMaxAssetBytes || cfg.MaxVideoBytes != DefaultMaxVideoBytes || cfg.ListenAddr != DefaultListenAddr {
 		t.Fatalf("defaults not applied: %+v", cfg)
+	}
+}
+
+func TestMaxVideoBytesConfig(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.json")
+	if err := os.WriteFile(path, []byte(`{"max_video_bytes":123456,"max_asset_bytes":2048}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.MaxVideoBytes != 123456 || cfg.MaxAssetBytes != 2048 {
+		t.Fatalf("loaded limits = asset %d video %d", cfg.MaxAssetBytes, cfg.MaxVideoBytes)
+	}
+	if cfg.MaxVideoBytes != 250*1024*1024 && DefaultMaxVideoBytes != 250*1024*1024 {
+		t.Fatalf("DefaultMaxVideoBytes = %d, want 250 MiB", DefaultMaxVideoBytes)
+	}
+	if err := os.WriteFile(path, []byte(`{"max_asset_bytes":999999999999}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Load(path); err == nil || !strings.Contains(err.Error(), "max_asset_bytes") {
+		t.Fatalf("expected max_asset_bytes cap error, got %v", err)
+	}
+	if err := os.WriteFile(path, []byte(`{"max_video_bytes":999999999999}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Load(path); err == nil || !strings.Contains(err.Error(), "max_video_bytes") {
+		t.Fatalf("expected max_video_bytes cap error, got %v", err)
 	}
 }
 
@@ -141,6 +171,7 @@ func TestInvalidConfigRejected(t *testing.T) {
 		`{"session_ttl":"nope"}`,
 		`{"page_lock_ttl":"-1m"}`,
 		`{"max_asset_bytes":-1}`,
+		`{"max_video_bytes":-1}`,
 		`{"favicon":"javascript:alert(1)"}`,
 		`{"favicon":"/static/../icons/icon-192.png"}`,
 		`not-json`,
@@ -206,5 +237,87 @@ func TestInitDataDirPreservesExistingGitignore(t *testing.T) {
 	}
 	if string(raw) != custom {
 		t.Fatalf("existing .gitignore overwritten: %q", string(raw))
+	}
+}
+
+func TestSectionsValidationAndFallbacks(t *testing.T) {
+	cfg := Default()
+	cfg.Sections = []SectionConfig{
+		{Path: "wiadomosci", Title: "  Wiadomości   lokalne ", Description: "  Najnowsze   informacje  "},
+		{Path: "lokale"},
+		{Path: "o-projekcie", Title: "", Description: "O nas"},
+	}
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("Validate: %v", err)
+	}
+	if len(cfg.Sections) != 3 {
+		t.Fatalf("Sections = %+v", cfg.Sections)
+	}
+	if cfg.Sections[0].Path != "wiadomosci" || cfg.Sections[0].Title != "Wiadomości lokalne" || cfg.Sections[0].Description != "Najnowsze informacje" {
+		t.Errorf("section[0] = %+v", cfg.Sections[0])
+	}
+	if cfg.Sections[1].Path != "lokale" || cfg.Sections[1].Title != "Lokale" || cfg.Sections[1].Description != "" {
+		t.Errorf("section[1] = %+v", cfg.Sections[1])
+	}
+	if cfg.Sections[2].Path != "o-projekcie" || cfg.Sections[2].Title != "O projekcie" {
+		t.Errorf("section[2] = %+v", cfg.Sections[2])
+	}
+
+	// Empty/omitted sections are valid and stay nil.
+	cfg = Default()
+	if err := cfg.Validate(); err != nil || cfg.Sections != nil {
+		t.Fatalf("Default Validate sections = %+v, err=%v", cfg.Sections, err)
+	}
+	cfg.Sections = []SectionConfig{}
+	if err := cfg.Validate(); err != nil || cfg.Sections != nil {
+		t.Fatalf("empty sections Validate sections = %+v, err=%v", cfg.Sections, err)
+	}
+}
+
+func TestSectionsInvalidConfigRejected(t *testing.T) {
+	cases := []struct {
+		name     string
+		sections []SectionConfig
+		want     string
+	}{
+		{"empty path", []SectionConfig{{Title: "X"}}, "path is required"},
+		{"multi segment", []SectionConfig{{Path: "lokale/knajpy"}}, "single segment"},
+		{"home", []SectionConfig{{Path: "home"}}, "home"},
+		{"reserved index", []SectionConfig{{Path: "index"}}, "reserved"},
+		{"reserved search", []SectionConfig{{Path: "search"}}, "reserved"},
+		{"action segment", []SectionConfig{{Path: "edit"}}, "reserved"},
+		{"invalid characters", []SectionConfig{{Path: "Bad Path"}}, "invalid"},
+		{"duplicate", []SectionConfig{{Path: "lokale"}, {Path: "lokale"}}, "duplicate"},
+		{"title control char", []SectionConfig{{Path: "lokale", Title: "bad\x00title"}}, "control"},
+		{"title too long", []SectionConfig{{Path: "lokale", Title: strings.Repeat("ą", MaxSectionTitleRunes+1)}}, "too long"},
+		{"description control char", []SectionConfig{{Path: "lokale", Description: "bad\nline"}}, "control"},
+		{"description too long", []SectionConfig{{Path: "lokale", Description: strings.Repeat("ą", MaxSectionDescriptionRunes+1)}}, "too long"},
+	}
+	for _, tc := range cases {
+		cfg := Default()
+		cfg.Sections = tc.sections
+		err := cfg.Validate()
+		if err == nil {
+			t.Errorf("%s: Validate accepted invalid sections", tc.name)
+			continue
+		}
+		if !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: error %q does not contain %q", tc.name, err, tc.want)
+		}
+	}
+}
+
+func TestPrettifySegment(t *testing.T) {
+	cases := map[string]string{
+		"lokale":      "Lokale",
+		"o-projekcie": "O projekcie",
+		"how_to":      "How to",
+		"2026":        "2026",
+		"":            "",
+	}
+	for in, want := range cases {
+		if got := PrettifySegment(in); got != want {
+			t.Errorf("PrettifySegment(%q) = %q, want %q", in, got, want)
+		}
 	}
 }

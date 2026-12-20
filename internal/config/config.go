@@ -27,7 +27,10 @@ const (
 	DefaultDataDir       = "./data"
 	DefaultSessionTTL    = 168 * time.Hour
 	DefaultPageLockTTL   = 15 * time.Minute
-	DefaultMaxAssetBytes = 10 << 20 // 10 MiB
+	DefaultMaxAssetBytes = 10 << 20  // 10 MiB
+	DefaultMaxVideoBytes = 250 << 20 // 250 MiB
+	MaxAssetBytesLimit   = 1 << 30   // 1 GiB (sanity cap for non-video assets)
+	MaxVideoBytesLimit   = 4 << 30   // 4 GiB (sanity cap for uploaded video)
 	DefaultAutosave      = 1500 * time.Millisecond
 	DefaultHeartbeat     = 60 * time.Second
 
@@ -38,7 +41,20 @@ const (
 	MaxSEODescriptionRunes = 160
 	MaxSEOKeywords         = 15
 	MaxSEOKeywordRunes     = 60
+
+	MaxSectionTitleRunes       = 120
+	MaxSectionDescriptionRunes = 200
 )
+
+// SectionConfig is an optional top-level section entry in the "sections"
+// configuration list. Path must be a single valid page path segment other than
+// "home". Title and Description are optional display hints; an empty title
+// falls back to a prettified segment name.
+type SectionConfig struct {
+	Path        string `json:"path"`
+	Title       string `json:"title,omitempty"`
+	Description string `json:"description,omitempty"`
+}
 
 // SEOConfig is the optional "seo" section of config.json.
 type SEOConfig struct {
@@ -50,17 +66,19 @@ type SEOConfig struct {
 
 // Config is the runtime configuration. Durations are strings accepting Go duration syntax.
 type Config struct {
-	SiteName      string    `json:"site_name"`
-	Favicon       string    `json:"favicon,omitempty"`
-	OGImage       string    `json:"og_image,omitempty"`
-	SEO           SEOConfig `json:"seo,omitempty"`
-	BaseURL       string    `json:"base_url"`
-	DataDir       string    `json:"data_dir"`
-	ListenAddr    string    `json:"listen_addr,omitempty"`
-	SessionTTL    string    `json:"session_ttl,omitempty"`
-	PageLockTTL   string    `json:"page_lock_ttl,omitempty"`
-	MaxAssetBytes int64     `json:"max_asset_bytes,omitempty"`
-	CookieSecure  *bool     `json:"cookie_secure,omitempty"`
+	SiteName      string          `json:"site_name"`
+	Favicon       string          `json:"favicon,omitempty"`
+	OGImage       string          `json:"og_image,omitempty"`
+	SEO           SEOConfig       `json:"seo,omitempty"`
+	Sections      []SectionConfig `json:"sections,omitempty"`
+	BaseURL       string          `json:"base_url"`
+	DataDir       string          `json:"data_dir"`
+	ListenAddr    string          `json:"listen_addr,omitempty"`
+	SessionTTL    string          `json:"session_ttl,omitempty"`
+	PageLockTTL   string          `json:"page_lock_ttl,omitempty"`
+	MaxAssetBytes int64           `json:"max_asset_bytes,omitempty"`
+	MaxVideoBytes int64           `json:"max_video_bytes,omitempty"`
+	CookieSecure  *bool           `json:"cookie_secure,omitempty"`
 
 	SessionTTLDuration  time.Duration `json:"-"`
 	PageLockTTLDuration time.Duration `json:"-"`
@@ -77,6 +95,7 @@ func Default() Config {
 		SessionTTL:          DefaultSessionTTL.String(),
 		PageLockTTL:         DefaultPageLockTTL.String(),
 		MaxAssetBytes:       DefaultMaxAssetBytes,
+		MaxVideoBytes:       DefaultMaxVideoBytes,
 		SessionTTLDuration:  DefaultSessionTTL,
 		PageLockTTLDuration: DefaultPageLockTTL,
 		SEO:                 SEOConfig{Mode: DefaultSEOMode},
@@ -161,6 +180,18 @@ func (c *Config) Validate() error {
 	if c.MaxAssetBytes < 0 {
 		return fmt.Errorf("invalid max_asset_bytes: must be positive")
 	}
+	if c.MaxAssetBytes > MaxAssetBytesLimit {
+		return fmt.Errorf("invalid max_asset_bytes: must not exceed %d bytes", MaxAssetBytesLimit)
+	}
+	if c.MaxVideoBytes == 0 {
+		c.MaxVideoBytes = DefaultMaxVideoBytes
+	}
+	if c.MaxVideoBytes < 0 {
+		return fmt.Errorf("invalid max_video_bytes: must be positive")
+	}
+	if c.MaxVideoBytes > MaxVideoBytesLimit {
+		return fmt.Errorf("invalid max_video_bytes: must not exceed %d bytes", MaxVideoBytesLimit)
+	}
 	if err := ValidateFavicon(c.Favicon); err != nil {
 		return err
 	}
@@ -172,11 +203,84 @@ func (c *Config) Validate() error {
 	if err := validateSEO(&c.SEO); err != nil {
 		return err
 	}
+	sections, err := normalizeSections(c.Sections)
+	if err != nil {
+		return err
+	}
+	c.Sections = sections
 	if c.CookieSecure != nil && *c.CookieSecure && u.Scheme != "https" {
 		// Allowed for local proxies, but warn only via documentation; no error.
 		_ = u
 	}
 	return nil
+}
+
+// PrettifySegment turns a path segment such as "o-projekcie" or "how_to" into
+// a human-readable label ("O projekcie", "How to"). It is used as the fallback
+// title for configured and derived sections.
+func PrettifySegment(seg string) string {
+	seg = strings.TrimSpace(seg)
+	if seg == "" {
+		return ""
+	}
+	parts := strings.FieldsFunc(seg, func(r rune) bool {
+		return r == '-' || r == '_' || unicode.IsSpace(r)
+	})
+	text := strings.Join(parts, " ")
+	if text == "" {
+		text = seg
+	}
+	r, size := utf8.DecodeRuneInString(text)
+	if r == utf8.RuneError && size == 0 {
+		return text
+	}
+	return string(unicode.ToUpper(r)) + text[size:]
+}
+
+func normalizeSections(in []SectionConfig) ([]SectionConfig, error) {
+	if len(in) == 0 {
+		return nil, nil
+	}
+	out := make([]SectionConfig, 0, len(in))
+	seen := make(map[string]struct{}, len(in))
+	for i, raw := range in {
+		if raw.Path == "" {
+			return nil, fmt.Errorf("invalid sections[%d].path: path is required", i)
+		}
+		norm, err := fsutil.NormalizePagePath(raw.Path)
+		if err != nil {
+			return nil, fmt.Errorf("invalid sections[%d].path %q: %w", i, raw.Path, err)
+		}
+		if strings.Contains(norm, "/") {
+			return nil, fmt.Errorf("invalid sections[%d].path %q: section path must be a single segment", i, raw.Path)
+		}
+		if norm == "home" {
+			return nil, fmt.Errorf("invalid sections[%d].path %q: %q is not a section", i, raw.Path, "home")
+		}
+		if _, dup := seen[norm]; dup {
+			return nil, fmt.Errorf("invalid sections[%d].path %q: duplicate section path", i, raw.Path)
+		}
+		if hasControlChars(raw.Title) {
+			return nil, fmt.Errorf("invalid sections[%d].title: control characters are not allowed", i)
+		}
+		title := strings.Join(strings.Fields(raw.Title), " ")
+		if utf8.RuneCountInString(title) > MaxSectionTitleRunes {
+			return nil, fmt.Errorf("invalid sections[%d].title: too long (max %d characters)", i, MaxSectionTitleRunes)
+		}
+		if title == "" {
+			title = PrettifySegment(norm)
+		}
+		if hasControlChars(raw.Description) {
+			return nil, fmt.Errorf("invalid sections[%d].description: control characters are not allowed", i)
+		}
+		description := strings.Join(strings.Fields(raw.Description), " ")
+		if utf8.RuneCountInString(description) > MaxSectionDescriptionRunes {
+			return nil, fmt.Errorf("invalid sections[%d].description: too long (max %d characters)", i, MaxSectionDescriptionRunes)
+		}
+		seen[norm] = struct{}{}
+		out = append(out, SectionConfig{Path: norm, Title: title, Description: description})
+	}
+	return out, nil
 }
 
 func validateSEO(seo *SEOConfig) error {

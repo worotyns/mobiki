@@ -108,6 +108,9 @@ func New(cfg config.Config, wikiSvc *wiki.Service, authSvc *auth.Service, assetS
 	if cfg.MaxAssetBytes <= 0 {
 		cfg.MaxAssetBytes = config.DefaultMaxAssetBytes
 	}
+	if cfg.MaxVideoBytes <= 0 {
+		cfg.MaxVideoBytes = config.DefaultMaxVideoBytes
+	}
 	options := Options{}
 	for _, opt := range opts {
 		if opt != nil {
@@ -192,7 +195,11 @@ func (s *Server) withBodyLimit(next http.Handler) http.Handler {
 		if r.Body != nil {
 			limit := int64(defaultMaxBody)
 			if r.URL.Path == "/api/assets" {
-				limit = s.cfg.MaxAssetBytes + assetBodySpare
+				maxBytes := s.cfg.MaxAssetBytes
+				if s.cfg.MaxVideoBytes > maxBytes {
+					maxBytes = s.cfg.MaxVideoBytes
+				}
+				limit = maxBytes + assetBodySpare
 			}
 			r.Body = http.MaxBytesReader(w, r.Body, limit)
 		}

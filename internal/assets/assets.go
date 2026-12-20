@@ -11,7 +11,6 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -22,14 +21,21 @@ import (
 )
 
 const (
-	// DefaultMaxBytes is the default maximum asset size (10 MiB).
+	// DefaultMaxBytes is the default maximum non-video asset size (10 MiB).
 	DefaultMaxBytes int64 = 10 << 20
+	// DefaultMaxVideoBytes is the default maximum video upload size (250 MiB).
+	DefaultMaxVideoBytes int64 = 250 << 20
 
 	// assetIDBytes is the number of random bytes used for an asset ID.
 	// Hex encoding yields 16 characters, satisfying the minimum of 12.
 	assetIDBytes = 8
 
 	tmpDirPrefix = ".tmp-"
+
+	// sniffBytes bounds how much of an upload is buffered for MIME/type
+	// detection. It matches the Ogg codec scan window; the rest of the stream
+	// is copied directly to staging on disk.
+	sniffBytes = 64 << 10
 )
 
 var (
@@ -56,14 +62,29 @@ type AssetMeta struct {
 
 // Store is a local filesystem-backed asset store.
 type Store struct {
-	root     string
-	maxBytes int64
-	now      func() time.Time
+	root          string
+	maxBytes      int64
+	maxVideoBytes int64
+	now           func() time.Time
+}
+
+// Option customizes a Store created by NewStore.
+type Option func(*Store)
+
+// WithMaxVideoBytes sets the maximum size of video uploads. Values <= 0 keep
+// DefaultMaxVideoBytes.
+func WithMaxVideoBytes(limit int64) Option {
+	return func(s *Store) {
+		if limit > 0 {
+			s.maxVideoBytes = limit
+		}
+	}
 }
 
 // NewStore creates the asset directory layout under dataDir and returns a store.
-// maxBytes <= 0 selects DefaultMaxBytes.
-func NewStore(dataDir string, maxBytes int64) (*Store, error) {
+// maxBytes <= 0 selects DefaultMaxBytes. Video uploads use DefaultMaxVideoBytes
+// unless overridden with WithMaxVideoBytes.
+func NewStore(dataDir string, maxBytes int64, opts ...Option) (*Store, error) {
 	if strings.TrimSpace(dataDir) == "" {
 		return nil, errors.New("assets: empty data directory")
 	}
@@ -75,9 +96,15 @@ func NewStore(dataDir string, maxBytes int64) (*Store, error) {
 		return nil, fmt.Errorf("assets: create root: %w", err)
 	}
 	s := &Store{
-		root:     root,
-		maxBytes: maxBytes,
-		now:      time.Now,
+		root:          root,
+		maxBytes:      maxBytes,
+		maxVideoBytes: DefaultMaxVideoBytes,
+		now:           time.Now,
+	}
+	for _, opt := range opts {
+		if opt != nil {
+			opt(s)
+		}
 	}
 	for _, kind := range assetKinds {
 		dir := filepath.Join(root, kind)
@@ -134,8 +161,10 @@ func cleanTempDirs(dir string) error {
 }
 
 // Save validates r and stores it as a new asset. filename is sanitized to a
-// basename; extension and sniffed content type must agree. The content is
-// published atomically via a staging directory.
+// basename; extension and sniffed content type must agree. The upload is
+// streamed to a staging file in bounded memory; video uploads use the video
+// limit, all other kinds use the general asset limit. The content is published
+// atomically via a staging directory.
 func (s *Store) Save(r io.Reader, filename, createdBy string) (*AssetMeta, error) {
 	if s == nil || s.root == "" {
 		return nil, errors.New("assets: nil store")
@@ -144,29 +173,24 @@ func (s *Store) Save(r io.Reader, filename, createdBy string) (*AssetMeta, error
 		return nil, errors.New("assets: nil reader")
 	}
 
-	limit := s.maxBytes
-	var reader io.Reader = r
-	if limit < math.MaxInt64 {
-		reader = io.LimitReader(r, limit+1)
-	}
-	data, err := io.ReadAll(reader)
-	if err != nil {
-		return nil, fmt.Errorf("assets: read upload: %w", err)
-	}
-	if int64(len(data)) > s.maxBytes {
-		return nil, ErrTooLarge
-	}
-	if len(data) == 0 {
-		return nil, fmt.Errorf("%w: empty file", ErrUnsupported)
-	}
-
 	name := sanitizeFilename(filename)
 	ext := strings.ToLower(filepath.Ext(name))
 	if ext != "" && isDeniedExtension(ext) {
 		return nil, fmt.Errorf("%w: forbidden extension %q", ErrUnsupported, ext)
 	}
 
-	contentType := detectContentType(data, ext)
+	// Buffer only the sniffing window; the rest of the upload is streamed.
+	sniff := make([]byte, sniffBytes)
+	n, readErr := io.ReadFull(r, sniff)
+	if readErr != nil && !errors.Is(readErr, io.EOF) && !errors.Is(readErr, io.ErrUnexpectedEOF) {
+		return nil, fmt.Errorf("assets: read upload: %w", readErr)
+	}
+	prefix := sniff[:n]
+	if len(prefix) == 0 {
+		return nil, fmt.Errorf("%w: empty file", ErrUnsupported)
+	}
+
+	contentType := detectContentType(prefix, ext)
 	if contentType == "" {
 		return nil, fmt.Errorf("%w: unknown content type", ErrUnsupported)
 	}
@@ -195,6 +219,20 @@ func (s *Store) Save(r io.Reader, filename, createdBy string) (*AssetMeta, error
 	}
 
 	kind := spec.kind
+	limit := s.maxBytes
+	if kind == "video" {
+		limit = s.maxVideoBytes
+		if limit <= 0 {
+			limit = DefaultMaxVideoBytes
+		}
+	}
+	if limit <= 0 {
+		limit = DefaultMaxBytes
+	}
+	if int64(len(prefix)) > limit {
+		return nil, ErrTooLarge
+	}
+
 	kindDir, err := fsutil.SafeJoin(s.root, kind)
 	if err != nil {
 		return nil, fmt.Errorf("%w: unsafe kind path: %v", ErrInvalidID, err)
@@ -206,12 +244,23 @@ func (s *Store) Save(r io.Reader, filename, createdBy string) (*AssetMeta, error
 		return nil, fmt.Errorf("%w: kind directory is not safe", ErrInvalidID)
 	}
 
+	staging, size, err := stageContent(kindDir, prefix, r, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer func() {
+		if staging != "" {
+			_ = os.RemoveAll(staging)
+		}
+	}()
+
 	now := time.Now
 	if s.now != nil {
 		now = s.now
 	}
 
 	const maxAttempts = 8
+	metaPath := filepath.Join(staging, "asset.json")
 	for attempt := 0; attempt < maxAttempts; attempt++ {
 		id, err := fsutil.GenerateID("asset", assetIDBytes)
 		if err != nil {
@@ -233,74 +282,97 @@ func (s *Store) Save(r io.Reader, filename, createdBy string) (*AssetMeta, error
 			Kind:          kind,
 			Filename:      name,
 			ContentType:   contentType,
-			Size:          int64(len(data)),
+			Size:          size,
 			CreatedAt:     now().UTC(),
 			CreatedBy:     createdBy,
 		}
 
-		if err := publishAsset(kindDir, finalPath, data, meta); err != nil {
+		if err := fsutil.WriteJSONAtomic(metaPath, meta, 0o644); err != nil {
+			return nil, fmt.Errorf("assets: write asset metadata: %w", err)
+		}
+		if err := fsutil.SyncDir(staging); err != nil {
+			return nil, fmt.Errorf("assets: sync staging dir: %w", err)
+		}
+		// Refuse to replace an existing asset directory.
+		if _, statErr := os.Lstat(finalPath); statErr == nil {
+			continue
+		} else if !errors.Is(statErr, fs.ErrNotExist) {
+			return nil, fmt.Errorf("assets: stat final dir: %w", statErr)
+		}
+		if err := os.Rename(staging, finalPath); err != nil {
 			if errors.Is(err, fs.ErrExist) {
 				continue
 			}
-			return nil, err
+			return nil, fmt.Errorf("assets: publish asset: %w", err)
+		}
+		staging = ""
+		if err := fsutil.SyncDir(kindDir); err != nil {
+			return nil, fmt.Errorf("assets: sync kind dir: %w", err)
 		}
 		return meta, nil
 	}
 	return nil, errors.New("assets: could not allocate a unique asset id")
 }
 
-func publishAsset(kindDir, finalPath string, data []byte, meta *AssetMeta) (err error) {
-	staging, err := os.MkdirTemp(kindDir, tmpDirPrefix)
+// stageContent streams prefix plus the remainder of r into a new hidden staging
+// directory under kindDir, enforcing limit bytes in total. On success it returns
+// the staging directory and written size; on error the directory is removed.
+func stageContent(kindDir string, prefix []byte, r io.Reader, limit int64) (string, int64, error) {
+	dir, err := os.MkdirTemp(kindDir, tmpDirPrefix)
 	if err != nil {
-		return fmt.Errorf("assets: create staging dir: %w", err)
+		return "", 0, fmt.Errorf("assets: create staging dir: %w", err)
 	}
+	success := false
 	defer func() {
-		if err != nil {
-			_ = os.RemoveAll(staging)
+		if !success {
+			_ = os.RemoveAll(dir)
 		}
 	}()
-	if err := os.Chmod(staging, 0o755); err != nil {
-		return fmt.Errorf("assets: chmod staging dir: %w", err)
+	if err := os.Chmod(dir, 0o755); err != nil {
+		return "", 0, fmt.Errorf("assets: chmod staging dir: %w", err)
 	}
 
-	contentPath := filepath.Join(staging, "content")
+	contentPath := filepath.Join(dir, "content")
 	f, err := os.OpenFile(contentPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
 	if err != nil {
-		return fmt.Errorf("assets: create content file: %w", err)
+		return "", 0, fmt.Errorf("assets: create content file: %w", err)
 	}
-	if _, err = f.Write(data); err != nil {
-		_ = f.Close()
-		return fmt.Errorf("assets: write content file: %w", err)
+	closed := false
+	defer func() {
+		if !closed {
+			_ = f.Close()
+		}
+	}()
+
+	written := int64(len(prefix))
+	if _, err = f.Write(prefix); err != nil {
+		return "", 0, fmt.Errorf("assets: write content file: %w", err)
 	}
+	remaining := limit - written
+	if remaining < 0 {
+		return "", 0, ErrTooLarge
+	}
+	// Read one byte beyond the remaining allowance so oversized uploads are
+	// detected without trusting any declared Content-Length.
+	reader := io.LimitReader(r, remaining+1)
+	copied, err := io.Copy(f, reader)
+	if err != nil {
+		return "", 0, fmt.Errorf("assets: read upload: %w", err)
+	}
+	if copied > remaining {
+		return "", 0, ErrTooLarge
+	}
+	written += copied
+
 	if err = f.Sync(); err != nil {
-		_ = f.Close()
-		return fmt.Errorf("assets: sync content file: %w", err)
+		return "", 0, fmt.Errorf("assets: sync content file: %w", err)
 	}
 	if err = f.Close(); err != nil {
-		return fmt.Errorf("assets: close content file: %w", err)
+		return "", 0, fmt.Errorf("assets: close content file: %w", err)
 	}
-
-	metaPath := filepath.Join(staging, "asset.json")
-	if err = fsutil.WriteJSONAtomic(metaPath, meta, 0o644); err != nil {
-		return fmt.Errorf("assets: write asset metadata: %w", err)
-	}
-	if err = fsutil.SyncDir(staging); err != nil {
-		return fmt.Errorf("assets: sync staging dir: %w", err)
-	}
-
-	// Refuse to replace an existing asset directory.
-	if _, statErr := os.Lstat(finalPath); statErr == nil {
-		return fs.ErrExist
-	} else if !errors.Is(statErr, fs.ErrNotExist) {
-		return fmt.Errorf("assets: stat final dir: %w", statErr)
-	}
-	if err = os.Rename(staging, finalPath); err != nil {
-		return fmt.Errorf("assets: publish asset: %w", err)
-	}
-	if err = fsutil.SyncDir(kindDir); err != nil {
-		return fmt.Errorf("assets: sync kind dir: %w", err)
-	}
-	return nil
+	closed = true
+	success = true
+	return dir, written, nil
 }
 
 // LoadMeta loads and validates asset.json for assetID.
