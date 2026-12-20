@@ -14,4 +14,7 @@ temp/
 cache/
 prod/
 config.json
+# Local E2E screenshots/reports (kept on disk, not committed; upload to issues separately)
+docs/e2e/
+
 # Editor build output is committed on purpose (web/static/js/editor.bundle.js)

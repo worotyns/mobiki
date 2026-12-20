@@ -33,8 +33,10 @@ Useful environment variables:
 - `MOBIKI_E2E_PODMAN_BUILD=1` — run `podman build -t mobiki:e2e-smoke .` at the end
 
 The runner logs every step, writes `last-run.json` next to the screenshots and
-updates screenshots in `docs/e2e/1.0-rc2/`. It exits non-zero on the first
-failure.
+updates screenshots in `docs/e2e/1.0-rc2/`. E2E artifacts (`docs/e2e/`) are
+kept locally and ignored by Git; upload selected screenshots/reports to the
+relevant GitHub issue instead of committing them. The runner exits non-zero on
+the first failure.
 
 ## What is created at runtime
 
