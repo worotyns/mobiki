@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "description": "Mobiki wiki editor and frontend assets",
+  "license": "MIT",
   "scripts": {
     "build": "npm run build:editor && npm run build:mermaid",
     "build:editor": "esbuild web/editor/main.js --bundle --format=iife --global-name=MobikiEditor --target=es2020 --minify --footer:js=\"if(typeof window!=='undefined')window.MobikiEditor=MobikiEditor;\" --outfile=web/static/js/editor.bundle.js",
