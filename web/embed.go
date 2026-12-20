@@ -189,7 +189,39 @@ func templateFuncs() template.FuncMap {
 			r, _ := utf8.DecodeRuneInString(name)
 			return string(unicode.ToUpper(r))
 		},
+		"initials":    initials,
+		"initialsFor": initialsFor,
 	}
+}
+
+// initials is an alias for initialsFor.
+func initials(name string) string {
+	return initialsFor(name)
+}
+
+// initialsFor returns up to two uppercase initials for the first two words of
+// a display name. Unicode letters are supported and trailing "#N" uniqueness
+// suffixes are ignored. Empty names fall back to "?".
+func initialsFor(name string) string {
+	fields := strings.Fields(name)
+	var out []rune
+	for _, field := range fields {
+		if strings.HasPrefix(field, "#") {
+			continue
+		}
+		r, _ := utf8.DecodeRuneInString(field)
+		if r == utf8.RuneError || !unicode.IsLetter(r) {
+			continue
+		}
+		out = append(out, unicode.ToUpper(r))
+		if len(out) == 2 {
+			break
+		}
+	}
+	if len(out) == 0 {
+		return "?"
+	}
+	return string(out)
 }
 
 func loadTemplates() (map[string]*template.Template, error) {

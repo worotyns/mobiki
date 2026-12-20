@@ -5,24 +5,6 @@
   function registerAlpineComponents() {
     if (!window.Alpine || typeof window.Alpine.data !== 'function') return;
 
-    window.Alpine.data('mobileNav', function () {
-      return {
-        open: false,
-        get headerClass() {
-          return 'js-nav' + (this.open ? ' nav-open' : '');
-        },
-        get ariaExpanded() {
-          return this.open ? 'true' : 'false';
-        },
-        toggle: function () {
-          this.open = !this.open;
-        },
-        close: function () {
-          this.open = false;
-        },
-      };
-    });
-
     window.Alpine.data('confirmSubmit', function () {
       return {
         confirm: function (event) {

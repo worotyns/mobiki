@@ -38,3 +38,13 @@ test('index is a reserved top-level page path segment in the editor validator', 
   assert.equal(validateWikiTarget('indexx'), true);
   assert.equal(validateWikiTarget('docs/index-guide'), true);
 });
+
+test('create and new are reserved top-level page path segments in the editor validator', () => {
+  for (const reserved of ['create', 'new']) {
+    assert.equal(validateWikiTarget(reserved), false, reserved);
+    assert.equal(validateWikiTarget(reserved + '/foo'), false, reserved);
+    assert.equal(validateWikiTarget('foo/' + reserved), true, reserved);
+    assert.equal(validateWikiTarget(reserved + 'x'), true, reserved);
+    assert.equal(validateWikiTarget('docs/' + reserved + '-guide'), true, reserved);
+  }
+});

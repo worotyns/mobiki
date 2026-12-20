@@ -1,13 +1,13 @@
 {{define "content"}}
 <div class="page-shell">
   <div class="page-header">
-    <h1>New page</h1>
+    <h1>Create page</h1>
     <p class="page-meta">Choose a page path and a title. Creating a page opens the editor with a draft; nothing is published until you publish.</p>
   </div>
   {{if .Data.Error}}
   <div class="form-error" role="alert">{{.Data.Error}}</div>
   {{end}}
-  <form class="card" action="/new" method="post">
+  <form class="card" action="/create" method="post">
     <input type="hidden" name="csrf_token" value="{{.CSRF}}">
     <div class="field">
       <label for="new-path">Page path</label>

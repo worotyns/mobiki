@@ -31,31 +31,27 @@
   <script defer src="/static/vendor/alpine.csp.min.js"></script>
   {{template "scripts" .}}
 </head>
-<body>
+<body id="top">
   <a class="skip-link" href="#main">Skip to content</a>
-  <header class="site-header" x-data="mobileNav" x-bind:class="headerClass">
+  <header class="site-header">
     <div class="header-inner">
       <a class="brand" href="/">
         <span class="brand-mark" aria-hidden="true">M</span>
-        <span>{{.SiteName}}</span>
+        <span class="brand-name">{{.SiteName}}</span>
       </a>
-      <button class="nav-toggle" type="button" aria-controls="site-nav" @click="toggle" x-bind:aria-expanded="ariaExpanded">Menu</button>
-      <nav id="site-nav" class="site-nav" aria-label="Main navigation">
-        <form class="search-form-header" action="/search" method="get" role="search">
-          <label class="visually-hidden" for="header-search">Search</label>
-          <input id="header-search" type="search" name="q" placeholder="Search wiki…" autocomplete="off">
-          <button type="submit" aria-label="Search">Search</button>
-        </form>
-        <a href="/recent">Recent</a>
-        <a href="/random">Random</a>
-        {{if .Author}}<a href="/new">New page</a>{{end}}
-        {{if .Author}}
-          <a href="/author/{{.Author.AuthorID}}">{{.Author.DisplayName}}</a>
-          <a href="/logout">Sign out</a>
-        {{else}}
-          <a href="/login">Sign in</a>
-        {{end}}
-      </nav>
+      <form class="search-form-header" action="/search" method="get" role="search">
+        <label class="visually-hidden" for="header-search">Search</label>
+        <input id="header-search" type="search" name="q" placeholder="Search…" autocomplete="off">
+        <button type="submit" aria-label="Search">Search</button>
+      </form>
+      {{if .Author}}
+      <a class="avatar" href="/author/{{.Author.AuthorID}}" aria-label="Your profile" title="Profile">{{initialsFor .Author.DisplayName}}</a>
+      {{else}}
+      <a class="avatar avatar-signin" href="/login" aria-label="Sign in" title="Sign in">
+        <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false"><path fill="currentColor" d="M12 12a4 4 0 1 0-4-4 4 4 0 0 0 4 4Zm0 2c-4 0-7 2-7 5v1h14v-1c0-3-3-5-7-5Z"/></svg>
+        <span class="visually-hidden">Sign in</span>
+      </a>
+      {{end}}
     </div>
   </header>
   <main id="main" class="site-main">
@@ -63,13 +59,18 @@
   </main>
   <footer class="site-footer">
     <div class="footer-inner">
-      <span>© {{.Year}} {{.SiteName}}</span>
+      <div class="footer-brand">
+        <p class="footer-copy">© {{.Year}} {{.SiteName}}</p>
+        <p class="footer-attribution"><a class="external-link" href="https://github.com/worotyns/mobiki" rel="noopener noreferrer">Mobiki — worotyns/mobiki</a></p>
+      </div>
       <nav aria-label="Footer navigation">
         <ul>
-          <li><a href="/">Home</a></li>
+          <li><a href="/index">Index</a></li>
           <li><a href="/recent">Recent</a></li>
           <li><a href="/random">Random</a></li>
-          <li><a href="/search">Search</a></li>
+          <li><a href="/create">Create page</a></li>
+          <li><a href="/on-this-day">On this day</a></li>
+          <li><a href="#top">Back to top</a></li>
         </ul>
       </nav>
     </div>

@@ -1139,11 +1139,11 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleNewPageForm(w http.ResponseWriter, r *http.Request) {
 	if s.currentAuthor(r) == nil {
-		http.Redirect(w, r, "/login?next=%2Fnew", http.StatusFound)
+		http.Redirect(w, r, "/login?next="+url.QueryEscape("/create"), http.StatusFound)
 		return
 	}
 	data := pageData{
-		Title: "New page",
+		Title: "Create page",
 		Data: newPageView{
 			Path:  strings.TrimSpace(r.URL.Query().Get("path")),
 			Title: "",
@@ -1156,7 +1156,7 @@ func (s *Server) handleNewPageForm(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleNewPage(w http.ResponseWriter, r *http.Request) {
 	author := s.currentAuthor(r)
 	if author == nil {
-		http.Redirect(w, r, "/login?next=%2Fnew", http.StatusSeeOther)
+		http.Redirect(w, r, "/login?next="+url.QueryEscape("/create"), http.StatusSeeOther)
 		return
 	}
 	if !s.parseForm(w, r) {
@@ -1167,7 +1167,7 @@ func (s *Server) handleNewPage(w http.ResponseWriter, r *http.Request) {
 	norm, err := fsutil.NormalizePagePath(rawPath)
 	if err != nil {
 		data := pageData{
-			Title: "New page",
+			Title: "Create page",
 			Data: newPageView{
 				Path:  rawPath,
 				Title: title,
@@ -1214,7 +1214,7 @@ func (s *Server) handleNewPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	data := pageData{
-		Title: "New page",
+		Title: "Create page",
 		Data: newPageView{
 			Path:  rawPath,
 			Title: title,

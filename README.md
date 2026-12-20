@@ -22,7 +22,7 @@ cp config.example.json config.json
 go run ./cmd/mobiki -config config.json
 ```
 
-Otwórz `http://localhost:8080`. Przy pierwszym uruchomieniu utwórz konto przez passkey na ekranie **Login / Register** (na `localhost` WebAuthn działa również po HTTP; w produkcji wymagane jest HTTPS). Możesz też utworzyć nową stronę przez `/new` albo wpisując nieistniejącą ścieżkę, np. `/getting-started`.
+Otwórz `http://localhost:8080`. Przy pierwszym uruchomieniu utwórz konto przez passkey na ekranie **Login / Register** (na `localhost` WebAuthn działa również po HTTP; w produkcji wymagane jest HTTPS). Możesz też utworzyć nową stronę przez `/create` (stary alias `/new` przekierowuje na `/create`) albo wpisując nieistniejącą ścieżkę, np. `/getting-started`.
 
 Flagi `cmd/mobiki`:
 

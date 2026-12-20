@@ -188,7 +188,7 @@ func TestXSSEscapedAndNoInlineScriptsInScreens(t *testing.T) {
 		{"/", true}, {"/xss-page", true}, {"/xss-page/history", true},
 		{"/xss-page/revisions/1", true}, {"/recent", true}, {"/search?q=regular", true},
 		{"/login", false}, {"/register", false}, {"/logout", true},
-		{"/author/author-aaaaaa", true}, {"/new", true},
+		{"/author/author-aaaaaa", true}, {"/create", true},
 	}
 	for _, screen := range screens {
 		var cookies []*http.Cookie

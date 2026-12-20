@@ -74,7 +74,7 @@ func TestHomeSectionCardsOrderConfigAndFallback(t *testing.T) {
 	}
 	body := rec.Body.String()
 	main := mainHTML(t, body)
-	if strings.Contains(main, `action="/search"`) || strings.Contains(main, `action="/new"`) {
+	if strings.Contains(main, `action="/search"`) || strings.Contains(main, `action="/create"`) || strings.Contains(main, `action="/new"`) {
 		t.Error("home main contains search/create form")
 	}
 	start := strings.Index(main, `class="home-sections"`)
@@ -401,9 +401,9 @@ func TestGlobalIndexGroupsAllPublishedPages(t *testing.T) {
 		t.Error("StartNewPage accepted reserved path index")
 	}
 	sess, cookie := env.sessionFor("author-aaaaaa")
-	rec = env.postForm(sess, cookie, "/new", url.Values{"path": {"index"}, "title": {"Nope"}})
+	rec = env.postForm(sess, cookie, "/create", url.Values{"path": {"index"}, "title": {"Nope"}})
 	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "Invalid page path") {
-		t.Fatalf("POST /new path index = %d, want 400", rec.Code)
+		t.Fatalf("POST /create path index = %d, want 400", rec.Code)
 	}
 }
 

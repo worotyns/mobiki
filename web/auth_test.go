@@ -41,14 +41,23 @@ func TestAuthRedirectsCSRFAndLogout(t *testing.T) {
 		}
 	}
 
-	// GET /new requires auth.
+	// GET /create requires auth and preserves the canonical next target.
+	rec = env.get("/create")
+	if rec.Code != http.StatusFound || rec.Header().Get("Location") != "/login?next=%2Fcreate" {
+		t.Fatalf("GET /create anonymous = %d loc=%q", rec.Code, rec.Header().Get("Location"))
+	}
+	rec = env.get("/create", cookie)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `name="path"`) || !strings.Contains(rec.Body.String(), "csrf_token") || !strings.Contains(rec.Body.String(), `action="/create"`) {
+		t.Fatalf("GET /create authenticated = %d", rec.Code)
+	}
+	// Legacy /new redirects to /create.
 	rec = env.get("/new")
-	if rec.Code != http.StatusFound || !strings.Contains(rec.Header().Get("Location"), "/login?next=") {
+	if rec.Code != http.StatusFound || rec.Header().Get("Location") != "/create" {
 		t.Fatalf("GET /new anonymous = %d loc=%q", rec.Code, rec.Header().Get("Location"))
 	}
 	rec = env.get("/new", cookie)
-	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `name="path"`) || !strings.Contains(rec.Body.String(), "csrf_token") {
-		t.Fatalf("GET /new authenticated = %d", rec.Code)
+	if rec.Code != http.StatusFound || rec.Header().Get("Location") != "/create" {
+		t.Fatalf("GET /new authenticated = %d loc=%q", rec.Code, rec.Header().Get("Location"))
 	}
 
 	// CSRF required for JSON POST (no header).
@@ -96,8 +105,8 @@ func TestAuthRedirectsCSRFAndLogout(t *testing.T) {
 	if _, ok := env.auth.ValidateSession(cookie.Value); ok {
 		t.Fatal("session still valid after logout")
 	}
-	if rec := env.get("/new", cookie); rec.Code != http.StatusFound {
-		t.Fatalf("GET /new with logged-out cookie = %d, want redirect", rec.Code)
+	if rec := env.get("/create", cookie); rec.Code != http.StatusFound {
+		t.Fatalf("GET /create with logged-out cookie = %d, want redirect", rec.Code)
 	}
 
 	// Logged-in login/register redirects.
@@ -227,11 +236,19 @@ func TestAuthorProfileShowsUniqueSuffix(t *testing.T) {
 	if !strings.Contains(body, displayName) {
 		t.Errorf("profile body missing %q", displayName)
 	}
-	// The suffixed name also renders in the signed-in header.
+	// The suffixed name is represented by initials in the signed-in header and
+	// the full name is not shown there.
 	_, cookie := env.sessionFor("author-aaaaaa")
 	rec = env.get("/", cookie)
-	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), displayName) {
-		t.Errorf("home header missing suffixed display name %q (status %d)", displayName, rec.Code)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET / authenticated = %d", rec.Code)
+	}
+	header := headerHTML(t, rec.Body.String())
+	if !strings.Contains(header, `href="/author/author-aaaaaa"`) || !strings.Contains(header, `>MW</a>`) {
+		t.Errorf("signed-in header missing avatar initials MW: %s", header)
+	}
+	if strings.Contains(header, displayName) || strings.Contains(header, "Sign out") {
+		t.Errorf("signed-in header must not show full name or Sign out: %s", header)
 	}
 }
 

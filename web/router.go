@@ -51,15 +51,30 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) {
 		}
 		s.handleSearch(w, r)
 		return
-	case "/new":
+	case "/create":
 		switch r.Method {
-		case http.MethodGet:
+		case http.MethodGet, http.MethodHead:
 			s.handleNewPageForm(w, r)
 		case http.MethodPost:
 			s.handleNewPage(w, r)
 		default:
 			s.allow(w, r, http.MethodGet, http.MethodPost)
 		}
+		return
+	case "/new":
+		if r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodPost {
+			s.allow(w, r, http.MethodGet, http.MethodPost)
+			return
+		}
+		target := "/create"
+		if r.URL.RawQuery != "" {
+			target += "?" + r.URL.RawQuery
+		}
+		status := http.StatusFound
+		if r.Method == http.MethodPost {
+			status = http.StatusTemporaryRedirect
+		}
+		http.Redirect(w, r, target, status)
 		return
 	case "/login":
 		if !s.allow(w, r, http.MethodGet) {

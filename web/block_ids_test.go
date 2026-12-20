@@ -17,9 +17,9 @@ func TestAPIDraftPublishBlockIDsAndEditorConfig(t *testing.T) {
 	env.addAuthor("author-aaaaaa", "Alice Smith")
 	sess, cookie := env.sessionFor("author-aaaaaa")
 
-	rec := env.postForm(sess, cookie, "/new", map[string][]string{"path": {"clean/page"}, "title": {"Clean Page"}})
+	rec := env.postForm(sess, cookie, "/create", map[string][]string{"path": {"clean/page"}, "title": {"Clean Page"}})
 	if rec.Code != http.StatusSeeOther {
-		t.Fatalf("POST /new = %d body=%s", rec.Code, rec.Body.String())
+		t.Fatalf("POST /create = %d body=%s", rec.Code, rec.Body.String())
 	}
 	rec = env.get("/clean/page/edit", cookie)
 	if rec.Code != http.StatusOK {

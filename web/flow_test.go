@@ -18,10 +18,10 @@ func TestFullEditAutosavePublishRevisionRestoreFlow(t *testing.T) {
 	env.addAuthor("author-bbbbbb", "Bob Jones")
 	sess, cookie := env.sessionFor("author-aaaaaa")
 
-	// Create a new page through /new -> new draft, not published yet.
-	rec := env.postForm(sess, cookie, "/new", url.Values{"path": {"docs/hello"}, "title": {"Hello"}})
+	// Create a new page through /create -> new draft, not published yet.
+	rec := env.postForm(sess, cookie, "/create", url.Values{"path": {"docs/hello"}, "title": {"Hello"}})
 	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/docs/hello/edit" {
-		t.Fatalf("POST /new = %d loc=%q body=%s", rec.Code, rec.Header().Get("Location"), rec.Body.String())
+		t.Fatalf("POST /create = %d loc=%q body=%s", rec.Code, rec.Header().Get("Location"), rec.Body.String())
 	}
 	if rec := env.get("/docs/hello"); rec.Code != http.StatusNotFound {
 		t.Fatalf("GET unpublished page = %d, want 404", rec.Code)
@@ -362,7 +362,7 @@ func TestFullEditAutosavePublishRevisionRestoreFlow(t *testing.T) {
 	}
 
 	// Editor config JSON safely escapes </script> in titles.
-	rec = env.postForm(sess, cookie, "/new", url.Values{"path": {"xss-title"}, "title": {"</script><script>alert(1)</script>"}})
+	rec = env.postForm(sess, cookie, "/create", url.Values{"path": {"xss-title"}, "title": {"</script><script>alert(1)</script>"}})
 	if rec.Code != http.StatusSeeOther {
 		t.Fatalf("create xss-title = %d", rec.Code)
 	}

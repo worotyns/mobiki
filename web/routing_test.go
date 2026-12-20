@@ -24,7 +24,7 @@ func TestPublicRoutesLandingAndPWA(t *testing.T) {
 		}
 	}
 	main := body[strings.Index(body, "<main"):strings.Index(body, "</main>")]
-	if strings.Contains(main, `action="/search"`) || strings.Contains(main, `action="/new"`) {
+	if strings.Contains(main, `action="/search"`) || strings.Contains(main, `action="/create"`) || strings.Contains(main, `action="/new"`) {
 		t.Error("home main content must not contain search or create forms")
 	}
 	assertSecurityHeaders(t, rec)
@@ -244,7 +244,7 @@ func TestHomeIsAlwaysSystemLandingAndHomePageStaysAtHome(t *testing.T) {
 		}
 	}
 	main := body[strings.Index(body, "<main"):strings.Index(body, "</main>")]
-	if strings.Contains(main, `action="/search"`) || strings.Contains(main, `action="/new"`) {
+	if strings.Contains(main, `action="/search"`) || strings.Contains(main, `action="/create"`) || strings.Contains(main, `action="/new"`) {
 		t.Error("system home must not contain search or create forms in main")
 	}
 	assertScriptsExternalOrJSON(t, rec.Body.Bytes())
@@ -360,18 +360,18 @@ func TestGetAndCreateFlowsDoNotCreatePagesImplicitly(t *testing.T) {
 		t.Fatalf("editor config = %+v", cfg)
 	}
 
-	// POST /new validates path, redirects to edit, and never publishes.
-	rec = env.postForm(sess, cookie, "/new", map[string][]string{"path": {"Bad Path"}, "title": {"Nope"}})
+	// POST /create validates path, redirects to edit, and never publishes.
+	rec = env.postForm(sess, cookie, "/create", map[string][]string{"path": {"Bad Path"}, "title": {"Nope"}})
 	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "Invalid page path") {
-		t.Fatalf("POST /new invalid = %d", rec.Code)
+		t.Fatalf("POST /create invalid = %d", rec.Code)
 	}
 	env.addAuthor("author-bbbbbb", "Bob Jones")
 	sessA, cookieA := env.sessionFor("author-aaaaaa")
-	rec = env.postForm(sessA, cookieA, "/new", map[string][]string{"path": {"other-page"}, "title": {"Other"}})
+	rec = env.postForm(sessA, cookieA, "/create", map[string][]string{"path": {"other-page"}, "title": {"Other"}})
 	if rec.Code != http.StatusSeeOther || rec.Header().Get("Location") != "/other-page/edit" {
-		t.Fatalf("POST /new valid = %d location=%q", rec.Code, rec.Header().Get("Location"))
+		t.Fatalf("POST /create valid = %d location=%q", rec.Code, rec.Header().Get("Location"))
 	}
 	if rec := env.get("/other-page"); rec.Code != http.StatusNotFound {
-		t.Fatalf("GET /new-created page before publish = %d, want 404", rec.Code)
+		t.Fatalf("GET /create-created page before publish = %d, want 404", rec.Code)
 	}
 }
