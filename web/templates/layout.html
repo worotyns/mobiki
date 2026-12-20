@@ -9,6 +9,18 @@
   {{if .MetaKeywords}}<meta name="keywords" content="{{.MetaKeywords}}">{{end}}
   {{if .CanonicalURL}}<link rel="canonical" href="{{.CanonicalURL}}">{{end}}
   {{if .NoIndex}}<meta name="robots" content="noindex">{{end}}
+  {{if .OGTitle}}
+  <meta property="og:title" content="{{.OGTitle}}">
+  <meta property="og:description" content="{{.OGDescription}}">
+  <meta property="og:type" content="{{.OGType}}">
+  <meta property="og:url" content="{{.OGURL}}">
+  <meta property="og:image" content="{{.OGImage}}">
+  <meta property="og:site_name" content="{{.OGSiteName}}">
+  <meta name="twitter:card" content="{{.TwitterCard}}">
+  <meta name="twitter:title" content="{{.TwitterTitle}}">
+  <meta name="twitter:description" content="{{.TwitterDescription}}">
+  <meta name="twitter:image" content="{{.TwitterImage}}">
+  {{end}}
   <meta name="csrf-token" content="{{.CSRF}}">
   <meta name="theme-color" content="#1f4b8f">
   <link rel="manifest" href="/manifest.webmanifest">

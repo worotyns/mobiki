@@ -19,6 +19,9 @@ import (
 
 const (
 	DefaultSiteName      = "Mobiki"
+	DefaultOGImage       = "" // dynamic per-page SVG generator (/og/{page-path}.svg)
+	OGImageAuto          = "auto"
+	MaxOGImageURLLength  = 512
 	DefaultBaseURL       = "http://localhost:8080"
 	DefaultListenAddr    = ":8080"
 	DefaultDataDir       = "./data"
@@ -49,6 +52,7 @@ type SEOConfig struct {
 type Config struct {
 	SiteName      string    `json:"site_name"`
 	Favicon       string    `json:"favicon,omitempty"`
+	OGImage       string    `json:"og_image,omitempty"`
 	SEO           SEOConfig `json:"seo,omitempty"`
 	BaseURL       string    `json:"base_url"`
 	DataDir       string    `json:"data_dir"`
@@ -66,6 +70,7 @@ type Config struct {
 func Default() Config {
 	return Config{
 		SiteName:            DefaultSiteName,
+		OGImage:             DefaultOGImage,
 		BaseURL:             DefaultBaseURL,
 		DataDir:             DefaultDataDir,
 		ListenAddr:          DefaultListenAddr,
@@ -159,6 +164,11 @@ func (c *Config) Validate() error {
 	if err := ValidateFavicon(c.Favicon); err != nil {
 		return err
 	}
+	ogImage, err := normalizeOGImage(c.OGImage)
+	if err != nil {
+		return err
+	}
+	c.OGImage = ogImage
 	if err := validateSEO(&c.SEO); err != nil {
 		return err
 	}
@@ -305,6 +315,78 @@ func ValidateFavicon(raw string) error {
 	default:
 		return fmt.Errorf("invalid favicon %q: must be /assets/asset-<id> or /static/<image>", raw)
 	}
+}
+
+// ValidateOGImage checks the optional "og_image" config field. Empty and
+// "auto" select the dynamic per-page SVG generator. Local self-hosted image
+// paths (/assets/asset-<id> or /static/<image>) and absolute http(s) URLs are
+// accepted as a fixed override. javascript:/data:/protocol-relative URLs,
+// traversal, control characters and unsupported local file types are rejected.
+// External URLs are only ever rendered as escaped metadata; the server never
+// fetches them.
+func ValidateOGImage(raw string) error {
+	_, err := normalizeOGImage(raw)
+	return err
+}
+
+func normalizeOGImage(raw string) (string, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" || strings.EqualFold(raw, OGImageAuto) {
+		return "", nil
+	}
+	if len(raw) > MaxOGImageURLLength {
+		return "", fmt.Errorf("invalid og_image: URL is too long (max %d characters)", MaxOGImageURLLength)
+	}
+	for _, r := range raw {
+		if unicode.IsControl(r) || unicode.IsSpace(r) {
+			return "", fmt.Errorf("invalid og_image %q: control characters and whitespace are not allowed", raw)
+		}
+	}
+	if strings.HasPrefix(raw, "/") {
+		if strings.HasPrefix(raw, "//") {
+			return "", fmt.Errorf("invalid og_image %q: protocol-relative URLs are not allowed", raw)
+		}
+		if strings.ContainsAny(raw, `\?#%`) {
+			return "", fmt.Errorf("invalid og_image %q: backslashes, queries, fragments and percent-encoding are not allowed", raw)
+		}
+		switch {
+		case strings.HasPrefix(raw, "/assets/"):
+			id := strings.TrimPrefix(raw, "/assets/")
+			if id == "" || strings.Contains(id, "/") || fsutil.ValidateAssetID(id) != nil {
+				return "", fmt.Errorf("invalid og_image %q: expected /assets/asset-<id>", raw)
+			}
+			return raw, nil
+		case strings.HasPrefix(raw, "/static/"):
+			rel := strings.TrimPrefix(raw, "/static/")
+			if rel == "" {
+				return "", fmt.Errorf("invalid og_image %q: expected /static/<path>", raw)
+			}
+			for _, seg := range strings.Split(rel, "/") {
+				if seg == "" || seg == "." || seg == ".." {
+					return "", fmt.Errorf("invalid og_image %q: empty, '.' and '..' path segments are not allowed", raw)
+				}
+				for _, r := range seg {
+					if !isFaviconPathRune(r) {
+						return "", fmt.Errorf("invalid og_image %q: unsupported character in path", raw)
+					}
+				}
+			}
+			if _, ok := faviconStaticExtensions[strings.ToLower(path.Ext(rel))]; !ok {
+				return "", fmt.Errorf("invalid og_image %q: /static/ image must be .png, .jpg, .jpeg, .gif, .webp, .ico or .svg", raw)
+			}
+			return raw, nil
+		default:
+			return "", fmt.Errorf("invalid og_image %q: must be \"auto\", /assets/asset-<id>, /static/<image> or an absolute http(s) URL", raw)
+		}
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" || (strings.ToLower(u.Scheme) != "http" && strings.ToLower(u.Scheme) != "https") {
+		return "", fmt.Errorf("invalid og_image %q: expected an absolute http(s) URL, a local /assets/... or /static/... path, or \"auto\"", raw)
+	}
+	if u.User != nil || u.Fragment != "" {
+		return "", fmt.Errorf("invalid og_image %q: userinfo and fragments are not allowed", raw)
+	}
+	return raw, nil
 }
 
 func isFaviconPathRune(r rune) bool {

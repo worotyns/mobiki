@@ -88,6 +88,13 @@ func (s *Server) route(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if p == "/og" || strings.HasPrefix(p, "/og/") {
+		if !s.allow(w, r, http.MethodGet) {
+			return
+		}
+		s.handleOG(w, r)
+		return
+	}
 	if strings.HasPrefix(p, "/static/") {
 		s.handleStatic(w, r)
 		return

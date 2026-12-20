@@ -38,7 +38,7 @@ export const VIDEO_EMBED_SANDBOX =
 const WIKI_SEGMENT_RE = /^[a-z0-9]+(?:[-_][a-z0-9]+)*$/;
 
 const RESERVED_TOP_SEGMENTS = new Set([
-  'api', 'assets', 'static', 'recent', 'random', 'search', 'author',
+  'api', 'assets', 'static', 'og', 'recent', 'random', 'search', 'author',
   'login', 'logout', 'register', 'new', 'healthz', 'favicon.ico',
   'manifest.webmanifest', 'sw.js',
 ]);
@@ -65,6 +65,15 @@ export function isValidAssetUrl(src) {
 
 export function validateAssetUrl(src) {
   return isValidAssetUrl(src);
+}
+
+// Matches internal/markdown langRe: optional short language identifier.
+export function validateCodeLanguage(language) {
+  return typeof language === 'string' && LANGUAGE_RE.test(language);
+}
+
+export function isMermaidLanguage(language) {
+  return typeof language === 'string' && language.toLowerCase() === 'mermaid';
 }
 
 // Returns canonical embed metadata for an exact allowed YouTube-nocookie/Vimeo

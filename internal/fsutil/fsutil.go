@@ -27,7 +27,7 @@ var (
 	blockIDRe   = regexp.MustCompile(`^block-[a-zA-Z0-9_-]{1,64}$`)
 	revisionRe  = regexp.MustCompile(`^[0-9]{6,}$`)
 	reservedTop = map[string]struct{}{
-		"api": {}, "assets": {}, "static": {}, "recent": {}, "random": {},
+		"api": {}, "assets": {}, "static": {}, "og": {}, "recent": {}, "random": {},
 		"search": {}, "author": {}, "login": {}, "logout": {}, "register": {},
 		"new": {}, "healthz": {}, "favicon.ico": {}, "manifest.webmanifest": {},
 		"sw.js": {},

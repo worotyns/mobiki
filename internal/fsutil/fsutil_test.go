@@ -25,7 +25,8 @@ func TestNormalizePagePath(t *testing.T) {
 	bad := []string{
 		"", "/foo", "foo/", "foo//bar", "foo/./bar", "foo/../bar", "../etc/passwd",
 		"Foo", "foo bar", "foo\\bar", "foo%2ebar", "foo\x00bar", "foo/-bar", "foo/bar-",
-		"recent", "recent/foo", "api/x", "assets/x", "static/x", "login", "logout",
+		"recent", "recent/foo", "api/x", "assets/x", "static/x", "og", "og/foo",
+		"login", "logout",
 		"foo/edit", "foo/history", "foo/revisions", "foo/restore", "foo/edit/bar",
 		string(make([]byte, 65)),
 		"a/" + strings.Repeat("b", 65),

@@ -39,6 +39,7 @@ Przykład: [`config.example.json`](config.example.json).
 | `site_name` | `Mobiki` | Nazwa wiki wyświetlana w UI i WebAuthn RP DisplayName. |
 | `favicon` | `/static/icons/icon-192.png` | Opcjonalny lokalny URL favicona: `/assets/asset-<id>` (obraz z asset store) lub `/static/...` (obraz z wbudowanych plików statycznych, np. dodany w `web/static/icons/`). Puste = domyślna ikona. Zewnętrzne URL-e, `data:` i ścieżki z `..` są odrzucane; brakujący/nie-obrazowy cel powoduje bezpieczny powrót do ikony domyślnej. |
 | `seo` | `{"mode":"auto"}` | Opcjonalne metadane SEO: `mode` (`auto`/`manual`), `title`, `description`, `keywords` (`[]string`). Puste/nieobecne = `auto`. |
+| `og_image` | `""` (auto) | Opcjonalny obraz `og:image`/`twitter:image`: puste lub `"auto"` = dynamiczny generator SVG per strona (`/og/{page-path}.svg`, `/og/home.svg` dla strony głównej); lokalna ścieżka `/assets/asset-<id>` lub `/static/<obraz>` = stały obraz (URL staje się absolutny przez `base_url`); absolutny URL `http(s)://...` = używany bez zmian. Odrzucane są `javascript:`, `data:`, URL-e protokołowe `//`, `..`, query/fragment przy ścieżkach lokalnych i znaki kontrolne. |
 | `base_url` | `http://localhost:8080` | Publiczny adres bazowy; z niego wynikają RP ID/origin WebAuthn, domyślne `Secure` cookies (HTTPS) i kanoniczne URL-e SEO. |
 | `data_dir` | `./data` | Katalog danych. |
 | `listen_addr` | `:8080` | Adres nasłuchu HTTP. |
@@ -54,6 +55,14 @@ Layout renderuje `<title>`, `<meta name="description">`, opcjonalne `<meta name=
 - **`mode: "auto"`** (domyślny): `<title>` strony treści to `Tytuł strony · site_name` (pusty tytuł → `site_name`), strona główna/landing ma `<title>` równe `site_name`; `description` to pierwsze ~155 znaków czystego tekstu treści (przycinane na granicy słowa z wielokropkiem; fallback: `seo.description`, potem tagline/site_name); `keywords` to tagi strony + słowa z tytułu i początku treści (lowercase, bez duplikatów i prostych stopwords PL/EN, limit 15; fallback: `seo.keywords`).
 - **`mode: "manual"`**: niepuste `seo.title` nadpisuje globalnie `<title>`, `seo.description` i `seo.keywords` są używane globalnie zamiast wartości z treści; każde puste pole wraca do zachowania `auto`. `seo.keywords` to tablica stringów (`["wiki", "go"]`).
 - **Walidacja**: `seo.mode` tylko `auto`/`manual`; `seo.title` ≤ 120 znaków, `seo.description` ≤ 160, `seo.keywords` ≤ 15 pozycji po ≤ 60 znaków; znaki kontrolne i nadmiarowe białe znaki są odrzucane/normalizowane.
+
+### Open Graph / Twitter (`og:image`)
+
+Strony treści i strona główna/landing otrzymują w `<head>` znaczniki `og:title`, `og:description`, `og:type` (`article`/`website`), `og:url`, `og:image`, `og:site_name` oraz `twitter:card=summary_large_image`, `twitter:title`, `twitter:description`, `twitter:image`. Wartości pochodzą z metadanych SEO i są escapowane przez `html/template`; ekrany systemowe (logowanie, historia, wyszukiwanie, błędy) nie renderują tych znaczników.
+
+- **Dynamiczny SVG**: publiczny endpoint `GET`/`HEAD /og/{page-path}.svg` (np. `/og/docs/getting-started.svg`; `/og/home.svg` dla strony głównej/landingu) generuje deterministyczny obraz 1200×630 z nazwą wiki, tytułem, ścieżką i tagami, bez zewnętrznych fontów, obrazów i skryptów. Odpowiedź ma `Content-Type: image/svg+xml; charset=utf-8`, `Cache-Control: public, max-age=300` i `X-Content-Type-Options: nosniff`. Nieistniejąca strona zwraca `404`, uszkodzona `500`, a ścieżka `og` jest zarezerwowana na najwyższym poziomie (podobnie jak `api`, `static` itd.). Inne metody niż `GET`/`HEAD` zwracają `405`.
+- **Override**: `og_image` ustawia stały obraz dla wszystkich stron. Zewnętrzny URL `http(s)` jest tylko renderowany w metadanych (serwer nigdy go nie pobiera) — bezpieczeństwo opiera się na zaufaniu do konfiguracji operatora i walidacji schematu. Lokalne ścieżki `/static/...` i `/assets/asset-...` są zamieniane na absolutne przez `base_url`.
+- **Ograniczenie MVP**: niektóre serwisy (Facebook, X/Twitter) nie renderują SVG jako `og:image`. W takim przypadku ustaw `og_image` na własny PNG/JPG (np. `/static/og.png`) lub poczekaj na przyszły generator PNG.
 
 ## Układ danych
 
@@ -149,6 +158,7 @@ lub `make test`, `make test-race`, `make vet`, `make build-editor`.
 cmd/mobiki/          punkt wejścia, konfiguracja, graceful shutdown
 internal/config/     konfiguracja (w tym SEO) i inicjalizacja katalogu danych
 internal/seo/        czysta logika metadanych SEO (tekst z Markdown, description, keywords, canonical)
+internal/og/         deterministyczny generator SVG kart Open Graph (1200×630)
 internal/model/      wspólny model danych (strony, rewizje, drafty, dokument)
 internal/fsutil/     normalizacja ścieżek, SafeJoin, atomowy zapis + fsync
 internal/markdown/   parser/serializer kanonicznego Markdownu, bezpieczny renderer

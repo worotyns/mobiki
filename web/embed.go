@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/worotyns/mobiki/internal/auth"
+	"github.com/worotyns/mobiki/internal/config"
 	"github.com/worotyns/mobiki/internal/index"
 	"github.com/worotyns/mobiki/internal/seo"
 )
@@ -39,8 +40,21 @@ type pageData struct {
 	MetaKeywords    string
 	CanonicalURL    string
 	NoIndex         bool
-	Year            int
-	Data            any
+	// Open Graph / Twitter card metadata. Populated only for content pages and
+	// the home/landing page; system screens leave these empty so the layout
+	// omits the OG/Twitter tags entirely.
+	OGTitle            string
+	OGDescription      string
+	OGType             string
+	OGURL              string
+	OGImage            string
+	OGSiteName         string
+	TwitterCard        string
+	TwitterTitle       string
+	TwitterDescription string
+	TwitterImage       string
+	Year               int
+	Data               any
 }
 
 func (s *Server) seoSettings() seo.Settings {
@@ -63,7 +77,61 @@ func applySEOMeta(data *pageData, meta seo.Meta) {
 func (s *Server) withContentSEO(data pageData, path, title string, tags []string, content string) pageData {
 	meta := seo.ContentMeta(s.seoSettings(), s.cfg.SiteName, s.cfg.BaseURL, path, title, tags, content)
 	applySEOMeta(&data, meta)
+	isHome := path == "" || path == "home"
+	s.applyOGMeta(&data, path, isHome)
 	return data
+}
+
+// applyOGMeta derives Open Graph and Twitter card fields from the already
+// resolved SEO metadata (MetaTitle/MetaDescription/CanonicalURL). It must only
+// be called for content and home/landing pages.
+func (s *Server) applyOGMeta(data *pageData, path string, isHome bool) {
+	ogURL := data.CanonicalURL
+	if ogURL == "" {
+		base := strings.TrimRight(strings.TrimSpace(s.cfg.BaseURL), "/")
+		clean := strings.Trim(strings.TrimSpace(path), "/")
+		if clean == "" || isHome {
+			ogURL = base + "/"
+		} else {
+			ogURL = base + "/" + clean
+		}
+	}
+	ogType := "article"
+	if isHome {
+		ogType = "website"
+	}
+	imageURL := s.ogImageURL(path, isHome)
+	data.OGTitle = data.MetaTitle
+	data.OGDescription = data.MetaDescription
+	data.OGType = ogType
+	data.OGURL = ogURL
+	data.OGImage = imageURL
+	data.OGSiteName = s.cfg.SiteName
+	data.TwitterCard = "summary_large_image"
+	data.TwitterTitle = data.OGTitle
+	data.TwitterDescription = data.OGDescription
+	data.TwitterImage = imageURL
+}
+
+// ogImageURL resolves the absolute og:image URL. Empty/"auto" selects the
+// dynamic /og/{page-path}.svg endpoint (/og/home.svg for home/landing). A
+// configured local path is made absolute with base_url; an external http(s)
+// URL is used verbatim. Invalid values fall back to the dynamic endpoint.
+func (s *Server) ogImageURL(path string, isHome bool) string {
+	base := strings.TrimRight(strings.TrimSpace(s.cfg.BaseURL), "/")
+	override := strings.TrimSpace(s.cfg.OGImage)
+	if override != "" && !strings.EqualFold(override, config.OGImageAuto) && config.ValidateOGImage(override) == nil {
+		lower := strings.ToLower(override)
+		if strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://") {
+			return override
+		}
+		return base + override
+	}
+	clean := strings.Trim(strings.TrimSpace(path), "/")
+	if isHome || clean == "" || clean == "home" {
+		return base + "/og/home.svg"
+	}
+	return base + "/og/" + clean + ".svg"
 }
 
 func (s *Server) withLandingSEO(data pageData, recent []*index.PageRecord) pageData {
@@ -80,6 +148,7 @@ func (s *Server) withLandingSEO(data pageData, recent []*index.PageRecord) pageD
 	}
 	meta := seo.LandingMeta(s.seoSettings(), s.cfg.SiteName, s.cfg.BaseURL, titles, tags)
 	applySEOMeta(&data, meta)
+	s.applyOGMeta(&data, "", true)
 	return data
 }
 
