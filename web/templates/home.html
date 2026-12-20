@@ -1,0 +1,68 @@
+{{define "content"}}
+<div class="page-shell">
+  <div class="page-header">
+    <h1>{{.SiteName}}</h1>
+    <p class="page-meta">A lightweight, self-hosted wiki.</p>
+  </div>
+
+  <div class="card">
+    <form action="/search" method="get" role="search">
+      <div class="field">
+        <label for="home-search">Search the wiki</label>
+        <div class="action-bar">
+          <input id="home-search" type="search" name="q" placeholder="Search pages…" autocomplete="off">
+          <button class="button-primary" type="submit">Search</button>
+        </div>
+      </div>
+    </form>
+    <div class="action-bar">
+      <a class="button" href="/recent">Recent changes</a>
+      <a class="button" href="/random">Random page</a>
+    </div>
+  </div>
+
+  {{if .Data.CanCreate}}
+  <div class="card">
+    <h2>Create page</h2>
+    <form action="/new" method="post">
+      <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+      <div class="field">
+        <label for="create-path">Page path</label>
+        <input id="create-path" name="path" required placeholder="getting-started" autocomplete="off">
+        <p class="field-hint">Lowercase letters, digits, hyphens and slashes.</p>
+      </div>
+      <div class="field">
+        <label for="create-title">Title</label>
+        <input id="create-title" name="title" placeholder="Getting started" autocomplete="off">
+      </div>
+      <button class="button-primary" type="submit">Create page</button>
+    </form>
+  </div>
+  {{else}}
+  <div class="banner banner-info">
+    <a href="/login">Sign in with a passkey</a> to create or edit pages.
+  </div>
+  {{end}}
+
+  <section aria-labelledby="recent-heading">
+    <h2 id="recent-heading">Recently changed</h2>
+    {{if .Data.Recent}}
+    <ul class="list-reset page-list">
+      {{range .Data.Recent}}
+      <li>
+        <a class="list-title" href="{{pageURL .Path}}">{{if .Title}}{{.Title}}{{else}}{{.Path}}{{end}}</a>
+        <div class="list-meta">
+          <code>{{.Path}}</code> · updated <time datetime="{{isoDate .UpdatedAt}}">{{formatDate .UpdatedAt}}</time>
+          {{if .AuthorID}} by <a href="{{authorURL .AuthorID}}">{{.AuthorName}}</a>{{end}}
+        </div>
+        {{if .Excerpt}}<p class="excerpt">{{.Excerpt}}</p>{{end}}
+      </li>
+      {{end}}
+    </ul>
+    {{else}}
+    <p>No pages yet.</p>
+    {{end}}
+    <p><a href="/recent">View all recent changes</a></p>
+  </section>
+</div>
+{{end}}

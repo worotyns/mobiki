@@ -1,0 +1,65 @@
+{{define "base"}}
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{if .Title}}{{.Title}} · {{end}}{{.SiteName}}</title>
+  <meta name="description" content="A lightweight, self-hosted wiki.">
+  <meta name="csrf-token" content="{{.CSRF}}">
+  <meta name="theme-color" content="#1f4b8f">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/static/icons/icon-192.png" type="image/png">
+  <link rel="apple-touch-icon" href="/static/icons/icon-192.png">
+  <link rel="stylesheet" href="/static/css/app.css">
+  <script defer src="/static/js/app.js"></script>
+  <script defer src="/static/vendor/alpine.csp.min.js"></script>
+  {{template "scripts" .}}
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+  <header class="site-header" x-data="mobileNav" x-bind:class="headerClass">
+    <div class="header-inner">
+      <a class="brand" href="/">
+        <span class="brand-mark" aria-hidden="true">M</span>
+        <span>{{.SiteName}}</span>
+      </a>
+      <button class="nav-toggle" type="button" aria-controls="site-nav" @click="toggle" x-bind:aria-expanded="ariaExpanded">Menu</button>
+      <nav id="site-nav" class="site-nav" aria-label="Main navigation">
+        <form class="search-form-header" action="/search" method="get" role="search">
+          <label class="visually-hidden" for="header-search">Search</label>
+          <input id="header-search" type="search" name="q" placeholder="Search wiki…" autocomplete="off">
+          <button type="submit" aria-label="Search">Search</button>
+        </form>
+        <a href="/recent">Recent</a>
+        <a href="/random">Random</a>
+        {{if .Author}}<a href="/new">New page</a>{{end}}
+        {{if .Author}}
+          <a href="/author/{{.Author.AuthorID}}">{{.Author.DisplayName}}</a>
+          <a href="/logout">Sign out</a>
+        {{else}}
+          <a href="/login">Sign in</a>
+        {{end}}
+      </nav>
+    </div>
+  </header>
+  <main id="main" class="site-main">
+    {{template "content" .}}
+  </main>
+  <footer class="site-footer">
+    <div class="footer-inner">
+      <span>© {{.Year}} {{.SiteName}}</span>
+      <nav aria-label="Footer navigation">
+        <ul>
+          <li><a href="/">Home</a></li>
+          <li><a href="/recent">Recent</a></li>
+          <li><a href="/random">Random</a></li>
+          <li><a href="/search">Search</a></li>
+        </ul>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>
+{{end}}
+{{define "scripts"}}{{end}}

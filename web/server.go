@@ -1,0 +1,437 @@
+package web
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"html/template"
+	"log/slog"
+	"net/http"
+	"net/url"
+	"runtime/debug"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/worotyns/mobiki/internal/assets"
+	"github.com/worotyns/mobiki/internal/auth"
+	"github.com/worotyns/mobiki/internal/config"
+	"github.com/worotyns/mobiki/internal/wiki"
+)
+
+const (
+	ceremonyCookieName = "mobiki_ceremony"
+	ceremonyCookiePath = "/api/auth"
+	ceremonyTTLSeconds = 300
+	defaultMaxBody     = 2 << 20 // 2 MiB for JSON and form submissions
+	assetBodySpare     = 1 << 20 // multipart overhead allowance
+)
+
+// Content-Security-Policy keeps scripts and styles self-hosted only. Alpine.js
+// is the official CSP build, so no 'unsafe-eval' is required.
+const contentSecurityPolicy = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; media-src 'self'; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+
+type ctxKey int
+
+const (
+	ctxSession ctxKey = iota
+	ctxAuthor
+)
+
+// Options customizes the web server, primarily for tests.
+type Options struct {
+	Logger      *slog.Logger
+	Now         func() time.Time
+	RateLimiter *auth.RateLimiter
+}
+
+// Option is a functional option for New.
+type Option func(*Options)
+
+// WithLogger sets the logger used for server-side errors.
+func WithLogger(l *slog.Logger) Option {
+	return func(o *Options) {
+		if l != nil {
+			o.Logger = l
+		}
+	}
+}
+
+// WithClock injects a clock used for template years and cookie expiry metadata.
+func WithClock(now func() time.Time) Option {
+	return func(o *Options) {
+		if now != nil {
+			o.Now = now
+		}
+	}
+}
+
+// WithAuthRateLimiter overrides the rate limiter used for /api/auth/ endpoints.
+func WithAuthRateLimiter(rl *auth.RateLimiter) Option {
+	return func(o *Options) {
+		o.RateLimiter = rl
+	}
+}
+
+// Server serves the Mobiki web UI, auth API and content API.
+type Server struct {
+	cfg         config.Config
+	wiki        *wiki.Service
+	auth        *auth.Service
+	assets      *assets.Store
+	logger      *slog.Logger
+	now         func() time.Time
+	authLimiter *auth.RateLimiter
+	templates   map[string]*template.Template
+	handler     http.Handler
+}
+
+// New constructs the HTTP layer over already-initialized wiki, auth and asset
+// services. The supplied config should already be validated (config.Load/Validate).
+func New(cfg config.Config, wikiSvc *wiki.Service, authSvc *auth.Service, assetStore *assets.Store, opts ...Option) (*Server, error) {
+	if wikiSvc == nil {
+		return nil, errors.New("web: wiki service is required")
+	}
+	if authSvc == nil {
+		return nil, errors.New("web: auth service is required")
+	}
+	if assetStore == nil {
+		return nil, errors.New("web: asset store is required")
+	}
+	if strings.TrimSpace(cfg.SiteName) == "" {
+		cfg.SiteName = config.DefaultSiteName
+	}
+	if cfg.MaxAssetBytes <= 0 {
+		cfg.MaxAssetBytes = config.DefaultMaxAssetBytes
+	}
+	options := Options{}
+	for _, opt := range opts {
+		if opt != nil {
+			opt(&options)
+		}
+	}
+	if options.Logger == nil {
+		options.Logger = slog.Default()
+	}
+	if options.Now == nil {
+		options.Now = time.Now
+	}
+	if options.RateLimiter == nil {
+		options.RateLimiter = authSvc.RateLimiter()
+	}
+	templates, err := loadTemplates()
+	if err != nil {
+		return nil, err
+	}
+	s := &Server{
+		cfg:         cfg,
+		wiki:        wikiSvc,
+		auth:        authSvc,
+		assets:      assetStore,
+		logger:      options.Logger,
+		now:         options.Now,
+		authLimiter: options.RateLimiter,
+		templates:   templates,
+	}
+	router := http.HandlerFunc(s.route)
+	handler := s.securityHeaders(s.withRecover(s.withBodyLimit(s.withSession(s.withRateLimit(s.withCSRF(router))))))
+	s.handler = handler
+	return s, nil
+}
+
+// Handler returns the fully wrapped HTTP handler.
+func (s *Server) Handler() http.Handler { return s.handler }
+
+// ServeHTTP serves requests through the configured middleware chain.
+func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	s.handler.ServeHTTP(w, r)
+}
+
+func (s *Server) securityHeaders(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		h.Set("Content-Security-Policy", contentSecurityPolicy)
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("Referrer-Policy", "strict-origin-when-cross-origin")
+		h.Set("X-Frame-Options", "DENY")
+		h.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=(), usb=()")
+		if s.cfg.IsHTTPS() {
+			h.Set("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func (s *Server) withRecover(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer func() {
+			if rec := recover(); rec != nil {
+				s.logger.Error("web: handler panic recovered",
+					"method", r.Method,
+					"path", r.URL.Path,
+					"panic", rec,
+					"stack", string(debug.Stack()),
+				)
+				if strings.HasPrefix(r.URL.Path, "/api/") {
+					writeJSONError(w, http.StatusInternalServerError, "Internal server error", "internal_error")
+					return
+				}
+				s.renderError(w, r, http.StatusInternalServerError, "Server error", "Something went wrong. Please try again.")
+			}
+		}()
+		next.ServeHTTP(w, r)
+	})
+}
+
+func (s *Server) withBodyLimit(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Body != nil {
+			limit := int64(defaultMaxBody)
+			if r.URL.Path == "/api/assets" {
+				limit = s.cfg.MaxAssetBytes + assetBodySpare
+			}
+			r.Body = http.MaxBytesReader(w, r.Body, limit)
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func (s *Server) withSession(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var sess *auth.Session
+		var author *auth.Author
+		if token, ok := auth.SessionCookie(r); ok {
+			if validated, ok := s.auth.ValidateSession(token); ok {
+				sess = validated
+				a, err := s.auth.GetAuthor(validated.AuthorID)
+				if err == nil {
+					author = a
+				} else if errors.Is(err, auth.ErrNotFound) {
+					s.auth.DestroySession(token)
+					sess = nil
+				} else {
+					s.logger.Error("web: failed to load session author", "author_id", validated.AuthorID, "error", err)
+				}
+			}
+		}
+		ctx := r.Context()
+		if sess != nil {
+			ctx = context.WithValue(ctx, ctxSession, sess)
+		}
+		if author != nil {
+			ctx = context.WithValue(ctx, ctxAuthor, author)
+		}
+		next.ServeHTTP(w, r.WithContext(ctx))
+	})
+}
+
+func (s *Server) withRateLimit(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if s.authLimiter != nil && strings.HasPrefix(r.URL.Path, "/api/auth/") {
+			ip := auth.ClientIP(r)
+			if ip == "" {
+				ip = "unknown"
+			}
+			allowed, retry := s.authLimiter.AllowWithRetry(ip)
+			if !allowed {
+				secs := int((retry + time.Second - 1) / time.Second)
+				if secs < 1 {
+					secs = 1
+				}
+				w.Header().Set("Retry-After", strconv.Itoa(secs))
+				writeJSONError(w, http.StatusTooManyRequests, "Too many requests", "rate_limited")
+				return
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func (s *Server) withCSRF(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost && r.URL.Path != "/healthz" {
+			if !s.auth.VerifyCSRF(r, s.currentSession(r)) {
+				if strings.HasPrefix(r.URL.Path, "/api/") {
+					writeJSONError(w, http.StatusForbidden, "Invalid CSRF token", "invalid_csrf")
+					return
+				}
+				s.renderError(w, r, http.StatusForbidden, "Request rejected", "Invalid or missing CSRF token.")
+				return
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func sessionFromContext(r *http.Request) *auth.Session {
+	if r == nil {
+		return nil
+	}
+	sess, _ := r.Context().Value(ctxSession).(*auth.Session)
+	return sess
+}
+
+func (s *Server) currentSession(r *http.Request) *auth.Session {
+	return sessionFromContext(r)
+}
+
+func (s *Server) currentAuthor(r *http.Request) *auth.Author {
+	if r == nil {
+		return nil
+	}
+	author, _ := r.Context().Value(ctxAuthor).(*auth.Author)
+	return author
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+type jsonErrorBody struct {
+	Error string `json:"error"`
+	Code  string `json:"code"`
+}
+
+func writeJSONError(w http.ResponseWriter, status int, message, code string) {
+	writeJSON(w, status, jsonErrorBody{Error: message, Code: code})
+}
+
+func (s *Server) allow(w http.ResponseWriter, r *http.Request, methods ...string) bool {
+	for _, m := range methods {
+		if r.Method == m {
+			return true
+		}
+	}
+	w.Header().Set("Allow", strings.Join(methods, ", "))
+	if strings.HasPrefix(r.URL.Path, "/api/") {
+		writeJSONError(w, http.StatusMethodNotAllowed, "Method not allowed", "method_not_allowed")
+		return false
+	}
+	s.renderError(w, r, http.StatusMethodNotAllowed, "Method not allowed", "The requested method is not allowed for this URL.")
+	return false
+}
+
+func (s *Server) describeWikiError(err error) (int, string, string, bool) {
+	// Returns status, code, safe message, logIt.
+	var locked *wiki.LockedError
+	switch {
+	case errors.As(err, &locked) || errors.Is(err, wiki.ErrLocked):
+		return http.StatusLocked, "locked", "Page is locked by another editor", false
+	case errors.Is(err, wiki.ErrLockExpired):
+		return http.StatusGone, "lock_expired", "Edit lock expired or no active lock exists", false
+	case errors.Is(err, wiki.ErrInvalidToken):
+		return http.StatusForbidden, "invalid_token", "Invalid edit lock token", false
+	case errors.Is(err, wiki.ErrForbidden):
+		return http.StatusForbidden, "forbidden", "You are not allowed to perform this action", false
+	case errors.Is(err, wiki.ErrDraftConflict):
+		return http.StatusConflict, "draft_conflict", "Draft conflict", false
+	case errors.Is(err, wiki.ErrRevisionConflict):
+		return http.StatusConflict, "revision_conflict", "Revision conflict", false
+	case errors.Is(err, wiki.ErrDraftMismatch):
+		return http.StatusConflict, "draft_mismatch", "Publish request does not match the saved draft", false
+	case errors.Is(err, wiki.ErrPageExists):
+		return http.StatusConflict, "page_exists", "Page already exists", false
+	case errors.Is(err, wiki.ErrPathConflict):
+		return http.StatusConflict, "path_conflict", "Page path conflicts with another page", false
+	case errors.Is(err, wiki.ErrConflict):
+		return http.StatusConflict, "conflict", "Conflict", false
+	case errors.Is(err, wiki.ErrRevisionNotFound):
+		return http.StatusNotFound, "revision_not_found", "Revision not found", false
+	case errors.Is(err, wiki.ErrNotFound):
+		return http.StatusNotFound, "not_found", "Not found", false
+	case errors.Is(err, wiki.ErrInvalidDocument):
+		return http.StatusUnprocessableEntity, "invalid_document", "Invalid document", false
+	case errors.Is(err, wiki.ErrInvalidPath):
+		return http.StatusBadRequest, "invalid_path", "Invalid page path", false
+	case errors.Is(err, wiki.ErrInvalidInput):
+		return http.StatusBadRequest, "invalid_input", "Invalid input", false
+	case errors.Is(err, wiki.ErrCorrupt):
+		return http.StatusInternalServerError, "internal_error", "Internal server error", true
+	default:
+		return http.StatusInternalServerError, "internal_error", "Internal server error", true
+	}
+}
+
+func (s *Server) writeWikiError(w http.ResponseWriter, r *http.Request, err error) {
+	status, code, msg, logIt := s.describeWikiError(err)
+	if logIt {
+		s.logger.Error("web: wiki operation failed", "method", r.Method, "path", r.URL.Path, "error", err)
+	}
+	writeJSONError(w, status, msg, code)
+}
+
+func (s *Server) authorName(id string) string {
+	if strings.TrimSpace(id) == "" {
+		return "Unknown"
+	}
+	author, err := s.auth.GetAuthor(id)
+	if err == nil && author != nil {
+		return author.DisplayName
+	}
+	return id
+}
+
+func (s *Server) setCeremonyCookie(w http.ResponseWriter, ceremonyID string) {
+	http.SetCookie(w, &http.Cookie{
+		Name:     ceremonyCookieName,
+		Value:    ceremonyID,
+		Path:     ceremonyCookiePath,
+		HttpOnly: true,
+		SameSite: http.SameSiteLaxMode,
+		Secure:   s.auth.CookieSecure(),
+		MaxAge:   ceremonyTTLSeconds,
+		Expires:  s.now().Add(ceremonyTTLSeconds * time.Second),
+	})
+}
+
+func (s *Server) clearCeremonyCookie(w http.ResponseWriter) {
+	http.SetCookie(w, &http.Cookie{
+		Name:     ceremonyCookieName,
+		Value:    "",
+		Path:     ceremonyCookiePath,
+		HttpOnly: true,
+		SameSite: http.SameSiteLaxMode,
+		Secure:   s.auth.CookieSecure(),
+		MaxAge:   -1,
+		Expires:  time.Unix(1, 0).UTC(),
+	})
+}
+
+func (s *Server) ceremonyIDFromRequest(r *http.Request) string {
+	c, err := r.Cookie(ceremonyCookieName)
+	if err != nil {
+		return ""
+	}
+	return c.Value
+}
+
+func safeNext(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return "/"
+	}
+	if strings.HasPrefix(raw, "//") || !strings.HasPrefix(raw, "/") {
+		return "/"
+	}
+	if strings.ContainsAny(raw, "\\\r\n\x00") {
+		return "/"
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "" || u.Host != "" {
+		return "/"
+	}
+	return raw
+}
+
+func encodeHTMLJSON(v any) (template.JS, error) {
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(true)
+	if err := enc.Encode(v); err != nil {
+		return "", err
+	}
+	return template.JS(buf.String()), nil
+}

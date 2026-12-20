@@ -1,0 +1,27 @@
+{{define "content"}}
+<div class="page-shell">
+  <div class="page-header">
+    <h1>New page</h1>
+    <p class="page-meta">Choose a page path and a title. Creating a page opens the editor with a draft; nothing is published until you publish.</p>
+  </div>
+  {{if .Data.Error}}
+  <div class="form-error" role="alert">{{.Data.Error}}</div>
+  {{end}}
+  <form class="card" action="/new" method="post">
+    <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+    <div class="field">
+      <label for="new-path">Page path</label>
+      <input id="new-path" name="path" value="{{.Data.Path}}" required placeholder="getting-started" autocomplete="off">
+      <p class="field-hint">Lowercase letters, digits, hyphens and slashes, e.g. topics/example.</p>
+    </div>
+    <div class="field">
+      <label for="new-title">Title</label>
+      <input id="new-title" name="title" value="{{.Data.Title}}" placeholder="Getting started" autocomplete="off">
+    </div>
+    <div class="action-bar">
+      <button class="button-primary" type="submit">Create and edit</button>
+      <a class="button" href="/">Cancel</a>
+    </div>
+  </form>
+</div>
+{{end}}

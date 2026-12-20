@@ -1,0 +1,24 @@
+{{define "content"}}
+<div class="page-shell">
+  <div class="page-header">
+    <h1>Sign out</h1>
+  </div>
+  {{if .Data.SignedIn}}
+  <div class="card">
+    <p>Are you sure you want to sign out of {{.SiteName}}?</p>
+    <form method="post" action="/logout">
+      <input type="hidden" name="csrf_token" value="{{.CSRF}}">
+      <div class="action-bar">
+        <button class="button-primary" type="submit">Sign out</button>
+        <a class="button" href="/">Cancel</a>
+      </div>
+    </form>
+  </div>
+  {{else}}
+  <div class="banner banner-info">
+    <p>You are not signed in.</p>
+  </div>
+  <p><a class="button" href="/login">Sign in</a></p>
+  {{end}}
+</div>
+{{end}}

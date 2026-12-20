@@ -1,0 +1,20 @@
+{{define "content"}}
+<div class="page-shell">
+  <div class="page-header">
+    <h1>Page not found</h1>
+  </div>
+  <div class="banner banner-info">
+    <p>The page <code>{{.Data.Path}}</code> does not exist yet.</p>
+  </div>
+  <div class="action-bar">
+    {{if .Data.CanCreate}}
+    <a class="button button-primary" href="{{.Data.EditURL}}">Create this page</a>
+    {{else}}
+    <a class="button button-primary" href="{{.Data.LoginURL}}">Create this page</a>
+    <p class="field-hint">You will be asked to sign in with a passkey first.</p>
+    {{end}}
+    <a class="button" href="/">Back to home</a>
+  </div>
+  <p class="field-hint">GET requests never create pages automatically. A page is only created after you explicitly choose to create it.</p>
+</div>
+{{end}}

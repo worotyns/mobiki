@@ -1,0 +1,39 @@
+{{define "content"}}
+<div class="page-shell">
+  <div class="page-header">
+    <h1>Search</h1>
+  </div>
+  <form class="card" action="/search" method="get" role="search">
+    <div class="field">
+      <label for="search-query">Search the wiki</label>
+      <div class="action-bar">
+        <input id="search-query" type="search" name="q" value="{{.Data.Query}}" placeholder="Search pages…" autocomplete="off">
+        <button class="button-primary" type="submit">Search</button>
+      </div>
+    </div>
+  </form>
+
+  {{if .Data.Searched}}
+  <section aria-labelledby="search-results-heading">
+    <h2 id="search-results-heading">Results for “{{.Data.Query}}”</h2>
+    <p class="page-meta">{{len .Data.Results}} result{{if ne (len .Data.Results) 1}}s{{end}}</p>
+    {{if .Data.Results}}
+    <ul class="list-reset page-list">
+      {{range .Data.Results}}
+      <li>
+        <a class="list-title" href="{{pageURL .Path}}">{{if .Title}}{{.Title}}{{else}}{{.Path}}{{end}}</a>
+        <div class="list-meta">
+          <code>{{.Path}}</code>
+          <span class="search-score">score {{.Score}}</span>
+        </div>
+        {{if .Excerpt}}<p class="excerpt">{{.Excerpt}}</p>{{end}}
+      </li>
+      {{end}}
+    </ul>
+    {{else}}
+    <p>No pages matched your search.</p>
+    {{end}}
+  </section>
+  {{end}}
+</div>
+{{end}}

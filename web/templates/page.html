@@ -1,0 +1,44 @@
+{{define "content"}}
+<article class="page-shell">
+  <header class="page-header">
+    <h1>{{if .Data.Page.Snapshot.Meta.Title}}{{.Data.Page.Snapshot.Meta.Title}}{{else}}{{.Data.Path}}{{end}}</h1>
+    <p class="page-meta">
+      <span>Last updated <time datetime="{{isoDate .Data.Page.Snapshot.Meta.UpdatedAt}}">{{formatDate .Data.Page.Snapshot.Meta.UpdatedAt}}</time></span>
+      <span>by <a href="{{authorURL .Data.Page.Snapshot.Meta.UpdatedBy}}">{{.Data.UpdatedByName}}</a></span>
+      <span>Revision {{.Data.Page.Snapshot.Revision}}</span>
+    </p>
+    {{if .Data.Page.Snapshot.Meta.Tags}}
+    <ul class="tags" aria-label="Tags">
+      {{range .Data.Page.Snapshot.Meta.Tags}}<li class="tag">{{.}}</li>{{end}}
+    </ul>
+    {{end}}
+  </header>
+
+  <div class="edit-bar">
+    {{if .Data.CanEdit}}
+    <a class="button button-primary" href="{{pageURL .Data.Path}}/edit">Edit</a>
+    {{else}}
+    <a class="button button-primary" href="{{.Data.LoginURL}}">Sign in to edit</a>
+    {{end}}
+    <a class="button" href="{{pageURL .Data.Path}}/history">History</a>
+  </div>
+
+  <div class="prose">
+    {{.Data.Page.HTML}}
+  </div>
+
+  {{if .Data.Page.Backlinks}}
+  <section class="card" aria-labelledby="backlinks-heading">
+    <h2 id="backlinks-heading">Linked from</h2>
+    <ul class="list-reset page-list">
+      {{range .Data.Page.Backlinks}}
+      <li>
+        <a class="list-title" href="{{pageURL .Path}}">{{if .Title}}{{.Title}}{{else}}{{.Path}}{{end}}</a>
+        <div class="list-meta"><code>{{.Path}}</code></div>
+      </li>
+      {{end}}
+    </ul>
+  </section>
+  {{end}}
+</article>
+{{end}}

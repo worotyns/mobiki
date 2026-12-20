@@ -1,0 +1,19 @@
+{{define "content"}}
+<div class="page-shell">
+  <div class="page-header">
+    <h1>Page is being edited</h1>
+  </div>
+  <div class="banner banner-lock" role="status">
+    <p>
+      <code>{{.Data.Path}}</code> is being edited by
+      <a href="{{.Data.LockAuthorURL}}">{{.Data.LockAuthor}}</a>
+      until <time datetime="{{isoDate .Data.Lock.ExpiresAt}}">{{formatDate .Data.Lock.ExpiresAt}}</time>.
+    </p>
+    <p>Try again after the edit lock expires.</p>
+  </div>
+  <div class="action-bar">
+    <a class="button" href="{{.Data.PageURL}}">Back to page</a>
+    <a class="button" href="{{.Data.HistoryURL}}">View history</a>
+  </div>
+</div>
+{{end}}

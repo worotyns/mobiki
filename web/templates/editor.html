@@ -1,0 +1,42 @@
+{{define "content"}}
+<div class="editor-shell" id="editor-app">
+  <div class="page-header">
+    <h1>Edit: {{if .Data.Title}}{{.Data.Title}}{{else}}{{.Data.Path}}{{end}}</h1>
+    <p class="page-meta">
+      <code>{{.Data.Path}}</code>
+      {{if .Data.IsNew}}· New page{{else}}· Existing page{{end}}
+    </p>
+  </div>
+
+  <div class="field">
+    <label for="page-title">Title</label>
+    <input id="page-title" name="title" value="{{.Data.Title}}" autocomplete="off">
+  </div>
+  <div class="field">
+    <label for="page-tags">Tags</label>
+    <input id="page-tags" name="tags" value="{{joinTags .Data.Tags}}" placeholder="tag-one, tag-two" autocomplete="off">
+    <p class="field-hint">Comma-separated tags.</p>
+  </div>
+
+  <div class="editor-toolbar-wrap">
+    <div id="editor-toolbar"></div>
+  </div>
+
+  <div id="editor-content" class="editor-content"></div>
+
+  <div class="editor-footer">
+    <button id="publish-button" type="button" class="button-primary">Publish</button>
+    <a class="button" href="{{.Data.PageURL}}">Cancel</a>
+    <p id="editor-status" class="status-text" role="status" aria-live="polite">Loading editor…</p>
+  </div>
+  <div id="editor-errors" class="form-error" role="alert" hidden></div>
+  <noscript>
+    <div class="banner banner-warning">JavaScript is required to use the editor. <a href="{{.Data.PageURL}}">Back to the page</a></div>
+  </noscript>
+
+  <script type="application/json" id="editor-config">{{.Data.Config}}</script>
+</div>
+{{end}}
+{{define "scripts"}}
+<script defer src="/static/js/editor.bundle.js"></script>
+{{end}}

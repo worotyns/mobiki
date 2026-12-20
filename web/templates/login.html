@@ -1,0 +1,42 @@
+{{define "content"}}
+<div class="auth-panel" data-auth-page="{{.Data.Mode}}" data-auth-next="{{.Data.Next}}">
+  <div class="page-header">
+    <h1>{{if eq .Data.Mode "register"}}Create author{{else}}Sign in{{end}}</h1>
+    <p class="page-meta">Mobiki uses passkeys (WebAuthn) — no passwords.</p>
+  </div>
+
+  <section class="card auth-actions" aria-labelledby="signin-heading">
+    <h2 id="signin-heading">Sign in with passkey</h2>
+    <p>Use a passkey already registered on this device or a synced passkey provider.</p>
+    <div>
+      <button id="passkey-login-button" type="button" class="button-primary" data-auth-action="login">Sign in with passkey</button>
+    </div>
+  </section>
+
+  <hr class="divider">
+
+  <section class="card auth-actions" aria-labelledby="register-heading">
+    <h2 id="register-heading">Create author with passkey</h2>
+    <p>New authors register with a public display name and a passkey. You can add more passkeys later on your profile.</p>
+    <div class="field">
+      <label for="register-display-name">Display name</label>
+      <input id="register-display-name" name="display_name" maxlength="80" autocomplete="nickname" placeholder="Your public pseudonym">
+    </div>
+    <div>
+      <button id="passkey-register-button" type="button" class="button-primary" data-auth-action="register">Create author with passkey</button>
+    </div>
+  </section>
+
+  <p id="auth-status" class="status-text" role="status" aria-live="polite"></p>
+  <p class="field-hint">
+    {{if eq .Data.Mode "register"}}
+    Already have an author? <a href="/login{{if ne .Data.Next "/"}}?next={{urlquery .Data.Next}}{{end}}">Sign in</a>.
+    {{else}}
+    Need an account? <a href="/register{{if ne .Data.Next "/"}}?next={{urlquery .Data.Next}}{{end}}">Create author</a>.
+    {{end}}
+  </p>
+</div>
+{{end}}
+{{define "scripts"}}
+<script defer src="/static/js/auth.js"></script>
+{{end}}

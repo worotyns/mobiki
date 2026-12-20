@@ -1,0 +1,20 @@
+{{define "content"}}
+<article class="page-shell">
+  <div class="banner banner-info" role="status">
+    Revision {{.Data.Revision}}{{if .Data.IsCurrent}} (current){{else}} of {{.Data.CurrentRevision}}{{end}}
+    · <a href="{{pageURL .Data.Path}}">View current</a>
+    · <a href="{{pageURL .Data.Path}}/history">History</a>
+  </div>
+  <header class="page-header">
+    <h1>{{if .Data.Title}}{{.Data.Title}}{{else}}{{.Data.Path}}{{end}}</h1>
+    <p class="page-meta">
+      <span>Revision {{.Data.Revision}}</span>
+      <span>Updated <time datetime="{{isoDate .Data.UpdatedAt}}">{{formatDate .Data.UpdatedAt}}</time></span>
+      <span>by <a href="{{authorURL .Data.AuthorID}}">{{.Data.Author}}</a></span>
+    </p>
+  </header>
+  <div class="prose">
+    {{.Data.HTML}}
+  </div>
+</article>
+{{end}}

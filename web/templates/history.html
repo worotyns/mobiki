@@ -1,0 +1,60 @@
+{{define "content"}}
+<div class="page-shell">
+  <div class="page-header">
+    <h1>History: {{if .Data.Title}}{{.Data.Title}}{{else}}{{.Data.Path}}{{end}}</h1>
+    <p class="page-meta"><code>{{.Data.Path}}</code></p>
+  </div>
+
+  <div class="action-bar">
+    <a class="button" href="{{.Data.PageURL}}">View current page</a>
+    <a class="button" href="{{.Data.EditURL}}">Edit</a>
+  </div>
+
+  {{if .Data.Lock}}
+  <div class="banner banner-lock" role="status">
+    <p>This page is currently being edited by <a href="{{authorURL .Data.Lock.AuthorID}}">{{.Data.LockAuthor}}</a> until <time datetime="{{isoDate .Data.Lock.ExpiresAt}}">{{formatDate .Data.Lock.ExpiresAt}}</time>. Restore is disabled while an edit lock is active.</p>
+  </div>
+  {{else if not .Data.LoggedIn}}
+  <div class="banner banner-info">
+    <a href="/login?next={{urlquery (printf "/%s/history" .Data.Path)}}">Sign in</a> to restore an earlier revision.
+  </div>
+  {{end}}
+
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th scope="col">Revision</th>
+          <th scope="col">Date</th>
+          <th scope="col">Author</th>
+          <th scope="col">Title</th>
+          <th scope="col">Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {{range .Data.Revisions}}
+        <tr>
+          <td>
+            <strong>#{{.Number}}</strong>
+            {{if .IsCurrent}}<span class="tag">current</span>{{end}}
+          </td>
+          <td><time datetime="{{isoDate .UpdatedAt}}">{{formatDate .UpdatedAt}}</time></td>
+          <td><a href="{{authorURL .AuthorID}}">{{.Author}}</a></td>
+          <td>{{.Title}}</td>
+          <td>
+            <a class="button" href="{{pageURL $.Data.Path}}/revisions/{{.Number}}">View</a>
+            {{if and $.Data.CanRestore (not .IsCurrent)}}
+            <form method="post" action="{{pageURL $.Data.Path}}/restore/{{.Number}}" data-confirm="Restore revision {{.Number}}? This creates a new revision based on the selected revision." x-data="confirmSubmit" @submit="confirm">
+              <input type="hidden" name="csrf_token" value="{{$.CSRF}}">
+              <input type="hidden" name="expected_revision" value="{{$.Data.CurrentRevision}}">
+              <button type="submit">Restore</button>
+            </form>
+            {{end}}
+          </td>
+        </tr>
+        {{end}}
+      </tbody>
+    </table>
+  </div>
+</div>
+{{end}}

@@ -1,0 +1,79 @@
+{{define "content"}}
+<div class="page-shell">
+  <div class="page-header">
+    <h1>{{.Data.Profile.DisplayName}}</h1>
+    <p class="page-meta">
+      <span>Author ID: <code>{{.Data.Profile.AuthorID}}</code></span>
+      <span>Joined <time datetime="{{isoDate .Data.Profile.CreatedAt}}">{{formatDate .Data.Profile.CreatedAt}}</time></span>
+    </p>
+  </div>
+
+  {{if .Data.IsSelf}}
+  <section class="card" aria-labelledby="account-heading">
+    <h2 id="account-heading">Account</h2>
+    <p>This is your profile. Add another passkey so you can still sign in if one device is lost.</p>
+    <div class="action-bar">
+      <button type="button" class="button-primary" id="passkey-add-button" data-auth-action="add-passkey">Add passkey</button>
+      <a class="button" href="/logout">Sign out</a>
+    </div>
+    <p id="passkey-add-status" class="status-text" role="status" aria-live="polite"></p>
+  </section>
+  {{end}}
+
+  <section aria-labelledby="stats-heading">
+    <h2 id="stats-heading">Published contribution</h2>
+    <div class="stats-grid">
+      <div class="stat">
+        <span class="stat-value">{{.Data.Stats.CreatedBlocks}}</span>
+        <span class="stat-label">Created blocks</span>
+      </div>
+      <div class="stat">
+        <span class="stat-value">{{.Data.Stats.UniqueEditedBlocks}}</span>
+        <span class="stat-label">Unique edited blocks</span>
+      </div>
+      <div class="stat">
+        <span class="stat-value">{{.Data.Stats.PublishedChanges}}</span>
+        <span class="stat-label">Published changes</span>
+      </div>
+      <div class="stat">
+        <span class="stat-value">{{.Data.Stats.CurrentBlocks}}</span>
+        <span class="stat-label">Current blocks</span>
+      </div>
+    </div>
+    <p class="field-hint">Only published revisions count; drafts and autosaves are not included.</p>
+  </section>
+
+  <section aria-labelledby="author-pages-heading">
+    <h2 id="author-pages-heading">Recently changed pages</h2>
+    {{if .Data.Pages}}
+    <ul class="list-reset page-list">
+      {{range .Data.Pages}}
+      <li>
+        <a class="list-title" href="{{pageURL .Path}}">{{if .Title}}{{.Title}}{{else}}{{.Path}}{{end}}</a>
+        <div class="list-meta">
+          <code>{{.Path}}</code> · updated <time datetime="{{isoDate .UpdatedAt}}">{{formatDate .UpdatedAt}}</time>
+        </div>
+        {{if .Excerpt}}<p class="excerpt">{{.Excerpt}}</p>{{end}}
+      </li>
+      {{end}}
+    </ul>
+    {{else}}
+    <p>No published pages by this author yet.</p>
+    {{end}}
+  </section>
+
+  {{if .Data.IsSelf}}
+  <section class="card" aria-labelledby="maintenance-heading">
+    <h2 id="maintenance-heading">Maintenance</h2>
+    <p class="field-hint">If files were edited outside Mobiki, rebuild the in-memory indexes from disk.</p>
+    <div class="action-bar">
+      <button type="button" class="button" data-reindex-button>Rebuild indexes</button>
+    </div>
+    <p class="status-text" data-reindex-status role="status" aria-live="polite"></p>
+  </section>
+  {{end}}
+</div>
+{{end}}
+{{define "scripts"}}
+<script defer src="/static/js/auth.js"></script>
+{{end}}

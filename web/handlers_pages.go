@@ -1,0 +1,810 @@
+package web
+
+import (
+	"errors"
+	"fmt"
+	"html/template"
+	"net/http"
+	"net/url"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/worotyns/mobiki/internal/auth"
+	"github.com/worotyns/mobiki/internal/config"
+	"github.com/worotyns/mobiki/internal/fsutil"
+	"github.com/worotyns/mobiki/internal/index"
+	"github.com/worotyns/mobiki/internal/wiki"
+)
+
+type pageListItem struct {
+	Path       string
+	Title      string
+	Excerpt    string
+	UpdatedAt  time.Time
+	AuthorID   string
+	AuthorName string
+}
+
+type landingView struct {
+	Recent    []pageListItem
+	CanCreate bool
+}
+
+type wikiPageView struct {
+	Page          *wiki.PageView
+	Path          string
+	UpdatedByName string
+	CanEdit       bool
+	LoginURL      string
+}
+
+type notFoundView struct {
+	Path      string
+	CanCreate bool
+	EditURL   string
+	LoginURL  string
+}
+
+type lockedView struct {
+	Path          string
+	Lock          wiki.LockInfo
+	LockAuthor    string
+	LockAuthorURL string
+	PageURL       string
+	HistoryURL    string
+}
+
+type createPageView struct {
+	Path  string
+	Title string
+	Error string
+}
+
+type newPageView struct {
+	Path  string
+	Title string
+	Error string
+}
+
+type historyRevisionItem struct {
+	Number    int
+	UpdatedAt time.Time
+	AuthorID  string
+	Author    string
+	Title     string
+	IsCurrent bool
+}
+
+type historyView struct {
+	Path            string
+	Title           string
+	Revisions       []historyRevisionItem
+	CurrentRevision int
+	CanRestore      bool
+	LoggedIn        bool
+	Lock            *wiki.LockInfo
+	LockAuthor      string
+	EditURL         string
+	PageURL         string
+}
+
+type revisionView struct {
+	Path            string
+	Revision        int
+	CurrentRevision int
+	Title           string
+	UpdatedAt       time.Time
+	AuthorID        string
+	Author          string
+	HTML            template.HTML
+	IsCurrent       bool
+}
+
+type recentView struct {
+	Pages []pageListItem
+}
+
+type searchView struct {
+	Query    string
+	Searched bool
+	Results  []index.SearchResult
+}
+
+type authorProfileView struct {
+	Profile *auth.Author
+	Stats   index.AuthorStats
+	Pages   []pageListItem
+	IsSelf  bool
+}
+
+type loginView struct {
+	Mode string
+	Next string
+}
+
+type logoutView struct {
+	SignedIn bool
+}
+
+type editorConfigJSON struct {
+	PageID              string          `json:"pageId"`
+	Path                string          `json:"path"`
+	Token               string          `json:"token"`
+	DraftVersion        int             `json:"draftVersion"`
+	ExpectedRevision    int             `json:"expectedRevision"`
+	Title               string          `json:"title"`
+	Tags                []string        `json:"tags"`
+	Content             string          `json:"content"`
+	IsNew               bool            `json:"isNew"`
+	CSRFToken           string          `json:"csrfToken"`
+	AutosaveDebounceMs  int             `json:"autosaveDebounceMs"`
+	HeartbeatIntervalMs int             `json:"heartbeatIntervalMs"`
+	Endpoints           editorEndpoints `json:"endpoints"`
+}
+
+type editorEndpoints struct {
+	Draft     string `json:"draft"`
+	Publish   string `json:"publish"`
+	Heartbeat string `json:"heartbeat"`
+	Assets    string `json:"assets"`
+}
+
+type editorView struct {
+	Path    string
+	Title   string
+	Tags    []string
+	IsNew   bool
+	Config  template.JS
+	PageURL string
+}
+
+func (s *Server) buildPageList(records []*index.PageRecord) []pageListItem {
+	items := make([]pageListItem, 0, len(records))
+	for _, rec := range records {
+		if rec == nil {
+			continue
+		}
+		items = append(items, pageListItem{
+			Path:       rec.Path,
+			Title:      rec.Title,
+			Excerpt:    rec.Excerpt,
+			UpdatedAt:  rec.UpdatedAt,
+			AuthorID:   rec.UpdatedBy,
+			AuthorName: s.authorName(rec.UpdatedBy),
+		})
+	}
+	return items
+}
+
+func (s *Server) renderPageView(w http.ResponseWriter, r *http.Request, view *wiki.PageView, path string) {
+	canEdit := s.currentAuthor(r) != nil
+	loginURL := "/login?next=" + url.QueryEscape("/"+path+"/edit")
+	s.render(w, r, http.StatusOK, "page.html", pageData{
+		Title: view.Snapshot.Meta.Title,
+		Path:  path,
+		Data: wikiPageView{
+			Page:          view,
+			Path:          path,
+			UpdatedByName: s.authorName(view.Snapshot.Meta.UpdatedBy),
+			CanEdit:       canEdit,
+			LoginURL:      loginURL,
+		},
+	})
+}
+
+func (s *Server) renderNotFound(w http.ResponseWriter, r *http.Request, path string) {
+	canCreate := s.currentAuthor(r) != nil
+	editURL := "/" + path + "/edit"
+	loginURL := "/login?next=" + url.QueryEscape(editURL)
+	s.render(w, r, http.StatusNotFound, "notfound.html", pageData{
+		Title: "Page not found",
+		Path:  path,
+		Data: notFoundView{
+			Path:      path,
+			CanCreate: canCreate,
+			EditURL:   editURL,
+			LoginURL:  loginURL,
+		},
+	})
+}
+
+func (s *Server) renderLocked(w http.ResponseWriter, r *http.Request, path string, lock wiki.LockInfo) {
+	s.render(w, r, http.StatusLocked, "locked.html", pageData{
+		Title: "Page is locked",
+		Path:  path,
+		Data: lockedView{
+			Path:          path,
+			Lock:          lock,
+			LockAuthor:    s.authorName(lock.AuthorID),
+			LockAuthorURL: "/author/" + url.PathEscape(lock.AuthorID),
+			PageURL:       "/" + path,
+			HistoryURL:    "/" + path + "/history",
+		},
+	})
+}
+
+func (s *Server) handleHome(w http.ResponseWriter, r *http.Request) {
+	view, err := s.wiki.GetPage("home")
+	if err == nil {
+		s.renderPageView(w, r, view, "home")
+		return
+	}
+	if !errors.Is(err, wiki.ErrNotFound) {
+		if errors.Is(err, wiki.ErrCorrupt) {
+			s.renderCorruptPage(w, r, err)
+			return
+		}
+		s.logger.Error("web: home page load failed", "error", err)
+		s.renderError(w, r, http.StatusInternalServerError, "Server error", "Something went wrong. Please try again.")
+		return
+	}
+	recent := s.wiki.Recent(10)
+	s.render(w, r, http.StatusOK, "home.html", pageData{
+		Data: landingView{
+			Recent:    s.buildPageList(recent),
+			CanCreate: s.currentAuthor(r) != nil,
+		},
+	})
+}
+
+func (s *Server) handlePage(w http.ResponseWriter, r *http.Request, rawPath string) {
+	norm, err := fsutil.NormalizePagePath(rawPath)
+	if err != nil {
+		s.renderError(w, r, http.StatusBadRequest, "Invalid page path", "The requested URL is not a valid page path.")
+		return
+	}
+	view, err := s.wiki.GetPage(norm)
+	if err == nil {
+		s.renderPageView(w, r, view, norm)
+		return
+	}
+	switch {
+	case errors.Is(err, wiki.ErrNotFound):
+		s.renderNotFound(w, r, norm)
+	case errors.Is(err, wiki.ErrCorrupt):
+		s.renderCorruptPage(w, r, err)
+	case errors.Is(err, wiki.ErrInvalidPath), errors.Is(err, wiki.ErrInvalidInput):
+		s.renderError(w, r, http.StatusBadRequest, "Invalid page path", "The requested URL is not a valid page path.")
+	default:
+		s.logger.Error("web: page load failed", "path", norm, "error", err)
+		s.renderError(w, r, http.StatusInternalServerError, "Server error", "Something went wrong. Please try again.")
+	}
+}
+
+func (s *Server) handleEdit(w http.ResponseWriter, r *http.Request, rawPath string) {
+	norm, err := fsutil.NormalizePagePath(rawPath)
+	if err != nil {
+		s.renderError(w, r, http.StatusBadRequest, "Invalid page path", "The requested URL is not a valid page path.")
+		return
+	}
+	author := s.currentAuthor(r)
+	if author == nil {
+		http.Redirect(w, r, "/login?next="+url.QueryEscape(r.URL.Path), http.StatusFound)
+		return
+	}
+	session, err := s.wiki.OpenEditor(norm, author.AuthorID)
+	if err == nil {
+		s.renderEditor(w, r, session)
+		return
+	}
+	var locked *wiki.LockedError
+	if errors.As(err, &locked) || errors.Is(err, wiki.ErrLocked) {
+		var info wiki.LockInfo
+		if errors.As(err, &locked) {
+			info = locked.Lock
+		} else if l, ok := s.wiki.LockStatusByPath(norm); ok {
+			info = l
+		}
+		s.renderLocked(w, r, norm, info)
+		return
+	}
+	switch {
+	case errors.Is(err, wiki.ErrNotFound):
+		s.render(w, r, http.StatusOK, "create.html", pageData{
+			Title: "Create page",
+			Path:  norm,
+			Data: createPageView{
+				Path:  norm,
+				Title: "",
+			},
+		})
+	case errors.Is(err, wiki.ErrCorrupt):
+		s.renderCorruptPage(w, r, err)
+	case errors.Is(err, wiki.ErrInvalidPath):
+		s.renderError(w, r, http.StatusBadRequest, "Invalid page path", "The requested URL is not a valid page path.")
+	case errors.Is(err, wiki.ErrInvalidInput):
+		s.renderError(w, r, http.StatusBadRequest, "Invalid request", "The requested edit session is not valid.")
+	default:
+		s.logger.Error("web: open editor failed", "path", norm, "error", err)
+		s.renderError(w, r, http.StatusInternalServerError, "Server error", "Something went wrong. Please try again.")
+	}
+}
+
+func (s *Server) renderEditor(w http.ResponseWriter, r *http.Request, session *wiki.EditorSession) {
+	csrf := ""
+	if sess := s.currentSession(r); sess != nil {
+		csrf = sess.CSRFToken
+	}
+	tags := session.Tags
+	if tags == nil {
+		tags = []string{}
+	}
+	cfg := editorConfigJSON{
+		PageID:              session.PageID,
+		Path:                session.Path,
+		Token:               session.LockToken,
+		DraftVersion:        session.DraftVersion,
+		ExpectedRevision:    session.BaseRevision,
+		Title:               session.Title,
+		Tags:                tags,
+		Content:             session.Content,
+		IsNew:               session.IsNew,
+		CSRFToken:           csrf,
+		AutosaveDebounceMs:  int(config.DefaultAutosave / time.Millisecond),
+		HeartbeatIntervalMs: int(config.DefaultHeartbeat / time.Millisecond),
+		Endpoints: editorEndpoints{
+			Draft:     "/api/draft",
+			Publish:   "/api/publish",
+			Heartbeat: "/api/heartbeat",
+			Assets:    "/api/assets",
+		},
+	}
+	encoded, err := encodeHTMLJSON(cfg)
+	if err != nil {
+		s.logger.Error("web: encode editor config failed", "error", err)
+		s.renderError(w, r, http.StatusInternalServerError, "Server error", "Something went wrong. Please try again.")
+		return
+	}
+	s.render(w, r, http.StatusOK, "editor.html", pageData{
+		Title: "Edit " + session.Path,
+		Path:  session.Path,
+		CSRF:  csrf,
+		Data: editorView{
+			Path:    session.Path,
+			Title:   session.Title,
+			Tags:    tags,
+			IsNew:   session.IsNew,
+			Config:  encoded,
+			PageURL: "/" + session.Path,
+		},
+	})
+}
+
+func (s *Server) parseForm(w http.ResponseWriter, r *http.Request) bool {
+	if err := r.ParseForm(); err != nil {
+		if isTooLargeError(err) {
+			if strings.HasPrefix(r.URL.Path, "/api/") {
+				writeJSONError(w, http.StatusRequestEntityTooLarge, "Request body too large", "request_too_large")
+			} else {
+				s.renderError(w, r, http.StatusRequestEntityTooLarge, "Request too large", "The submitted form is too large.")
+			}
+			return false
+		}
+	}
+	return true
+}
+
+func (s *Server) handleCreate(w http.ResponseWriter, r *http.Request, rawPath string) {
+	norm, err := fsutil.NormalizePagePath(rawPath)
+	if err != nil {
+		s.renderError(w, r, http.StatusBadRequest, "Invalid page path", "The requested URL is not a valid page path.")
+		return
+	}
+	author := s.currentAuthor(r)
+	if author == nil {
+		http.Redirect(w, r, "/login?next="+url.QueryEscape("/"+norm+"/edit"), http.StatusSeeOther)
+		return
+	}
+	if !s.parseForm(w, r) {
+		return
+	}
+	title := r.PostForm.Get("title")
+	_, err = s.wiki.StartNewPage(norm, author.AuthorID, title)
+	if err == nil {
+		http.Redirect(w, r, "/"+norm+"/edit", http.StatusSeeOther)
+		return
+	}
+	status := http.StatusBadRequest
+	message := "Could not create the page."
+	var locked *wiki.LockedError
+	switch {
+	case errors.As(err, &locked) || errors.Is(err, wiki.ErrLocked):
+		status = http.StatusLocked
+		message = "This page is currently being edited by another author."
+	case errors.Is(err, wiki.ErrPageExists):
+		status = http.StatusConflict
+		message = "A page already exists at this path."
+	case errors.Is(err, wiki.ErrPathConflict):
+		status = http.StatusConflict
+		message = "This path conflicts with an existing page."
+	case errors.Is(err, wiki.ErrConflict):
+		status = http.StatusConflict
+		message = "A conflict occurred while creating the page."
+	case errors.Is(err, wiki.ErrInvalidInput):
+		status = http.StatusBadRequest
+		message = "The title is invalid."
+	case errors.Is(err, wiki.ErrInvalidPath):
+		status = http.StatusBadRequest
+		message = "The page path is invalid."
+	case errors.Is(err, wiki.ErrCorrupt):
+		s.renderCorruptPage(w, r, err)
+		return
+	default:
+		s.logger.Error("web: start new page failed", "path", norm, "error", err)
+		s.renderError(w, r, http.StatusInternalServerError, "Server error", "Something went wrong. Please try again.")
+		return
+	}
+	s.render(w, r, status, "create.html", pageData{
+		Title: "Create page",
+		Path:  norm,
+		Data: createPageView{
+			Path:  norm,
+			Title: title,
+			Error: message,
+		},
+	})
+}
+
+func (s *Server) handleHistory(w http.ResponseWriter, r *http.Request, rawPath string) {
+	norm, err := fsutil.NormalizePagePath(rawPath)
+	if err != nil {
+		s.renderError(w, r, http.StatusBadRequest, "Invalid page path", "The requested URL is not a valid page path.")
+		return
+	}
+	infos, err := s.wiki.History(norm)
+	if err != nil {
+		switch {
+		case errors.Is(err, wiki.ErrNotFound):
+			s.renderNotFound(w, r, norm)
+		case errors.Is(err, wiki.ErrCorrupt):
+			s.renderCorruptPage(w, r, err)
+		case errors.Is(err, wiki.ErrInvalidPath):
+			s.renderError(w, r, http.StatusBadRequest, "Invalid page path", "The requested URL is not a valid page path.")
+		default:
+			s.logger.Error("web: history load failed", "path", norm, "error", err)
+			s.renderError(w, r, http.StatusInternalServerError, "Server error", "Something went wrong. Please try again.")
+		}
+		return
+	}
+	author := s.currentAuthor(r)
+	current := 0
+	if len(infos) > 0 {
+		current = infos[0].Revision
+	}
+	items := make([]historyRevisionItem, 0, len(infos))
+	for _, info := range infos {
+		items = append(items, historyRevisionItem{
+			Number:    info.Revision,
+			UpdatedAt: info.Meta.UpdatedAt,
+			AuthorID:  info.Meta.UpdatedBy,
+			Author:    s.authorName(info.Meta.UpdatedBy),
+			Title:     info.Meta.Title,
+			IsCurrent: info.Revision == current,
+		})
+	}
+	view := historyView{
+		Path:            norm,
+		Title:           infos[0].Meta.Title,
+		Revisions:       items,
+		CurrentRevision: current,
+		LoggedIn:        author != nil,
+		EditURL:         "/" + norm + "/edit",
+		PageURL:         "/" + norm,
+	}
+	if lock, ok := s.wiki.LockStatusByPath(norm); ok {
+		lockCopy := lock
+		view.Lock = &lockCopy
+		view.LockAuthor = s.authorName(lock.AuthorID)
+	}
+	view.CanRestore = author != nil && view.Lock == nil
+	s.render(w, r, http.StatusOK, "history.html", pageData{
+		Title: "History of " + view.Title,
+		Path:  norm,
+		Data:  view,
+	})
+}
+
+func splitActionPath(raw, marker string) (string, string, bool) {
+	idx := strings.LastIndex(raw, marker)
+	if idx <= 0 {
+		return "", "", false
+	}
+	prefix := strings.TrimPrefix(raw[:idx], "/")
+	rest := raw[idx+len(marker):]
+	return prefix, rest, true
+}
+
+func (s *Server) handleRevision(w http.ResponseWriter, r *http.Request, rawPath, rawRev string) {
+	norm, err := fsutil.NormalizePagePath(rawPath)
+	if err != nil {
+		s.renderError(w, r, http.StatusBadRequest, "Invalid page path", "The requested URL is not a valid page path.")
+		return
+	}
+	rev, err := strconv.Atoi(rawRev)
+	if err != nil || rev < 1 {
+		s.renderErrorWithLink(w, r, http.StatusBadRequest, "Invalid revision", "The revision number is not valid.", "/"+norm+"/history", "Back to history")
+		return
+	}
+	view, err := s.wiki.GetRevision(norm, rev)
+	if err != nil {
+		switch {
+		case errors.Is(err, wiki.ErrNotFound), errors.Is(err, wiki.ErrRevisionNotFound):
+			s.renderErrorWithLink(w, r, http.StatusNotFound, "Revision not found", "The requested revision does not exist.", "/"+norm+"/history", "Back to history")
+		case errors.Is(err, wiki.ErrCorrupt):
+			s.renderCorruptPage(w, r, err)
+		case errors.Is(err, wiki.ErrInvalidPath):
+			s.renderError(w, r, http.StatusBadRequest, "Invalid page path", "The requested URL is not a valid page path.")
+		default:
+			s.logger.Error("web: revision load failed", "path", norm, "revision", rev, "error", err)
+			s.renderError(w, r, http.StatusInternalServerError, "Server error", "Something went wrong. Please try again.")
+		}
+		return
+	}
+	s.render(w, r, http.StatusOK, "revision.html", pageData{
+		Title: fmt.Sprintf("%s — revision %d", view.Snapshot.Meta.Title, rev),
+		Path:  norm,
+		Data: revisionView{
+			Path:            norm,
+			Revision:        rev,
+			CurrentRevision: view.CurrentRevision,
+			Title:           view.Snapshot.Meta.Title,
+			UpdatedAt:       view.Snapshot.Meta.UpdatedAt,
+			AuthorID:        view.Snapshot.Meta.UpdatedBy,
+			Author:          s.authorName(view.Snapshot.Meta.UpdatedBy),
+			HTML:            view.HTML,
+			IsCurrent:       rev == view.CurrentRevision,
+		},
+	})
+}
+
+func (s *Server) handleRestore(w http.ResponseWriter, r *http.Request, rawPath, rawRev string) {
+	norm, err := fsutil.NormalizePagePath(rawPath)
+	if err != nil {
+		s.renderError(w, r, http.StatusBadRequest, "Invalid page path", "The requested URL is not a valid page path.")
+		return
+	}
+	author := s.currentAuthor(r)
+	if author == nil {
+		http.Redirect(w, r, "/login?next="+url.QueryEscape(r.URL.Path), http.StatusSeeOther)
+		return
+	}
+	rev, err := strconv.Atoi(rawRev)
+	if err != nil || rev < 1 {
+		s.renderErrorWithLink(w, r, http.StatusBadRequest, "Invalid revision", "The revision number is not valid.", "/"+norm+"/history", "Back to history")
+		return
+	}
+	if !s.parseForm(w, r) {
+		return
+	}
+	expectedRaw := r.PostForm.Get("expected_revision")
+	expected, err := strconv.Atoi(expectedRaw)
+	if err != nil || expected < 0 {
+		s.renderErrorWithLink(w, r, http.StatusBadRequest, "Invalid request", "The expected revision is missing or invalid.", "/"+norm+"/history", "Back to history")
+		return
+	}
+	res, err := s.wiki.Restore(norm, rev, author.AuthorID, expected)
+	if err == nil {
+		http.Redirect(w, r, "/"+res.Path, http.StatusSeeOther)
+		return
+	}
+	var locked *wiki.LockedError
+	if errors.As(err, &locked) || errors.Is(err, wiki.ErrLocked) {
+		var info wiki.LockInfo
+		if errors.As(err, &locked) {
+			info = locked.Lock
+		} else if l, ok := s.wiki.LockStatusByPath(norm); ok {
+			info = l
+		}
+		s.renderLocked(w, r, norm, info)
+		return
+	}
+	switch {
+	case errors.Is(err, wiki.ErrRevisionConflict), errors.Is(err, wiki.ErrConflict):
+		s.renderErrorWithLink(w, r, http.StatusConflict, "Restore conflict",
+			"The page has changed since the history page was loaded, or this restore is not allowed. Reload the history and try again.",
+			"/"+norm+"/history", "Back to history")
+	case errors.Is(err, wiki.ErrNotFound), errors.Is(err, wiki.ErrRevisionNotFound):
+		s.renderErrorWithLink(w, r, http.StatusNotFound, "Revision not found", "The requested revision does not exist.", "/"+norm+"/history", "Back to history")
+	case errors.Is(err, wiki.ErrCorrupt):
+		s.renderCorruptPage(w, r, err)
+	case errors.Is(err, wiki.ErrInvalidInput), errors.Is(err, wiki.ErrInvalidPath):
+		s.renderErrorWithLink(w, r, http.StatusBadRequest, "Invalid request", "The restore request is not valid.", "/"+norm+"/history", "Back to history")
+	default:
+		s.logger.Error("web: restore failed", "path", norm, "revision", rev, "error", err)
+		s.renderError(w, r, http.StatusInternalServerError, "Server error", "Something went wrong. Please try again.")
+	}
+}
+
+func (s *Server) handleRecent(w http.ResponseWriter, r *http.Request) {
+	s.render(w, r, http.StatusOK, "recent.html", pageData{
+		Title: "Recent changes",
+		Data:  recentView{Pages: s.buildPageList(s.wiki.Recent(50))},
+	})
+}
+
+func (s *Server) handleRandom(w http.ResponseWriter, r *http.Request) {
+	rec := s.wiki.RandomPage()
+	if rec == nil {
+		http.Redirect(w, r, "/", http.StatusFound)
+		return
+	}
+	http.Redirect(w, r, "/"+rec.Path, http.StatusFound)
+}
+
+func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
+	q := strings.TrimSpace(r.URL.Query().Get("q"))
+	view := searchView{Query: q}
+	if q != "" {
+		view.Searched = true
+		view.Results = s.wiki.Search(q, 50)
+	}
+	s.render(w, r, http.StatusOK, "search.html", pageData{
+		Title: "Search",
+		Data:  view,
+	})
+}
+
+func (s *Server) handleAuthor(w http.ResponseWriter, r *http.Request, authorID string) {
+	if err := fsutil.ValidateAuthorID(authorID); err != nil {
+		s.renderError(w, r, http.StatusBadRequest, "Invalid author", "The author ID is not valid.")
+		return
+	}
+	profile, err := s.auth.GetAuthor(authorID)
+	if err != nil {
+		switch {
+		case errors.Is(err, auth.ErrNotFound):
+			s.renderError(w, r, http.StatusNotFound, "Author not found", "The requested author does not exist.")
+		case errors.Is(err, auth.ErrInvalidAuthorID):
+			s.renderError(w, r, http.StatusBadRequest, "Invalid author", "The author ID is not valid.")
+		default:
+			s.logger.Error("web: load author failed", "author_id", authorID, "error", err)
+			s.renderError(w, r, http.StatusInternalServerError, "Server error", "Something went wrong. Please try again.")
+		}
+		return
+	}
+	pages := make([]pageListItem, 0)
+	for _, rec := range s.wiki.AllPages() {
+		if rec.CreatedBy == authorID || rec.UpdatedBy == authorID {
+			pages = append(pages, pageListItem{
+				Path:       rec.Path,
+				Title:      rec.Title,
+				Excerpt:    rec.Excerpt,
+				UpdatedAt:  rec.UpdatedAt,
+				AuthorID:   rec.UpdatedBy,
+				AuthorName: s.authorName(rec.UpdatedBy),
+			})
+		}
+	}
+	sort.Slice(pages, func(i, j int) bool {
+		if !pages[i].UpdatedAt.Equal(pages[j].UpdatedAt) {
+			return pages[i].UpdatedAt.After(pages[j].UpdatedAt)
+		}
+		return pages[i].Path < pages[j].Path
+	})
+	if len(pages) > 50 {
+		pages = pages[:50]
+	}
+	current := s.currentAuthor(r)
+	s.render(w, r, http.StatusOK, "author.html", pageData{
+		Title: profile.DisplayName,
+		Data: authorProfileView{
+			Profile: profile,
+			Stats:   s.wiki.AuthorStats(authorID),
+			Pages:   pages,
+			IsSelf:  current != nil && current.AuthorID == authorID,
+		},
+	})
+}
+
+func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request, mode string) {
+	next := safeNext(r.URL.Query().Get("next"))
+	if s.currentAuthor(r) != nil {
+		http.Redirect(w, r, next, http.StatusFound)
+		return
+	}
+	s.render(w, r, http.StatusOK, "login.html", pageData{
+		Title: map[string]string{"register": "Create author", "login": "Sign in"}[mode],
+		Data:  loginView{Mode: mode, Next: next},
+	})
+}
+
+func (s *Server) handleLogoutScreen(w http.ResponseWriter, r *http.Request) {
+	s.render(w, r, http.StatusOK, "logout.html", pageData{
+		Title: "Sign out",
+		Data:  logoutView{SignedIn: s.currentAuthor(r) != nil},
+	})
+}
+
+func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
+	if sess := s.currentSession(r); sess != nil {
+		if token, ok := auth.SessionCookie(r); ok {
+			s.auth.DestroySession(token)
+		}
+	}
+	s.auth.ClearSessionCookie(w)
+	http.Redirect(w, r, "/", http.StatusSeeOther)
+}
+
+func (s *Server) handleNewPageForm(w http.ResponseWriter, r *http.Request) {
+	if s.currentAuthor(r) == nil {
+		http.Redirect(w, r, "/login?next=%2Fnew", http.StatusFound)
+		return
+	}
+	s.render(w, r, http.StatusOK, "new.html", pageData{
+		Title: "New page",
+		Data: newPageView{
+			Path:  strings.TrimSpace(r.URL.Query().Get("path")),
+			Title: "",
+		},
+	})
+}
+
+func (s *Server) handleNewPage(w http.ResponseWriter, r *http.Request) {
+	author := s.currentAuthor(r)
+	if author == nil {
+		http.Redirect(w, r, "/login?next=%2Fnew", http.StatusSeeOther)
+		return
+	}
+	if !s.parseForm(w, r) {
+		return
+	}
+	rawPath := strings.TrimSpace(r.PostForm.Get("path"))
+	title := r.PostForm.Get("title")
+	norm, err := fsutil.NormalizePagePath(rawPath)
+	if err != nil {
+		s.render(w, r, http.StatusBadRequest, "new.html", pageData{
+			Title: "New page",
+			Data: newPageView{
+				Path:  rawPath,
+				Title: title,
+				Error: "Invalid page path. Use lowercase letters, digits, hyphens and slashes, e.g. getting-started.",
+			},
+		})
+		return
+	}
+	_, err = s.wiki.StartNewPage(norm, author.AuthorID, title)
+	if err == nil {
+		http.Redirect(w, r, "/"+norm+"/edit", http.StatusSeeOther)
+		return
+	}
+	status := http.StatusBadRequest
+	message := "Could not create the page."
+	var locked *wiki.LockedError
+	switch {
+	case errors.As(err, &locked) || errors.Is(err, wiki.ErrLocked):
+		status = http.StatusLocked
+		message = "This page is currently being edited by another author."
+	case errors.Is(err, wiki.ErrPageExists):
+		status = http.StatusConflict
+		message = "A page already exists at this path."
+	case errors.Is(err, wiki.ErrPathConflict):
+		status = http.StatusConflict
+		message = "This path conflicts with an existing page."
+	case errors.Is(err, wiki.ErrConflict):
+		status = http.StatusConflict
+		message = "A conflict occurred while creating the page."
+	case errors.Is(err, wiki.ErrInvalidInput):
+		status = http.StatusBadRequest
+		message = "The title is invalid."
+	case errors.Is(err, wiki.ErrInvalidPath):
+		status = http.StatusBadRequest
+		message = "The page path is invalid."
+	case errors.Is(err, wiki.ErrCorrupt):
+		s.renderCorruptPage(w, r, err)
+		return
+	default:
+		s.logger.Error("web: start new page failed", "path", norm, "error", err)
+		s.renderError(w, r, http.StatusInternalServerError, "Server error", "Something went wrong. Please try again.")
+		return
+	}
+	s.render(w, r, status, "new.html", pageData{
+		Title: "New page",
+		Data: newPageView{
+			Path:  rawPath,
+			Title: title,
+			Error: message,
+		},
+	})
+}
