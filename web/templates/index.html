@@ -1,0 +1,28 @@
+{{define "content"}}
+<div class="page-shell index-shell">
+  {{template "breadcrumbs" .Data.Breadcrumbs}}
+  <header class="page-header">
+    <h1>Index</h1>
+    <p class="page-meta">All published pages on {{.SiteName}}.</p>
+    {{if .Data.TotalPages}}<p class="page-meta">{{.Data.TotalPages}} {{if eq .Data.TotalPages 1}}page{{else}}pages{{end}} total</p>{{end}}
+  </header>
+  {{if .Data.Sections}}
+    {{range .Data.Sections}}
+    <section class="card index-section" aria-label="{{.Title}}">
+      <h2 class="index-section-title"><a href="{{pageURL .Path}}">{{.Title}}</a> <span class="section-count">{{.PageCount}} {{if eq .PageCount 1}}page{{else}}pages{{end}}</span></h2>
+      {{if .Description}}<p class="section-card-desc">{{.Description}}</p>{{end}}
+      <ul class="list-reset index-page-list">
+        {{range .Pages}}
+        <li>
+          <a class="list-title" href="{{pageURL .Path}}">{{if .Title}}{{.Title}}{{else}}{{.Path}}{{end}}</a>
+          <span class="list-meta"><code>{{.Path}}</code></span>
+        </li>
+        {{end}}
+      </ul>
+    </section>
+    {{end}}
+  {{else}}
+    <p class="empty-state">No pages yet.</p>
+  {{end}}
+</div>
+{{end}}

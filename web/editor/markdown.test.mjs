@@ -780,7 +780,7 @@ test('validateWikiTarget and validateAssetUrl enforce server rules', () => {
   for (const good of ['getting-started', 'topics/example', 'a_b/c-d']) {
     assert.equal(validateWikiTarget(good), true, good);
   }
-  for (const bad of ['', '/leading', 'trailing/', '../etc', 'api/x', 'topics/edit', 'Upper', 'a//b']) {
+  for (const bad of ['', '/leading', 'trailing/', '../etc', 'api/x', 'topics/edit', 'Upper', 'a//b', 'index', 'index/foo']) {
     assert.equal(validateWikiTarget(bad), false, bad);
   }
   assert.equal(validateAssetUrl('/assets/asset-abcdef123456'), true);

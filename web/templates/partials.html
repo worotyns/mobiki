@@ -1,0 +1,37 @@
+{{define "breadcrumbs"}}
+{{if .}}
+<nav class="breadcrumbs" aria-label="Breadcrumb">
+  <ol>
+    {{range .}}
+    <li>{{if .Current}}<span aria-current="page">{{.Label}}</span>{{else}}<a href="{{.URL}}">{{.Label}}</a>{{end}}</li>
+    {{end}}
+  </ol>
+</nav>
+{{end}}
+{{end}}
+
+{{define "section-cards"}}
+<ul class="section-grid list-reset">
+  {{range .}}
+  <li class="section-card">
+    <h3 class="section-card-title"><a href="{{pageURL .Path}}">{{.Title}}</a></h3>
+    {{if .Description}}<p class="section-card-desc">{{.Description}}</p>{{end}}
+    <p class="section-card-meta">{{.PageCount}} {{if eq .PageCount 1}}page{{else}}pages{{end}}{{if not .LastUpdated.IsZero}} · updated <time datetime="{{isoDate .LastUpdated}}">{{formatDate .LastUpdated}}</time>{{end}}</p>
+  </li>
+  {{end}}
+</ul>
+{{end}}
+
+{{define "child-page-list"}}
+<ul class="list-reset page-list section-pages">
+  {{range .}}
+  <li>
+    <a class="list-title" href="{{pageURL .Path}}">{{if .Title}}{{.Title}}{{else}}{{.Path}}{{end}}</a>
+    <div class="list-meta">
+      <code>{{.Path}}</code>{{if not .UpdatedAt.IsZero}} · updated <time datetime="{{isoDate .UpdatedAt}}">{{formatDate .UpdatedAt}}</time>{{end}}{{if .AuthorID}} by <a href="{{authorURL .AuthorID}}">{{.AuthorName}}</a>{{end}}
+    </div>
+    {{if .Excerpt}}<p class="excerpt">{{.Excerpt}}</p>{{end}}
+  </li>
+  {{end}}
+</ul>
+{{end}}

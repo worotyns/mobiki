@@ -193,7 +193,7 @@ func templateFuncs() template.FuncMap {
 }
 
 func loadTemplates() (map[string]*template.Template, error) {
-	layout, err := template.New("base").Funcs(templateFuncs()).ParseFS(embeddedFS, "templates/layout.html")
+	layout, err := template.New("base").Funcs(templateFuncs()).ParseFS(embeddedFS, "templates/layout.html", "templates/partials.html")
 	if err != nil {
 		return nil, fmt.Errorf("parse layout template: %w", err)
 	}
@@ -204,7 +204,7 @@ func loadTemplates() (map[string]*template.Template, error) {
 	out := make(map[string]*template.Template)
 	for _, entry := range entries {
 		name := entry.Name()
-		if entry.IsDir() || name == "layout.html" || !strings.HasSuffix(name, ".html") {
+		if entry.IsDir() || name == "layout.html" || name == "partials.html" || !strings.HasSuffix(name, ".html") {
 			continue
 		}
 		clone, err := layout.Clone()

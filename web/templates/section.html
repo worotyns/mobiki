@@ -1,0 +1,37 @@
+{{define "content"}}
+<div class="page-shell section-shell">
+  {{template "breadcrumbs" .Data.Breadcrumbs}}
+  <header class="page-header">
+    <h1>{{.Data.Title}}</h1>
+    {{if .Data.Description}}<p class="page-meta">{{.Data.Description}}</p>{{end}}
+    <p class="page-meta">{{.Data.TotalPages}} {{if eq .Data.TotalPages 1}}page{{else}}pages{{end}} in this section</p>
+  </header>
+  <div class="action-bar">
+    {{if .Author}}
+    <a class="button button-primary" href="{{.Data.EditURL}}">Create this page</a>
+    {{else}}
+    <a class="button button-primary" href="{{.Data.LoginURL}}">Create this page</a>
+    {{end}}
+    <a class="button" href="/index">Index</a>
+  </div>
+  <p class="field-hint">This is an automatic section index generated from published page paths. GET requests never create pages.</p>
+
+  {{if .Data.Children}}
+  <section class="section-block" aria-labelledby="section-pages-heading">
+    <h2 id="section-pages-heading">Pages</h2>
+    {{template "child-page-list" .Data.Children}}
+  </section>
+  {{end}}
+
+  {{if .Data.ChildSections}}
+  <section class="section-block" aria-labelledby="section-subsections-heading">
+    <h2 id="section-subsections-heading">Subsections</h2>
+    {{template "section-cards" .Data.ChildSections}}
+  </section>
+  {{end}}
+
+  {{if and (not .Data.Children) (not .Data.ChildSections)}}
+  <p class="empty-state">No pages in this section yet.</p>
+  {{end}}
+</div>
+{{end}}

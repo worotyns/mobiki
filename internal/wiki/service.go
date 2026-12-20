@@ -440,3 +440,20 @@ func (s *Service) newPageID(attempt int) (string, error) {
 	}
 	return "page-" + fmt.Sprintf("%x", b), nil
 }
+
+// DirectChildren returns pages exactly one segment below prefix, sorted
+// deterministically. For the root prefix ("") top-level pages are returned
+// except the legacy "home" page.
+func (s *Service) DirectChildren(prefix string) []*index.PageRecord {
+	return s.currentIndex().DirectChildren(prefix)
+}
+
+// ChildSections returns derived direct child sections below prefix.
+func (s *Service) ChildSections(prefix string) []index.SectionSummary {
+	return s.currentIndex().ChildSections(prefix)
+}
+
+// HasDescendants reports whether any published page exists below prefix.
+func (s *Service) HasDescendants(prefix string) bool {
+	return s.currentIndex().HasDescendants(prefix)
+}

@@ -29,7 +29,7 @@ var (
 	reservedTop = map[string]struct{}{
 		"api": {}, "assets": {}, "static": {}, "og": {}, "recent": {}, "random": {},
 		"search": {}, "author": {}, "login": {}, "logout": {}, "register": {},
-		"new": {}, "healthz": {}, "favicon.ico": {}, "manifest.webmanifest": {},
+		"new": {}, "index": {}, "healthz": {}, "favicon.ico": {}, "manifest.webmanifest": {},
 		"sw.js": {},
 	}
 	reservedActionSegments = map[string]struct{}{

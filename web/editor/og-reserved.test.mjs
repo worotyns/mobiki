@@ -30,3 +30,11 @@ test('documents with a wiki link to /og/... are rejected by validateDocument', (
   };
   assert.equal(validateDocument(doc), false);
 });
+
+test('index is a reserved top-level page path segment in the editor validator', () => {
+  assert.equal(validateWikiTarget('index'), false);
+  assert.equal(validateWikiTarget('index/foo'), false);
+  assert.equal(validateWikiTarget('foo/index'), true);
+  assert.equal(validateWikiTarget('indexx'), true);
+  assert.equal(validateWikiTarget('docs/index-guide'), true);
+});

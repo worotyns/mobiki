@@ -1,5 +1,6 @@
 {{define "content"}}
 <article class="page-shell">
+  {{template "breadcrumbs" .Data.Breadcrumbs}}
   <header class="page-header">
     <h1>{{if .Data.Page.Snapshot.Meta.Title}}{{.Data.Page.Snapshot.Meta.Title}}{{else}}{{.Data.Path}}{{end}}</h1>
     <p class="page-meta">
@@ -26,6 +27,20 @@
   <div class="prose">
     {{.Data.Page.HTML}}
   </div>
+
+  {{if or .Data.ChildSections .Data.Children}}
+  <section class="in-this-section" aria-labelledby="in-this-section-heading">
+    <h2 id="in-this-section-heading">In this section</h2>
+    {{if .Data.ChildSections}}
+    <h3>Subsections</h3>
+    {{template "section-cards" .Data.ChildSections}}
+    {{end}}
+    {{if .Data.Children}}
+    <h3>Pages</h3>
+    {{template "child-page-list" .Data.Children}}
+    {{end}}
+  </section>
+  {{end}}
 
   {{if .Data.Page.Backlinks}}
   <section class="card" aria-labelledby="backlinks-heading">

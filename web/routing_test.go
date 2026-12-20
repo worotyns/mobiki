@@ -18,10 +18,14 @@ func TestPublicRoutesLandingAndPWA(t *testing.T) {
 		t.Fatalf("GET / = %d, want 200", rec.Code)
 	}
 	body := rec.Body.String()
-	for _, want := range []string{"Test Wiki", "Search the wiki", "Recent changes", "Random page", "Sign in"} {
+	for _, want := range []string{"Test Wiki", "Sections", "No sections yet.", "Recently changed", "No pages yet.", "Sign in"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("landing page missing %q", want)
 		}
+	}
+	main := body[strings.Index(body, "<main"):strings.Index(body, "</main>")]
+	if strings.Contains(main, `action="/search"`) || strings.Contains(main, `action="/new"`) {
+		t.Error("home main content must not contain search or create forms")
 	}
 	assertSecurityHeaders(t, rec)
 	assertScriptsExternalOrJSON(t, rec.Body.Bytes())
@@ -217,28 +221,52 @@ func TestPublicRoutesLandingAndPWA(t *testing.T) {
 	}
 }
 
-func TestHomePageOverridesLanding(t *testing.T) {
+func TestHomeIsAlwaysSystemLandingAndHomePageStaysAtHome(t *testing.T) {
 	env := newTestEnv(t)
 	env.addAuthor("author-aaaaaa", "Alice Smith")
-	env.publishPage("home", "author-aaaaaa", "Welcome Home", []string{"start"}, "<!-- block:block-b1 -->\nWelcome to **the wiki**\n")
+	env.publishPage("home", "author-aaaaaa", "Welcome Home", []string{"start"}, "<!-- block:block-b1 -->\nWelcome to **the wiki** UNIQUE_HOME_MARKER\n")
 
+	// "/" is always the system home (sections + recent), never the home page.
 	rec := env.get("/")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET / = %d", rec.Code)
 	}
 	body := rec.Body.String()
-	if !strings.Contains(body, "Welcome Home") || !strings.Contains(body, "<strong>the wiki</strong>") {
-		t.Fatalf("home page not rendered: %s", body)
+	if strings.Contains(body, "<strong>the wiki</strong>") || strings.Contains(body, "<article") || strings.Contains(body, "UNIQUE_HOME_MARKER\n") {
+		t.Fatal("GET / must not render the home page content")
 	}
-	if strings.Contains(body, "Create page") && strings.Contains(body, "Search the wiki") {
-		t.Fatal("home page rendered landing instead of page")
+	if strings.Contains(body, "/home/history") || strings.Contains(body, "/login?next=%2Fhome%2Fedit") {
+		t.Fatal("GET / must not render home page actions")
+	}
+	for _, want := range []string{"Sections", "Recently changed", "Welcome Home"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("system home missing %q", want)
+		}
+	}
+	main := body[strings.Index(body, "<main"):strings.Index(body, "</main>")]
+	if strings.Contains(main, `action="/search"`) || strings.Contains(main, `action="/new"`) {
+		t.Error("system home must not contain search or create forms in main")
+	}
+	assertScriptsExternalOrJSON(t, rec.Body.Bytes())
+
+	// The legacy home page remains an ordinary page at /home.
+	rec = env.get("/home")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /home = %d", rec.Code)
+	}
+	body = rec.Body.String()
+	if !strings.Contains(body, "Welcome Home") || !strings.Contains(body, "<strong>the wiki</strong>") {
+		t.Fatalf("home page not rendered at /home: %s", body)
 	}
 	if !strings.Contains(body, "/home/history") || !strings.Contains(body, "/login?next=%2Fhome%2Fedit") {
 		t.Error("home page links should target /home/...")
 	}
-	// Anonymous edit link goes through login with next.
 	if !strings.Contains(body, "/login?next=%2Fhome%2Fedit") {
 		t.Errorf("anonymous edit link missing login next: %s", body)
+	}
+	// The home page is a normal page, not an auto section index.
+	if strings.Contains(body, "This is an automatic section index") {
+		t.Error("GET /home rendered a section auto-index instead of the page")
 	}
 	assertScriptsExternalOrJSON(t, rec.Body.Bytes())
 }

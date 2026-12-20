@@ -7,7 +7,7 @@
     <p>The page <code>{{.Data.Path}}</code> does not exist yet.</p>
   </div>
   <div class="action-bar">
-    {{if .Data.CanCreate}}
+    {{if .Author}}
     <a class="button button-primary" href="{{.Data.EditURL}}">Create this page</a>
     {{else}}
     <a class="button button-primary" href="{{.Data.LoginURL}}">Create this page</a>

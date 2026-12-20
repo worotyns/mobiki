@@ -28,9 +28,24 @@ type pageListItem struct {
 	AuthorName string
 }
 
+type sectionCard struct {
+	Path            string
+	Title           string
+	Description     string
+	PageCount       int
+	DirectPageCount int
+	LastUpdated     time.Time
+}
+
+type breadcrumbItem struct {
+	Label   string
+	URL     string
+	Current bool
+}
+
 type landingView struct {
-	Recent    []pageListItem
-	CanCreate bool
+	Sections []sectionCard
+	Recent   []pageListItem
 }
 
 type wikiPageView struct {
@@ -39,13 +54,41 @@ type wikiPageView struct {
 	UpdatedByName string
 	CanEdit       bool
 	LoginURL      string
+	Breadcrumbs   []breadcrumbItem
+	Children      []pageListItem
+	ChildSections []sectionCard
+}
+
+type sectionPageView struct {
+	Path          string
+	Title         string
+	Description   string
+	TotalPages    int
+	Breadcrumbs   []breadcrumbItem
+	Children      []pageListItem
+	ChildSections []sectionCard
+	EditURL       string
+	LoginURL      string
+}
+
+type globalIndexSection struct {
+	Path        string
+	Title       string
+	Description string
+	PageCount   int
+	Pages       []pageListItem
+}
+
+type globalIndexView struct {
+	Sections    []globalIndexSection
+	TotalPages  int
+	Breadcrumbs []breadcrumbItem
 }
 
 type notFoundView struct {
-	Path      string
-	CanCreate bool
-	EditURL   string
-	LoginURL  string
+	Path     string
+	EditURL  string
+	LoginURL string
 }
 
 type lockedView struct {
@@ -183,27 +226,231 @@ type editorView struct {
 	PageURL string
 }
 
+func (s *Server) buildPageItem(rec *index.PageRecord) pageListItem {
+	return pageListItem{
+		Path:       rec.Path,
+		Title:      rec.Title,
+		Excerpt:    rec.Excerpt,
+		UpdatedAt:  rec.UpdatedAt,
+		AuthorID:   rec.UpdatedBy,
+		AuthorName: s.authorName(rec.UpdatedBy),
+	}
+}
+
 func (s *Server) buildPageList(records []*index.PageRecord) []pageListItem {
 	items := make([]pageListItem, 0, len(records))
 	for _, rec := range records {
 		if rec == nil {
 			continue
 		}
-		items = append(items, pageListItem{
-			Path:       rec.Path,
-			Title:      rec.Title,
-			Excerpt:    rec.Excerpt,
-			UpdatedAt:  rec.UpdatedAt,
-			AuthorID:   rec.UpdatedBy,
-			AuthorName: s.authorName(rec.UpdatedBy),
-		})
+		items = append(items, s.buildPageItem(rec))
 	}
 	return items
+}
+
+func lastPathSegment(path string) string {
+	if i := strings.LastIndex(path, "/"); i >= 0 {
+		return path[i+1:]
+	}
+	return path
+}
+
+func (s *Server) configuredSection(path string) (config.SectionConfig, bool) {
+	for _, sec := range s.cfg.Sections {
+		if sec.Path == path {
+			if strings.TrimSpace(sec.Title) == "" {
+				sec.Title = config.PrettifySegment(sec.Path)
+			}
+			return sec, true
+		}
+	}
+	return config.SectionConfig{}, false
+}
+
+// sectionCardTitle resolves the visible label for a section card or global
+// index group. Configured top-level titles take precedence; otherwise the
+// title of a page stored exactly at the section path is used, falling back to
+// a prettified last path segment.
+func (s *Server) sectionCardTitle(path string) string {
+	if sec, ok := s.configuredSection(path); ok && strings.TrimSpace(sec.Title) != "" {
+		return sec.Title
+	}
+	if rec, ok := s.wiki.GetByPath(path); ok && strings.TrimSpace(rec.Title) != "" {
+		return rec.Title
+	}
+	return config.PrettifySegment(lastPathSegment(path))
+}
+
+func (s *Server) sectionDescription(path string) string {
+	if sec, ok := s.configuredSection(path); ok {
+		return sec.Description
+	}
+	return ""
+}
+
+// breadcrumbLabel resolves a breadcrumb label for an ancestor prefix: a page
+// stored at that prefix wins, then a configured top-level section title, then
+// a prettified path segment.
+func (s *Server) breadcrumbLabel(prefix string) string {
+	if rec, ok := s.wiki.GetByPath(prefix); ok && strings.TrimSpace(rec.Title) != "" {
+		return rec.Title
+	}
+	if !strings.Contains(prefix, "/") {
+		if sec, ok := s.configuredSection(prefix); ok && strings.TrimSpace(sec.Title) != "" {
+			return sec.Title
+		}
+	}
+	return config.PrettifySegment(lastPathSegment(prefix))
+}
+
+func (s *Server) buildBreadcrumbs(path, currentLabel string) []breadcrumbItem {
+	path = strings.Trim(path, "/")
+	if path == "" {
+		return []breadcrumbItem{{Label: "Home", Current: true}}
+	}
+	segments := strings.Split(path, "/")
+	items := make([]breadcrumbItem, 0, len(segments)+1)
+	items = append(items, breadcrumbItem{Label: "Home", URL: "/"})
+	for i := range segments {
+		prefix := strings.Join(segments[:i+1], "/")
+		isLast := i == len(segments)-1
+		label := ""
+		if isLast && strings.TrimSpace(currentLabel) != "" {
+			label = strings.TrimSpace(currentLabel)
+		} else {
+			label = s.breadcrumbLabel(prefix)
+		}
+		item := breadcrumbItem{Label: label, URL: "/" + prefix}
+		if isLast {
+			item.URL = ""
+			item.Current = true
+		}
+		items = append(items, item)
+	}
+	return items
+}
+
+func (s *Server) buildSectionCards(summaries []index.SectionSummary) []sectionCard {
+	byPath := make(map[string]sectionCard, len(summaries))
+	for _, sum := range summaries {
+		if sum.Path == "" || sum.Path == "home" {
+			continue
+		}
+		byPath[sum.Path] = sectionCard{
+			Path:            sum.Path,
+			Title:           s.sectionCardTitle(sum.Path),
+			Description:     s.sectionDescription(sum.Path),
+			PageCount:       sum.TotalPages,
+			DirectPageCount: sum.DirectPageCount,
+			LastUpdated:     sum.LastUpdated,
+		}
+	}
+	out := make([]sectionCard, 0, len(byPath))
+	used := make(map[string]bool, len(byPath))
+	for _, sec := range s.cfg.Sections {
+		if card, ok := byPath[sec.Path]; ok && !used[sec.Path] {
+			out = append(out, card)
+			used[sec.Path] = true
+		}
+	}
+	rest := make([]sectionCard, 0, len(byPath)-len(out))
+	for path, card := range byPath {
+		if !used[path] {
+			rest = append(rest, card)
+		}
+	}
+	sort.Slice(rest, func(i, j int) bool { return rest[i].Path < rest[j].Path })
+	return append(out, rest...)
+}
+
+func (s *Server) buildSectionListing(path string) ([]pageListItem, []sectionCard, int) {
+	children := s.buildPageList(s.wiki.DirectChildren(path))
+	directPaths := make(map[string]bool, len(children))
+	for _, child := range children {
+		directPaths[child.Path] = true
+	}
+	rawSections := s.wiki.ChildSections(path)
+	total := 0
+	for _, sum := range rawSections {
+		total += sum.TotalPages
+	}
+	cards := s.buildSectionCards(rawSections)
+	sections := make([]sectionCard, 0, len(cards))
+	for _, card := range cards {
+		if directPaths[card.Path] {
+			continue
+		}
+		sections = append(sections, card)
+	}
+	return children, sections, total
+}
+
+func (s *Server) sectionPageTitle(path string) string {
+	if !strings.Contains(path, "/") {
+		if sec, ok := s.configuredSection(path); ok && strings.TrimSpace(sec.Title) != "" {
+			return sec.Title
+		}
+	}
+	if rec, ok := s.wiki.GetByPath(path); ok && strings.TrimSpace(rec.Title) != "" {
+		return rec.Title
+	}
+	return config.PrettifySegment(lastPathSegment(path))
+}
+
+func (s *Server) globalIndexSections() ([]globalIndexSection, int) {
+	records := s.wiki.AllPages()
+	groups := make(map[string]*globalIndexSection)
+	total := 0
+	for _, rec := range records {
+		if rec == nil {
+			continue
+		}
+		top := rec.Path
+		if i := strings.Index(top, "/"); i >= 0 {
+			top = top[:i]
+		}
+		group := groups[top]
+		if group == nil {
+			group = &globalIndexSection{Path: top}
+			groups[top] = group
+		}
+		group.Pages = append(group.Pages, s.buildPageItem(rec))
+		total++
+	}
+	for path, group := range groups {
+		group.Title = s.sectionCardTitle(path)
+		group.Description = s.sectionDescription(path)
+		group.PageCount = len(group.Pages)
+		sort.Slice(group.Pages, func(i, j int) bool {
+			if group.Pages[i].Path != group.Pages[j].Path {
+				return group.Pages[i].Path < group.Pages[j].Path
+			}
+			return group.Pages[i].Title < group.Pages[j].Title
+		})
+	}
+	out := make([]globalIndexSection, 0, len(groups))
+	used := make(map[string]bool, len(groups))
+	for _, sec := range s.cfg.Sections {
+		if group, ok := groups[sec.Path]; ok && !used[sec.Path] {
+			out = append(out, *group)
+			used[sec.Path] = true
+		}
+	}
+	rest := make([]globalIndexSection, 0, len(groups)-len(out))
+	for path, group := range groups {
+		if !used[path] {
+			rest = append(rest, *group)
+		}
+	}
+	sort.Slice(rest, func(i, j int) bool { return rest[i].Path < rest[j].Path })
+	out = append(out, rest...)
+	return out, total
 }
 
 func (s *Server) renderPageView(w http.ResponseWriter, r *http.Request, view *wiki.PageView, path string) {
 	canEdit := s.currentAuthor(r) != nil
 	loginURL := "/login?next=" + url.QueryEscape("/"+path+"/edit")
+	children, childSections, _ := s.buildSectionListing(path)
 	data := pageData{
 		Title: view.Snapshot.Meta.Title,
 		Path:  path,
@@ -213,6 +460,9 @@ func (s *Server) renderPageView(w http.ResponseWriter, r *http.Request, view *wi
 			UpdatedByName: s.authorName(view.Snapshot.Meta.UpdatedBy),
 			CanEdit:       canEdit,
 			LoginURL:      loginURL,
+			Breadcrumbs:   s.buildBreadcrumbs(path, view.Snapshot.Meta.Title),
+			Children:      children,
+			ChildSections: childSections,
 		},
 	}
 	data = s.withContentSEO(data, path, view.Snapshot.Meta.Title, view.Snapshot.Meta.Tags, view.Snapshot.Content)
@@ -220,17 +470,15 @@ func (s *Server) renderPageView(w http.ResponseWriter, r *http.Request, view *wi
 }
 
 func (s *Server) renderNotFound(w http.ResponseWriter, r *http.Request, path string) {
-	canCreate := s.currentAuthor(r) != nil
 	editURL := "/" + path + "/edit"
 	loginURL := "/login?next=" + url.QueryEscape(editURL)
 	data := pageData{
 		Title: "Page not found",
 		Path:  path,
 		Data: notFoundView{
-			Path:      path,
-			CanCreate: canCreate,
-			EditURL:   editURL,
-			LoginURL:  loginURL,
+			Path:     path,
+			EditURL:  editURL,
+			LoginURL: loginURL,
 		},
 	}
 	data = s.withSystemSEO(data, "The requested page does not exist on "+s.cfg.SiteName+".", true)
@@ -255,29 +503,56 @@ func (s *Server) renderLocked(w http.ResponseWriter, r *http.Request, path strin
 }
 
 func (s *Server) handleHome(w http.ResponseWriter, r *http.Request) {
-	view, err := s.wiki.GetPage("home")
-	if err == nil {
-		s.renderPageView(w, r, view, "home")
-		return
-	}
-	if !errors.Is(err, wiki.ErrNotFound) {
-		if errors.Is(err, wiki.ErrCorrupt) {
-			s.renderCorruptPage(w, r, err)
-			return
-		}
-		s.logger.Error("web: home page load failed", "error", err)
-		s.renderError(w, r, http.StatusInternalServerError, "Server error", "Something went wrong. Please try again.")
-		return
-	}
 	recent := s.wiki.Recent(10)
+	sections := s.buildSectionCards(s.wiki.ChildSections(""))
 	data := pageData{
 		Data: landingView{
-			Recent:    s.buildPageList(recent),
-			CanCreate: s.currentAuthor(r) != nil,
+			Sections: sections,
+			Recent:   s.buildPageList(recent),
 		},
 	}
 	data = s.withLandingSEO(data, recent)
 	s.render(w, r, http.StatusOK, "home.html", data)
+}
+
+func (s *Server) handleIndex(w http.ResponseWriter, r *http.Request) {
+	sections, total := s.globalIndexSections()
+	data := pageData{
+		Title: "Index",
+		Path:  "index",
+		Data: globalIndexView{
+			Sections:    sections,
+			TotalPages:  total,
+			Breadcrumbs: s.buildBreadcrumbs("index", "Index"),
+		},
+	}
+	data = s.withSystemSEO(data, "Index of all published pages on "+s.cfg.SiteName+".", false)
+	s.render(w, r, http.StatusOK, "index.html", data)
+}
+
+func (s *Server) renderSectionIndex(w http.ResponseWriter, r *http.Request, path string) {
+	children, sections, total := s.buildSectionListing(path)
+	title := s.sectionPageTitle(path)
+	description := s.sectionDescription(path)
+	editURL := "/" + path + "/edit"
+	loginURL := "/login?next=" + url.QueryEscape(editURL)
+	data := pageData{
+		Title: title,
+		Path:  path,
+		Data: sectionPageView{
+			Path:          path,
+			Title:         title,
+			Description:   description,
+			TotalPages:    total,
+			Breadcrumbs:   s.buildBreadcrumbs(path, title),
+			Children:      children,
+			ChildSections: sections,
+			EditURL:       editURL,
+			LoginURL:      loginURL,
+		},
+	}
+	data = s.withSystemSEO(data, "Pages in "+title+" on "+s.cfg.SiteName+".", false)
+	s.render(w, r, http.StatusOK, "section.html", data)
 }
 
 func (s *Server) handlePage(w http.ResponseWriter, r *http.Request, rawPath string) {
@@ -293,6 +568,10 @@ func (s *Server) handlePage(w http.ResponseWriter, r *http.Request, rawPath stri
 	}
 	switch {
 	case errors.Is(err, wiki.ErrNotFound):
+		if s.wiki.HasDescendants(norm) {
+			s.renderSectionIndex(w, r, norm)
+			return
+		}
 		s.renderNotFound(w, r, norm)
 	case errors.Is(err, wiki.ErrCorrupt):
 		s.renderCorruptPage(w, r, err)

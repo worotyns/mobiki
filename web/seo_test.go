@@ -116,7 +116,7 @@ func TestHomePageSEO(t *testing.T) {
 	if !strings.Contains(body, "<title>Test Wiki</title>") {
 		t.Errorf("home title wrong:\n%s", body)
 	}
-	if desc := extractMetaByName(t, body, "description"); !strings.Contains(desc, "Welcome") || !strings.Contains(desc, "home body") {
+	if desc := extractMetaByName(t, body, "description"); desc != "A lightweight, self-hosted wiki." {
 		t.Errorf("home description = %q", desc)
 	}
 	if keys := extractMetaByName(t, body, "keywords"); !strings.Contains(keys, "start") || !strings.Contains(keys, "welcome") {
