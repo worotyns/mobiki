@@ -15,4 +15,6 @@ cache/
 prod/
 config.json
 docker-compose.prod.yml
+opencode.json
+
 # Editor build output is committed on purpose (web/static/js/editor.bundle.js)
