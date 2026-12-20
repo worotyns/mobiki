@@ -110,7 +110,9 @@ if decode_b64_secret GIT_KNOWN_HOSTS_B64 "$SECRETS_DIR/git_known_hosts" 600; the
 fi
 
 if [ -n "${GIT_SSH_KEY_FILE:-}" ] && [ -n "$GIT_KNOWN_HOSTS_FILE" ] && [ -z "${GIT_SSH_COMMAND:-}" ]; then
-	GIT_SSH_COMMAND="ssh -i '${GIT_SSH_KEY_FILE}' -o IdentitiesOnly=yes -o UserKnownHostsFile='${GIT_KNOWN_HOSTS_FILE}' -o StrictHostKeyChecking=yes"
+	escaped_key_file="$(printf '%s' "$GIT_SSH_KEY_FILE" | sed "s/'/'\\\\''/g")"
+	escaped_known_hosts="$(printf '%s' "$GIT_KNOWN_HOSTS_FILE" | sed "s/'/'\\\\''/g")"
+	GIT_SSH_COMMAND="ssh -i '$escaped_key_file' -o IdentitiesOnly=yes -o UserKnownHostsFile='$escaped_known_hosts' -o StrictHostKeyChecking=yes"
 	export GIT_SSH_COMMAND
 fi
 

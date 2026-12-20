@@ -5,8 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	awsconfig "github.com/aws/aws-sdk-go-v2/config"
@@ -73,6 +75,9 @@ func NewS3Backend(ctx context.Context, cfg S3Config) (*S3Backend, error) {
 
 	opts := []func(*awsconfig.LoadOptions) error{
 		awsconfig.WithRegion(cfg.Region),
+		// Bound backend requests so an unresponsive or misconfigured endpoint
+		// cannot pin server or worker goroutines indefinitely.
+		awsconfig.WithHTTPClient(&http.Client{Timeout: 2 * time.Minute}),
 	}
 	if accessKey != "" {
 		opts = append(opts, awsconfig.WithCredentialsProvider(

@@ -149,9 +149,32 @@ test('sanitizeSvgElement removes scripts, embeds, event handlers and javascript 
   });
   const unsafePath = makeSvgNode('path', { style: 'background:url(https://evil.example/x)' });
   const useNode = makeSvgNode('use', { href: '#arrow' });
+  const externalUse = makeSvgNode('use', { href: 'https://evil.example/icon.svg#x' });
+  const animateNode = makeSvgNode('animate', { attributeName: 'href', to: 'javascript:alert(1)' });
+  const setNode = makeSvgNode('set', { attributeName: 'onload', to: 'alert(1)' });
+  const foreign = makeSvgNode('foreignObject', {});
+  const feImage = makeSvgNode('feImage', { href: 'https://evil.example/pixel.svg' });
+  const srcNode = makeSvgNode('rect', { src: 'https://evil.example/x' });
+  const cssEscapeStyle = makeSvgNode('style', {}, { text: '.x { background: url(\\68 ttps://evil.example/x); }' });
   const safeStyle = makeSvgNode('style', {}, { text: '#diagram .node rect { fill: #ECECFF; }' });
   const unsafeStyle = makeSvgNode('style', {}, { text: '@import url(https://evil.example/x.css);' });
-  const descendants = [script, img, link, pathNode, unsafePath, useNode, safeStyle, unsafeStyle];
+  const descendants = [
+    script,
+    img,
+    link,
+    pathNode,
+    unsafePath,
+    useNode,
+    externalUse,
+    animateNode,
+    setNode,
+    foreign,
+    feImage,
+    srcNode,
+    safeStyle,
+    cssEscapeStyle,
+    unsafeStyle,
+  ];
   const root = makeSvgNode(
     'svg',
     { id: 'diagram', onload: 'alert(3)' },
@@ -170,12 +193,20 @@ test('sanitizeSvgElement removes scripts, embeds, event handlers and javascript 
   assert.equal(pathNode.attrs.fill, 'url(#gradient)');
   assert.equal(unsafePath.attrs.style, undefined);
   assert.equal(useNode.attrs.href, '#arrow');
+  assert.equal(externalUse.attrs.href, undefined);
+  assert.equal(animateNode.removed, true);
+  assert.equal(setNode.removed, true);
+  assert.equal(foreign.removed, true);
+  assert.equal(feImage.removed, true);
+  assert.equal(srcNode.attrs.src, undefined);
   assert.equal(safeStyle.removed, false);
+  assert.equal(cssEscapeStyle.removed, true);
   assert.equal(unsafeStyle.removed, true);
 
   assert.equal(isUnsafeSvgUrl('javascript:alert(1)'), true);
   assert.equal(isUnsafeSvgUrl('  JaVaScRiPt:alert(1)'), true);
   assert.equal(isUnsafeSvgUrl('data:text/html,x'), true);
+  assert.equal(isUnsafeSvgUrl('file:///etc/passwd'), true);
   assert.equal(isUnsafeSvgUrl('https://example.com'), false);
   assert.equal(isUnsafeSvgUrl('#arrow'), false);
   assert.equal(safeErrorMessage(new Error('<img src=x onerror=alert(1)>')), '<img src=x onerror=alert(1)>');

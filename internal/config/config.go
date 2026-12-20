@@ -724,38 +724,66 @@ func (c Config) AbsDataDir() (string, error) {
 }
 
 // InitDataDir creates the standard filesystem layout and a data .gitignore without
-// removing any existing data.
+// removing any existing data. Subdirectories and .gitignore are checked for
+// symlinks so writes stay inside the configured data directory. Drafts,
+// authors and upload-job directories are private (0700).
 func InitDataDir(dataDir string) error {
 	if dataDir == "" {
 		return errors.New("data_dir is empty")
 	}
-	dirs := []string{
-		filepath.Join(dataDir, "pages"),
-		filepath.Join(dataDir, "drafts"),
-		filepath.Join(dataDir, "authors"),
-		filepath.Join(dataDir, "assets", "images"),
-		filepath.Join(dataDir, "assets", "audio"),
-		filepath.Join(dataDir, "assets", "video"),
-		filepath.Join(dataDir, "assets", "attachments"),
-		filepath.Join(dataDir, "upload-jobs", "staging"),
-		filepath.Join(dataDir, "indexes"),
+	specs := []struct {
+		rel     string
+		perm    os.FileMode
+		private bool
+	}{
+		{"pages", 0o755, false},
+		{"drafts", 0o700, true},
+		{"authors", 0o700, true},
+		{"assets/images", 0o755, false},
+		{"assets/audio", 0o755, false},
+		{"assets/video", 0o755, false},
+		{"assets/attachments", 0o755, false},
+		{"upload-jobs", 0o700, true},
+		{"upload-jobs/staging", 0o700, true},
+		{"indexes", 0o755, false},
 	}
-	for _, d := range dirs {
-		if err := os.MkdirAll(d, 0o755); err != nil {
-			return fmt.Errorf("create %s: %w", d, err)
+	for _, spec := range specs {
+		rel := filepath.FromSlash(spec.rel)
+		joined, err := fsutil.SafeJoin(dataDir, rel)
+		if err != nil {
+			return fmt.Errorf("create %s: %w", spec.rel, err)
+		}
+		if err := os.MkdirAll(joined, spec.perm); err != nil {
+			return fmt.Errorf("create %s: %w", spec.rel, err)
+		}
+		fi, err := os.Lstat(joined)
+		if err != nil {
+			return fmt.Errorf("stat %s: %w", spec.rel, err)
+		}
+		if fi.Mode()&os.ModeSymlink != 0 || !fi.IsDir() {
+			return fmt.Errorf("create %s: not a safe directory", spec.rel)
+		}
+		if spec.private {
+			if err := os.Chmod(joined, 0o700); err != nil {
+				return fmt.Errorf("chmod %s: %w", spec.rel, err)
+			}
 		}
 	}
-	for _, d := range []string{filepath.Join(dataDir, "upload-jobs"), filepath.Join(dataDir, "upload-jobs", "staging")} {
-		if err := os.Chmod(d, 0o700); err != nil {
-			return fmt.Errorf("chmod %s: %w", d, err)
-		}
+	gitignorePath, err := fsutil.SafeJoin(dataDir, ".gitignore")
+	if err != nil {
+		return fmt.Errorf("prepare .gitignore: %w", err)
 	}
-	gitignorePath := filepath.Join(dataDir, ".gitignore")
-	if _, err := os.Stat(gitignorePath); errors.Is(err, os.ErrNotExist) {
+	fi, err := os.Lstat(gitignorePath)
+	switch {
+	case errors.Is(err, os.ErrNotExist):
 		content := "# Runtime\n*.log\n*.pid\n\n# Secrets and sessions\n.env\n.env.*\nsecrets/\nsessions/\n\n# Temporary data\ntmp/\ntemp/\nupload-jobs/\n*.tmp\nlogs/\n\n# Cache and rebuildable data\ncache/\nindexes/\n\n# Drafts are excluded from Git backups by default; scripts/git-backup.sh\n# can include them with GIT_BACKUP_INCLUDE_DRAFTS=1.\ndrafts/\n"
-		if err := os.WriteFile(gitignorePath, []byte(content), 0o644); err != nil {
-			return fmt.Errorf("write %s: %w", gitignorePath, err)
+		if err := fsutil.WriteFileAtomic(gitignorePath, []byte(content), 0o644); err != nil {
+			return fmt.Errorf("write .gitignore: %w", err)
 		}
+	case err != nil:
+		return fmt.Errorf("stat .gitignore: %w", err)
+	case fi.Mode()&os.ModeSymlink != 0 || !fi.Mode().IsRegular():
+		return errors.New("prepare .gitignore: not a regular file")
 	}
 	return nil
 }

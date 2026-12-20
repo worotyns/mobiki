@@ -39,12 +39,22 @@ test('index is a reserved top-level page path segment in the editor validator', 
   assert.equal(validateWikiTarget('docs/index-guide'), true);
 });
 
-test('create and new are reserved top-level page path segments in the editor validator', () => {
+test('create/new/diff segments match the Go route reservations', () => {
   for (const reserved of ['create', 'new']) {
     assert.equal(validateWikiTarget(reserved), false, reserved);
     assert.equal(validateWikiTarget(reserved + '/foo'), false, reserved);
-    assert.equal(validateWikiTarget('foo/' + reserved), true, reserved);
+    assert.equal(validateWikiTarget('foo/' + reserved), reserved === 'new', reserved);
     assert.equal(validateWikiTarget(reserved + 'x'), true, reserved);
     assert.equal(validateWikiTarget('docs/' + reserved + '-guide'), true, reserved);
   }
+  for (const segment of ['edit', 'history', 'revisions', 'restore']) {
+    assert.equal(validateWikiTarget(segment), false, segment);
+    assert.equal(validateWikiTarget('foo/' + segment), false, segment);
+    assert.equal(validateWikiTarget('foo/' + segment + '/bar'), false, segment);
+  }
+  assert.equal(validateWikiTarget('diff'), false);
+  assert.equal(validateWikiTarget('diff/foo'), false);
+  assert.equal(validateWikiTarget('foo/diff'), true);
+  assert.equal(validateWikiTarget('foo/diff/bar'), false);
+  assert.equal(validateWikiTarget('foo/diff/1/2'), false);
 });

@@ -1,6 +1,7 @@
 package config
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -416,5 +417,64 @@ func TestPrettifySegment(t *testing.T) {
 		if got := PrettifySegment(in); got != want {
 			t.Errorf("PrettifySegment(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+func TestInitDataDirRejectsSymlinks(t *testing.T) {
+	dataDir := t.TempDir()
+	outside := t.TempDir()
+	if err := os.Symlink(outside, filepath.Join(dataDir, "drafts")); err != nil {
+		t.Fatal(err)
+	}
+	if err := InitDataDir(dataDir); err == nil {
+		t.Fatal("InitDataDir accepted a symlinked drafts directory")
+	}
+	if entries, _ := os.ReadDir(outside); len(entries) != 0 {
+		t.Fatalf("symlink target was modified: %v", entries)
+	}
+
+	// Symlinked .gitignore must neither be followed nor overwritten.
+	dataDir2 := t.TempDir()
+	outsideFile := filepath.Join(outside, "gitignore-target")
+	if err := os.Symlink(outsideFile, filepath.Join(dataDir2, ".gitignore")); err != nil {
+		t.Fatal(err)
+	}
+	if err := InitDataDir(dataDir2); err == nil {
+		t.Fatal("InitDataDir accepted a symlinked .gitignore")
+	}
+	if _, err := os.Lstat(outsideFile); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("InitDataDir wrote through .gitignore symlink: %v", err)
+	}
+
+	// Nested symlink component (assets -> outside) must be rejected too.
+	dataDir3 := t.TempDir()
+	if err := os.Symlink(outside, filepath.Join(dataDir3, "assets")); err != nil {
+		t.Fatal(err)
+	}
+	if err := InitDataDir(dataDir3); err == nil {
+		t.Fatal("InitDataDir accepted a symlinked assets directory")
+	}
+}
+
+func TestInitDataDirPrivatePermissions(t *testing.T) {
+	dir := t.TempDir()
+	if err := InitDataDir(dir); err != nil {
+		t.Fatal(err)
+	}
+	for _, rel := range []string{"drafts", "authors", "upload-jobs", "upload-jobs/staging"} {
+		fi, err := os.Lstat(filepath.Join(dir, filepath.FromSlash(rel)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if fi.Mode().Perm() != 0o700 {
+			t.Errorf("%s mode = %v, want 0700", rel, fi.Mode().Perm())
+		}
+	}
+	fi, err := os.Lstat(filepath.Join(dir, ".gitignore"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !fi.Mode().IsRegular() || fi.Mode().Perm() != 0o644 {
+		t.Errorf(".gitignore mode = %v, want regular 0644", fi.Mode().Perm())
 	}
 }

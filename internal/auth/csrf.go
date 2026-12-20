@@ -7,7 +7,13 @@ import (
 	"time"
 )
 
-const csrfHeaderName = "X-CSRF-Token"
+const (
+	csrfHeaderName = "X-CSRF-Token"
+	// maxCSRFMultipartMemory bounds in-memory buffering when a multipart
+	// request authenticates CSRF via the csrf_token form field. Larger parts
+	// spill to temporary files (and asset uploads normally use the header).
+	maxCSRFMultipartMemory = 1 << 20
+)
 
 // ClearCSRFCookie instructs the browser to delete the anonymous CSRF cookie.
 func (s *Service) ClearCSRFCookie(w http.ResponseWriter) {
@@ -98,7 +104,7 @@ func VerifyCSRF(r *http.Request, sess *Session) bool {
 			// The header is preferred for multipart uploads, but also accept a
 			// multipart form field when the request has not been parsed yet.
 			if r.MultipartForm == nil && r.Body != nil {
-				_ = r.ParseMultipartForm(32 << 20)
+				_ = r.ParseMultipartForm(maxCSRFMultipartMemory)
 			}
 		} else if r.PostForm == nil && r.Body != nil {
 			_ = r.ParseForm()

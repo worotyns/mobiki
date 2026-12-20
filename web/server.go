@@ -297,12 +297,15 @@ func (s *Server) withSession(next http.Handler) http.Handler {
 func (s *Server) withRateLimit(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if s.authLimiter != nil && strings.HasPrefix(r.URL.Path, "/api/auth/") {
+			// ClientIP intentionally ignores X-Forwarded-For / Forwarded so a
+			// client cannot evade the limiter by spoofing headers.
 			ip := auth.ClientIP(r)
 			if ip == "" {
 				ip = "unknown"
 			}
 			allowed, retry := s.authLimiter.AllowWithRetry(ip)
 			if !allowed {
+				s.logger.Warn("web: auth rate limit exceeded", "path", r.URL.Path)
 				secs := int((retry + time.Second - 1) / time.Second)
 				if secs < 1 {
 					secs = 1
@@ -321,7 +324,16 @@ func (s *Server) withCSRF(next http.Handler) http.Handler {
 		// /mcp is a token-authenticated JSON-RPC API (Bearer header, no
 		// cookies) and /healthz is public; neither uses CSRF tokens.
 		if r.Method == http.MethodPost && r.URL.Path != "/healthz" && r.URL.Path != "/mcp" {
-			if !s.auth.VerifyCSRF(r, s.currentSession(r)) {
+			sess := s.currentSession(r)
+			// /api/assets allows a large streaming body. Anonymous requests
+			// cannot use the multipart form-field CSRF fallback, so reject them
+			// before the body is parsed (prevents unauthenticated memory/disk
+			// exhaustion via ParseMultipartForm/ParseForm on a huge body).
+			if r.URL.Path == "/api/assets" && sess == nil && r.Header.Get("X-CSRF-Token") == "" {
+				writeJSONError(w, http.StatusForbidden, "Invalid CSRF token", "invalid_csrf")
+				return
+			}
+			if !s.auth.VerifyCSRF(r, sess) {
 				if strings.HasPrefix(r.URL.Path, "/api/") {
 					writeJSONError(w, http.StatusForbidden, "Invalid CSRF token", "invalid_csrf")
 					return
@@ -356,6 +368,9 @@ func (s *Server) currentAuthor(r *http.Request) *auth.Author {
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	if w.Header().Get("Cache-Control") == "" {
+		w.Header().Set("Cache-Control", "no-store")
+	}
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(v)
 }
@@ -494,11 +509,22 @@ func safeNext(raw string) string {
 	if strings.HasPrefix(raw, "//") || !strings.HasPrefix(raw, "/") {
 		return "/"
 	}
-	if strings.ContainsAny(raw, "\\\r\n\x00") {
+	if strings.ContainsAny(raw, "\\\r\n\t\x00 ") {
 		return "/"
 	}
 	u, err := url.Parse(raw)
 	if err != nil || u.Scheme != "" || u.Host != "" {
+		return "/"
+	}
+	// Decode percent-encoding once as well: encoded slashes, backslashes or
+	// controls must not turn a local path into a protocol-relative target in
+	// browsers or intermediate proxies.
+	decoded, err := url.PathUnescape(raw)
+	if err != nil || strings.HasPrefix(decoded, "//") || strings.ContainsAny(decoded, "\\\r\n\t\x00") {
+		return "/"
+	}
+	du, err := url.Parse(decoded)
+	if err != nil || du.Scheme != "" || du.Host != "" || !strings.HasPrefix(du.Path, "/") || strings.HasPrefix(du.Path, "//") {
 		return "/"
 	}
 	return raw

@@ -3,7 +3,7 @@
 # --- Build stage -------------------------------------------------------------
 # The editor bundle (web/static/js/editor.bundle.js) is committed, so Node.js
 # is intentionally not part of the image build.
-FROM golang:1.26-alpine AS build
+FROM golang:1.27.5-alpine AS build
 
 # Version baked into the binary (release workflow passes the git tag).
 ARG VERSION=dev

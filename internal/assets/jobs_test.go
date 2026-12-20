@@ -395,3 +395,70 @@ func TestUploadJobCleanupExpiredAndOrphans(t *testing.T) {
 		t.Fatalf("expired ready job = %v, want ErrJobNotFound", err)
 	}
 }
+
+func TestUploadJobRejectsSymlinkedJobAndStagingFiles(t *testing.T) {
+	store, dataDir := newTestStore(t, 0)
+	m, err := NewJobManager(dataDir, store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	outside := t.TempDir()
+	outsideJob := filepath.Join(outside, "outside.json")
+	valid := []byte(`{"schema_version":1,"id":"job-aaaaaaaaaaaa","status":"ready","owner_id":"author-1","filename":"x.png","size":1}`)
+	if err := os.WriteFile(outsideJob, valid, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	jobID := "job-aaaaaaaaaaaa"
+	if err := os.Symlink(outsideJob, filepath.Join(dataDir, "upload-jobs", jobID+".json")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.LoadJob(jobID); err == nil {
+		t.Fatal("LoadJob followed a symlinked job file")
+	}
+	if _, err := m.LoadJobForOwner(jobID, "author-1"); err == nil {
+		t.Fatal("LoadJobForOwner followed a symlinked job file")
+	}
+
+	// Symlinked staging file is rejected by path validation and cannot be
+	// opened or removed through the manager.
+	outsideStaging := filepath.Join(outside, "staging.part")
+	if err := os.WriteFile(outsideStaging, pngBytes, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	stageID := "job-bbbbbbbbbbbb"
+	if err := os.Symlink(outsideStaging, filepath.Join(dataDir, "upload-jobs", "staging", stageID+".part")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.StagingPath(stageID); err == nil {
+		t.Fatal("StagingPath accepted a symlinked staging file")
+	}
+	if _, _, err := m.NewStagingFile(stageID); err == nil {
+		t.Fatal("NewStagingFile accepted a symlinked staging file")
+	}
+	if _, err := os.Stat(outsideStaging); err != nil {
+		t.Fatalf("outside staging file was touched: %v", err)
+	}
+
+	// Non-regular job file (directory) is rejected as corrupt, not read.
+	dirID := "job-cccccccccccc"
+	if err := os.Mkdir(filepath.Join(dataDir, "upload-jobs", dirID+".json"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.LoadJob(dirID); !errors.Is(err, ErrJobCorrupt) {
+		t.Fatalf("LoadJob directory = %v, want ErrJobCorrupt", err)
+	}
+}
+
+func TestNewJobManagerRejectsSymlinkedRoots(t *testing.T) {
+	store, dataDir := newTestStore(t, 0)
+	if err := os.RemoveAll(filepath.Join(dataDir, "upload-jobs")); err != nil {
+		t.Fatal(err)
+	}
+	outside := t.TempDir()
+	if err := os.Symlink(outside, filepath.Join(dataDir, "upload-jobs")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := NewJobManager(dataDir, store); err == nil {
+		t.Fatal("NewJobManager accepted a symlinked upload-jobs directory")
+	}
+}

@@ -140,13 +140,17 @@ func (s *Service) saveCacheBestEffort(idx *index.Index) {
 		s.logger.Warn("wiki: export index cache failed", "error", err)
 		return
 	}
-	dir := filepath.Join(s.dataDir, "indexes")
 	for _, name := range []string{"pages.json", "search.json", "backlinks.json", "authors.json"} {
 		data, ok := files[name]
 		if !ok {
 			continue
 		}
-		if err := fsutil.WriteFileAtomic(filepath.Join(dir, name), data, 0o644); err != nil {
+		path, err := fsutil.SafeJoin(s.dataDir, filepath.Join("indexes", name))
+		if err != nil {
+			s.logger.Warn("wiki: unsafe index cache path", "file", name, "error", err)
+			continue
+		}
+		if err := fsutil.WriteFileAtomic(path, data, 0o644); err != nil {
 			s.logger.Warn("wiki: write index cache failed", "file", name, "error", err)
 		}
 	}

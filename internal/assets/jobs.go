@@ -158,11 +158,26 @@ func (m *JobManager) jobPath(jobID string) (string, error) {
 	if !ValidJobID(jobID) {
 		return "", fmt.Errorf("%w: invalid job id", ErrJobNotFound)
 	}
-	return filepath.Join(m.jobsDir, jobID+".json"), nil
+	p, err := fsutil.SafeJoin(m.jobsDir, jobID+".json")
+	if err != nil {
+		return "", fmt.Errorf("%w: unsafe job path: %v", ErrJobNotFound, err)
+	}
+	return p, nil
 }
 
 func (m *JobManager) claimPath(jobID string) string {
 	return filepath.Join(m.jobsDir, jobID+".claim")
+}
+
+func (m *JobManager) safeClaimPath(jobID string) (string, error) {
+	if !ValidJobID(jobID) {
+		return "", fmt.Errorf("%w: invalid job id", ErrJobNotFound)
+	}
+	p, err := fsutil.SafeJoin(m.jobsDir, jobID+".claim")
+	if err != nil {
+		return "", fmt.Errorf("%w: unsafe job claim path: %v", ErrJobNotFound, err)
+	}
+	return p, nil
 }
 
 // StagingPath returns the staging file path for jobID.
@@ -170,7 +185,11 @@ func (m *JobManager) StagingPath(jobID string) (string, error) {
 	if !ValidJobID(jobID) {
 		return "", fmt.Errorf("%w: invalid job id", ErrJobNotFound)
 	}
-	return filepath.Join(m.stagingDir, jobID+".part"), nil
+	p, err := fsutil.SafeJoin(m.jobsDir, filepath.Join("staging", jobID+".part"))
+	if err != nil {
+		return "", fmt.Errorf("%w: unsafe staging path: %v", ErrInvalidID, err)
+	}
+	return p, nil
 }
 
 // NewStagingFile creates an exclusive 0600 staging file for jobID.
@@ -259,6 +278,16 @@ func (m *JobManager) LoadJob(jobID string) (*UploadJob, error) {
 	jp, err := m.jobPath(jobID)
 	if err != nil {
 		return nil, err
+	}
+	fi, err := os.Lstat(jp)
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil, fmt.Errorf("%w: %s", ErrJobNotFound, jobID)
+		}
+		return nil, fmt.Errorf("assets: stat upload job: %w", err)
+	}
+	if fi.Mode()&os.ModeSymlink != 0 || !fi.Mode().IsRegular() {
+		return nil, fmt.Errorf("%w: upload job is not a regular file", ErrJobCorrupt)
 	}
 	data, err := os.ReadFile(jp)
 	if err != nil {
@@ -359,7 +388,10 @@ func (m *JobManager) listJobs() ([]*UploadJob, error) {
 }
 
 func (m *JobManager) claimJob(jobID string) (bool, error) {
-	cp := m.claimPath(jobID)
+	cp, err := m.safeClaimPath(jobID)
+	if err != nil {
+		return false, err
+	}
 	f, err := os.OpenFile(cp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		if errors.Is(err, fs.ErrExist) {
@@ -384,7 +416,11 @@ func (m *JobManager) claimJob(jobID string) (bool, error) {
 }
 
 func (m *JobManager) releaseClaim(jobID string) {
-	_ = os.Remove(m.claimPath(jobID))
+	cp, err := m.safeClaimPath(jobID)
+	if err != nil {
+		return
+	}
+	_ = os.Remove(cp)
 }
 
 func processAlive(pid int) bool {
@@ -403,7 +439,14 @@ func processAlive(pid int) bool {
 }
 
 func (m *JobManager) claimIsStale(jobID string) bool {
-	cp := m.claimPath(jobID)
+	cp, err := m.safeClaimPath(jobID)
+	if err != nil {
+		return true
+	}
+	fi, statErr := os.Lstat(cp)
+	if statErr != nil || fi.Mode()&os.ModeSymlink != 0 || !fi.Mode().IsRegular() {
+		return true
+	}
 	data, err := os.ReadFile(cp)
 	if err != nil {
 		return true
@@ -413,8 +456,7 @@ func (m *JobManager) claimIsStale(jobID string) bool {
 	if len(lines) > 0 {
 		pid, _ = strconv.Atoi(strings.TrimSpace(lines[0]))
 	}
-	fi, err := os.Stat(cp)
-	if err == nil && time.Since(fi.ModTime()) > staleClaimAge {
+	if time.Since(fi.ModTime()) > staleClaimAge {
 		return true
 	}
 	if pid <= 0 {
@@ -460,7 +502,11 @@ func (m *JobManager) Recover() error {
 	for _, job := range jobs {
 		switch job.Status {
 		case JobStatusProcessing:
-			if _, err := os.Lstat(m.claimPath(job.ID)); errors.Is(err, fs.ErrNotExist) {
+			cp, cpErr := m.safeClaimPath(job.ID)
+			if cpErr != nil {
+				return cpErr
+			}
+			if _, err := os.Lstat(cp); errors.Is(err, fs.ErrNotExist) {
 				if err := m.recoverInterruptedJob(job); err != nil {
 					return err
 				}

@@ -133,8 +133,14 @@ require_restic_env() {
     perms="$(stat -c '%a' "${RESTIC_PASSWORD_FILE}" 2>/dev/null || stat -f '%Lp' "${RESTIC_PASSWORD_FILE}" 2>/dev/null || true)"
     case "${perms}" in
       [0-7]00|'') ;;
-      *) warn "RESTIC_PASSWORD_FILE has permissions ${perms}; recommended: chmod 600 ${RESTIC_PASSWORD_FILE}" ;;
+      *) die "RESTIC_PASSWORD_FILE must be private (mode ${perms}); run: chmod 600 ${RESTIC_PASSWORD_FILE}" ;;
     esac
+  fi
+  if [[ -n "${RESTIC_HOST:-}" && "${RESTIC_HOST}" == -* ]]; then
+    die "RESTIC_HOST must not start with '-'"
+  fi
+  if [[ -n "${RESTIC_TAG:-}" && "${RESTIC_TAG}" == -* ]]; then
+    die "RESTIC_TAG must not start with '-'"
   fi
 }
 
@@ -158,17 +164,24 @@ prepare_targets() {
 
   local config_file="${MOBIKI_CONFIG_FILE-config.json}"
   local include_config=0
+  local config_abs=""
   if [[ -n "${config_file}" ]]; then
     if [[ -f "${config_file}" ]]; then
+      local config_dir=""
+      config_dir="$(cd -- "$(dirname -- "${config_file}")" && pwd -P)" ||
+        die "cannot resolve config file directory: ${config_file}"
+      config_abs="${config_dir}/$(basename -- "${config_file}")"
       include_config=1
     else
       warn "config file not found: ${config_file}; continuing without it (set MOBIKI_CONFIG_FILE or set it to empty to skip)"
     fi
   fi
 
-  TARGETS=("${data_dir}")
+  # Absolute targets always start with '/', so a directory or config named
+  # like an option (for example '-x') can never be parsed as a restic flag.
+  TARGETS=("${data_abs}")
   if [[ "${include_config}" -eq 1 ]]; then
-    TARGETS+=("${config_file}")
+    TARGETS+=("${config_abs}")
   fi
 
   EXCLUDES=(

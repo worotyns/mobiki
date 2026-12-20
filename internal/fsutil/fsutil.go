@@ -35,6 +35,11 @@ var (
 	}
 	reservedActionSegments = map[string]struct{}{
 		"edit": {}, "history": {}, "revisions": {}, "restore": {},
+		// /{path}/create is an action route; reserve it everywhere so page
+		// paths stay unambiguous. "diff" is handled separately because
+		// /{path}/diff/{from}/{to} only conflicts when diff is not the final
+		// segment (existing pages such as legacy/diff remain valid).
+		"create": {},
 	}
 )
 
@@ -73,6 +78,9 @@ func NormalizePagePath(raw string) (string, error) {
 			}
 		}
 		if _, ok := reservedActionSegments[seg]; ok {
+			return "", fmt.Errorf("%w: %q is a reserved path segment", ErrInvalidPath, seg)
+		}
+		if seg == "diff" && (i == 0 || i < len(segments)-1) {
 			return "", fmt.Errorf("%w: %q is a reserved path segment", ErrInvalidPath, seg)
 		}
 	}

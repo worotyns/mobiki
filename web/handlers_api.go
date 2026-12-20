@@ -206,8 +206,10 @@ func (s *Server) writeAuthError(w http.ResponseWriter, r *http.Request, err erro
 		errors.Is(err, auth.ErrCeremonyAuthorMismatch):
 		writeJSONError(w, http.StatusBadRequest, "Invalid or expired ceremony", "invalid_ceremony")
 	case errors.Is(err, auth.ErrAuthenticationFailed):
+		s.logger.Warn("web: authentication failed", "method", r.Method, "path", r.URL.Path)
 		writeJSONError(w, http.StatusUnauthorized, "Authentication failed", "authentication_failed")
 	case errors.Is(err, auth.ErrRegistrationFailed):
+		s.logger.Warn("web: passkey registration failed", "method", r.Method, "path", r.URL.Path)
 		writeJSONError(w, http.StatusBadRequest, "Passkey registration failed", "registration_failed")
 	case errors.Is(err, auth.ErrAuthorExists):
 		writeJSONError(w, http.StatusConflict, "Author already exists", "author_exists")
@@ -233,7 +235,8 @@ func (s *Server) handleAPIHeartbeat(w http.ResponseWriter, r *http.Request) {
 	if !s.allow(w, r, http.MethodPost) {
 		return
 	}
-	if _, ok := s.requireAuthorJSON(w, r); !ok {
+	author, ok := s.requireAuthorJSON(w, r)
+	if !ok {
 		return
 	}
 	var req heartbeatRequest
@@ -241,7 +244,7 @@ func (s *Server) handleAPIHeartbeat(w http.ResponseWriter, r *http.Request) {
 		s.handleJSONDecodeError(w, r, err)
 		return
 	}
-	expires, err := s.wiki.Heartbeat(req.PageID, req.Token)
+	expires, err := s.wiki.HeartbeatForAuthor(author.AuthorID, req.PageID, req.Token)
 	if err != nil {
 		s.writeWikiError(w, r, err)
 		return
@@ -651,6 +654,9 @@ func (s *Server) handleAsset(w http.ResponseWriter, r *http.Request) {
 	h.Set("Cache-Control", "public, max-age=31536000, immutable")
 	h.Set("Content-Disposition", formatContentDisposition(disposition, meta.Filename))
 	h.Set("X-Content-Type-Options", "nosniff")
+	// Asset responses never need scripts or subresources; if a user opens one
+	// directly, sandbox it instead of inheriting the application CSP.
+	h.Set("Content-Security-Policy", "default-src 'none'; sandbox")
 	w.WriteHeader(http.StatusOK)
 	if r.Method == http.MethodHead {
 		return

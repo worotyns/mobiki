@@ -151,7 +151,7 @@ INCLUDE_ASSETS="$(parse_bool GIT_BACKUP_INCLUDE_ASSETS "$INCLUDE_ASSETS_RAW")"
 
 command -v git >/dev/null 2>&1 || fail "git is required but was not found in PATH"
 [ -d "$DATA_DIR" ] || fail "data directory not found: $DATA_DIR"
-DATA_DIR_ABS="$(cd "$DATA_DIR" && pwd -P)"
+DATA_DIR_ABS="$(cd -- "$DATA_DIR" && pwd -P)"
 [ -n "$BRANCH" ] || fail "GIT_BRANCH must not be empty"
 git check-ref-format --branch "$BRANCH" >/dev/null 2>&1 ||
 	fail "invalid branch name: $BRANCH"
@@ -189,6 +189,22 @@ fi
 
 git_data config user.name "$USER_NAME"
 git_data config user.email "$USER_EMAIL"
+
+if [ -n "$REMOTE_URL" ]; then
+	# Refuse credentials embedded in an HTTP(S) remote URL: git error output
+	# could otherwise echo them into logs. Use GIT_ASKPASS or SSH instead.
+	case "$REMOTE_URL" in
+	http://*:*@* | https://*:*@*)
+		fail "GIT_REMOTE_URL must not embed credentials; use GIT_ASKPASS (GIT_HTTPS_TOKEN) or SSH"
+		;;
+	esac
+	case "$REMOTE_URL" in
+	*"
+"* | *"	"*)
+		fail "GIT_REMOTE_URL must not contain control characters"
+		;;
+	esac
+fi
 
 if [ -n "$REMOTE_URL" ]; then
 	if existing_url="$(git_data remote get-url origin 2>/dev/null)"; then

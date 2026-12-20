@@ -6,6 +6,8 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -153,8 +155,8 @@ func TestBeginRegistrationOptions(t *testing.T) {
 		t.Fatalf("challenge too short: %d", len(creation.Response.Challenge))
 	}
 	sel := creation.Response.AuthenticatorSelection
-	if sel.UserVerification != protocol.VerificationPreferred {
-		t.Fatalf("userVerification = %q, want preferred", sel.UserVerification)
+	if sel.UserVerification != protocol.VerificationRequired {
+		t.Fatalf("userVerification = %q, want required", sel.UserVerification)
 	}
 	if sel.ResidentKey != protocol.ResidentKeyRequirementRequired {
 		t.Fatalf("residentKey = %q, want required", sel.ResidentKey)
@@ -235,8 +237,8 @@ func TestBeginDiscoverableLoginOptions(t *testing.T) {
 	if len(assertion.Response.Challenge) < 16 {
 		t.Fatalf("challenge too short")
 	}
-	if assertion.Response.UserVerification != protocol.VerificationPreferred {
-		t.Fatalf("userVerification = %q", assertion.Response.UserVerification)
+	if assertion.Response.UserVerification != protocol.VerificationRequired {
+		t.Fatalf("userVerification = %q, want required", assertion.Response.UserVerification)
 	}
 	if len(assertion.Response.AllowedCredentials) != 0 {
 		t.Fatalf("discoverable login should not restrict credentials: %v", assertion.Response.AllowedCredentials)
@@ -485,5 +487,47 @@ func TestDestroyRequestSessionRotationHelper(t *testing.T) {
 	svc.destroyRequestSession(req)
 	if _, ok := svc.ValidateSession(token); ok {
 		t.Fatal("request session was not destroyed")
+	}
+}
+
+func TestNewServiceRejectsSymlinkedAuthorsDirAndUsesPrivateDir(t *testing.T) {
+	dir := t.TempDir()
+	outside := t.TempDir()
+	if err := os.Symlink(outside, filepath.Join(dir, "authors")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := NewService(Config{DataDir: dir, BaseURL: "http://localhost:8080"}); err == nil {
+		t.Fatal("NewService accepted a symlinked authors directory")
+	}
+	if entries, _ := os.ReadDir(outside); len(entries) != 0 {
+		t.Fatalf("symlink target was modified: %v", entries)
+	}
+
+	dir2 := t.TempDir()
+	svc, err := NewService(Config{DataDir: dir2, BaseURL: "http://localhost:8080"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fi, err := os.Lstat(svc.authorsDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fi.Mode().Perm() != 0o700 {
+		t.Fatalf("authors dir mode = %v, want 0700", fi.Mode().Perm())
+	}
+}
+
+func TestValidateAssertedCredentialRejectsCloneWarning(t *testing.T) {
+	okCred := testCredential(1)
+	if err := validateAssertedCredential(&okCred); err != nil {
+		t.Fatalf("valid credential rejected: %v", err)
+	}
+	if err := validateAssertedCredential(nil); !errors.Is(err, ErrAuthenticationFailed) {
+		t.Fatalf("nil credential error = %v", err)
+	}
+	clone := testCredential(1)
+	clone.Authenticator.CloneWarning = true
+	if err := validateAssertedCredential(&clone); !errors.Is(err, ErrAuthenticationFailed) {
+		t.Fatalf("clone warning credential error = %v, want ErrAuthenticationFailed", err)
 	}
 }

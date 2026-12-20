@@ -36,7 +36,7 @@ func NewDraftStore(dataDir string) (*DraftStore, error) {
 		return nil, err
 	}
 	draftsRoot := filepath.Join(abs, "drafts")
-	if err := os.MkdirAll(draftsRoot, 0o755); err != nil {
+	if err := os.MkdirAll(draftsRoot, 0o700); err != nil {
 		return nil, err
 	}
 	fi, err := os.Lstat(draftsRoot)
@@ -48,6 +48,9 @@ func NewDraftStore(dataDir string) (*DraftStore, error) {
 	}
 	if !fi.IsDir() {
 		return nil, fmt.Errorf("storage: %s is not a directory", draftsRoot)
+	}
+	if err := os.Chmod(draftsRoot, 0o700); err != nil {
+		return nil, err
 	}
 	return &DraftStore{dataDir: abs, draftsRoot: draftsRoot}, nil
 }
@@ -198,7 +201,7 @@ func (s *DraftStore) SaveDraft(d model.Draft) error {
 	if err != nil {
 		return err
 	}
-	return fsutil.WriteJSONAtomic(path, d, 0o644)
+	return fsutil.WriteJSONAtomic(path, d, 0o600)
 }
 
 // DeleteDraft removes a draft. Deleting a missing draft is not an error.

@@ -30,6 +30,17 @@ const FORBIDDEN_SVG_TAGS = new Set([
   'img',
   'picture',
   'source',
+  // Embedded HTML and declarative animation can smuggle handlers or URLs.
+  'foreignobject',
+  'animate',
+  'animatemotion',
+  'animatetransform',
+  'set',
+  'discard',
+  'handler',
+  'listener',
+  // SVG filters can load remote resources through href.
+  'feimage',
 ]);
 
 export function detectDarkTheme(win) {
@@ -91,8 +102,15 @@ export function isUnsafeSvgUrl(value) {
   return (
     compact.startsWith('javascript:') ||
     compact.startsWith('vbscript:') ||
-    compact.startsWith('data:')
+    compact.startsWith('data:') ||
+    compact.startsWith('file:')
   );
+}
+
+function isSafeLocalSvgHref(value) {
+  if (typeof value !== 'string') return false;
+  const trimmed = value.trim();
+  return /^#[A-Za-z0-9_.:-]+$/.test(trimmed);
 }
 
 function hasUnsafeCss(text) {
@@ -100,7 +118,9 @@ function hasUnsafeCss(text) {
   const lower = text.toLowerCase();
   if (
     text.includes('</') ||
+    text.includes('\\') ||
     lower.includes('@import') ||
+    lower.includes('@font-face') ||
     lower.includes('expression(') ||
     lower.includes('javascript:') ||
     lower.includes('behavior:') ||
@@ -108,11 +128,19 @@ function hasUnsafeCss(text) {
   ) {
     return true;
   }
-  const urlRe = /url\s*\(([^)]*)\)/gi;
-  let match;
-  while ((match = urlRe.exec(text)) !== null) {
-    const raw = match[1].trim().replace(/^['"]|['"]$/g, '');
+  let from = 0;
+  for (;;) {
+    const start = lower.indexOf('url(', from);
+    if (start === -1) break;
+    const end = lower.indexOf(')', start + 4);
+    if (end === -1) return true;
+    const raw = text
+      .slice(start + 4, end)
+      .trim()
+      .replace(/^["']|["']$/g, '')
+      .trim();
     if (!raw.startsWith('#')) return true;
+    from = end + 1;
   }
   return false;
 }
@@ -152,7 +180,15 @@ export function sanitizeSvgElement(root) {
           if (hasUnsafeCss(value)) element.removeAttribute(name);
           continue;
         }
-        if (tagName === 'a' && (lower === 'href' || lower === 'xlink:href')) {
+        if (lower === 'href' || lower === 'xlink:href' || lower.endsWith(':href')) {
+          // Links are stripped entirely; other hrefs (for example <use>) may
+          // only reference a fragment local to the SVG document.
+          if (tagName === 'a' || !isSafeLocalSvgHref(value)) {
+            element.removeAttribute(name);
+          }
+          continue;
+        }
+        if (lower === 'src' || lower === 'srcdoc') {
           element.removeAttribute(name);
           continue;
         }

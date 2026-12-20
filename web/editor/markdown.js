@@ -44,7 +44,7 @@ const RESERVED_TOP_SEGMENTS = new Set([
   'favicon.ico', 'manifest.webmanifest', 'sw.js',
 ]);
 const RESERVED_ACTION_SEGMENTS = new Set([
-  'edit', 'history', 'revisions', 'restore',
+  'edit', 'history', 'revisions', 'restore', 'create',
 ]);
 
 const SUPPORTED_BLOCKS = new Set([
@@ -288,6 +288,9 @@ export function validateWikiTarget(target) {
     if (!WIKI_SEGMENT_RE.test(seg)) return false;
     if (i === 0 && RESERVED_TOP_SEGMENTS.has(seg)) return false;
     if (RESERVED_ACTION_SEGMENTS.has(seg)) return false;
+    // /{path}/diff/{from}/{to} only collides when diff is not the final
+    // segment; existing page paths such as legacy/diff stay valid.
+    if (seg === 'diff' && (i === 0 || i < segments.length - 1)) return false;
   }
   return true;
 }

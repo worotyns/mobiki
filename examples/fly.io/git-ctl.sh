@@ -15,7 +15,9 @@ if [ -z "${GIT_SSH_KEY_FILE:-}" ] && [ -f "$SECRETS_DIR/git_ssh_key" ]; then
 fi
 
 if [ -z "${GIT_SSH_COMMAND:-}" ] && [ -n "${GIT_SSH_KEY_FILE:-}" ] && [ -f "$SECRETS_DIR/git_known_hosts" ]; then
-	GIT_SSH_COMMAND="ssh -i '${GIT_SSH_KEY_FILE}' -o IdentitiesOnly=yes -o UserKnownHostsFile='${SECRETS_DIR}/git_known_hosts' -o StrictHostKeyChecking=yes"
+	escaped_key_file="$(printf '%s' "$GIT_SSH_KEY_FILE" | sed "s/'/'\\\\''/g")"
+	escaped_known_hosts="$(printf '%s' "${SECRETS_DIR}/git_known_hosts" | sed "s/'/'\\\\''/g")"
+	GIT_SSH_COMMAND="ssh -i '$escaped_key_file' -o IdentitiesOnly=yes -o UserKnownHostsFile='$escaped_known_hosts' -o StrictHostKeyChecking=yes"
 	export GIT_SSH_COMMAND
 fi
 

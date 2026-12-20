@@ -26,5 +26,8 @@
   "devDependencies": {
     "esbuild": "^0.28.2",
     "playwright-core": "^1.66.1"
+  },
+  "overrides": {
+    "katex": "^0.18.2"
   }
 }

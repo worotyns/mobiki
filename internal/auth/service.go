@@ -146,7 +146,9 @@ func NewService(cfg Config) (*Service, error) {
 		AuthenticatorSelection: protocol.AuthenticatorSelection{
 			ResidentKey:        protocol.ResidentKeyRequirementRequired,
 			RequireResidentKey: protocol.ResidentKeyRequired(),
-			UserVerification:   protocol.VerificationPreferred,
+			// Passkeys must verify the user (PIN, biometric or device unlock);
+			// do not accept mere presence-only assertions.
+			UserVerification: protocol.VerificationRequired,
 		},
 	})
 	if err != nil {
@@ -154,8 +156,8 @@ func NewService(cfg Config) (*Service, error) {
 	}
 
 	authorsDir := filepath.Join(dataDir, "authors")
-	if err := os.MkdirAll(authorsDir, 0o755); err != nil {
-		return nil, fmt.Errorf("auth: create authors directory: %w", err)
+	if err := ensurePrivateAuthorsDir(authorsDir); err != nil {
+		return nil, err
 	}
 
 	now := cfg.Now
@@ -193,6 +195,26 @@ func NewService(cfg Config) (*Service, error) {
 	// files so tokens survive process restarts.
 	s.rebuildMCPTokenIndex()
 	return s, nil
+}
+
+// ensurePrivateAuthorsDir creates the authors directory with private
+// permissions and refuses a symlinked or non-directory path so credentials and
+// token hashes cannot be redirected outside the data directory.
+func ensurePrivateAuthorsDir(dir string) error {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return fmt.Errorf("auth: create authors directory: %w", err)
+	}
+	fi, err := os.Lstat(dir)
+	if err != nil {
+		return fmt.Errorf("auth: stat authors directory: %w", err)
+	}
+	if fi.Mode()&os.ModeSymlink != 0 || !fi.IsDir() {
+		return fmt.Errorf("auth: authors directory %q is not a safe directory", dir)
+	}
+	if err := os.Chmod(dir, 0o700); err != nil {
+		return fmt.Errorf("auth: chmod authors directory: %w", err)
+	}
+	return nil
 }
 
 func parseBaseURL(raw string) (rpID, origin string, isHTTPS bool, err error) {
@@ -361,7 +383,7 @@ func (s *Service) FinishRegistration(ceremonyID string, r *http.Request) (*Autho
 // BeginDiscoverableLogin starts a usernameless (discoverable passkey) login.
 func (s *Service) BeginDiscoverableLogin() (*protocol.CredentialAssertion, string, error) {
 	assertion, sessionData, err := s.wa.BeginDiscoverableLogin(
-		webauthn.WithUserVerification(protocol.VerificationPreferred),
+		webauthn.WithUserVerification(protocol.VerificationRequired),
 	)
 	if err != nil {
 		return nil, "", fmt.Errorf("auth: begin login: %w", err)
@@ -371,6 +393,16 @@ func (s *Service) BeginDiscoverableLogin() (*protocol.CredentialAssertion, strin
 		return nil, "", err
 	}
 	return assertion, ceremonyID, nil
+}
+
+// validateAssertedCredential rejects a credential whose stored signature
+// counter did not advance (the WebAuthn library marks this as CloneWarning).
+// The counter update itself is persisted by replaceCredentialAndGet.
+func validateAssertedCredential(cred *webauthn.Credential) error {
+	if cred == nil || cred.Authenticator.CloneWarning {
+		return ErrAuthenticationFailed
+	}
+	return nil
 }
 
 // FinishDiscoverableLogin consumes a login ceremony, locates the author by the
@@ -407,6 +439,9 @@ func (s *Service) FinishDiscoverableLogin(ceremonyID string, r *http.Request) (*
 	}
 	if !bytes.Equal(user.WebAuthnID(), []byte(found.AuthorID)) {
 		return nil, nil, "", ErrAuthenticationFailed
+	}
+	if err := validateAssertedCredential(credential); err != nil {
+		return nil, nil, "", err
 	}
 	updated, err := s.replaceCredentialAndGet(found.AuthorID, *credential)
 	if err != nil {

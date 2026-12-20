@@ -442,8 +442,22 @@ func (s *Service) LockStatusByPath(path string) (LockInfo, bool) {
 }
 
 // Heartbeat validates an active lock and token and returns the current expiry.
-// It never extends the TTL.
+// It never extends the TTL. Author binding is checked by
+// HeartbeatForAuthor; this helper checks only the lock token.
 func (s *Service) Heartbeat(pageID, token string) (time.Time, error) {
+	return s.heartbeat("", pageID, token)
+}
+
+// HeartbeatForAuthor validates an active lock, its token and that the lock
+// belongs to authorID. It never extends the TTL.
+func (s *Service) HeartbeatForAuthor(authorID, pageID, token string) (time.Time, error) {
+	if strings.TrimSpace(authorID) == "" {
+		return time.Time{}, fmt.Errorf("%w: author id is required", ErrForbidden)
+	}
+	return s.heartbeat(authorID, pageID, token)
+}
+
+func (s *Service) heartbeat(authorID, pageID, token string) (time.Time, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := s.now()
@@ -457,6 +471,9 @@ func (s *Service) Heartbeat(pageID, token string) (time.Time, error) {
 	}
 	if !tokenMatches(entry.tokenHash, token) {
 		return time.Time{}, fmt.Errorf("%w: lock token does not match", ErrInvalidToken)
+	}
+	if authorID != "" && entry.info.AuthorID != authorID {
+		return time.Time{}, fmt.Errorf("%w: lock belongs to another author", ErrForbidden)
 	}
 	return entry.info.ExpiresAt, nil
 }

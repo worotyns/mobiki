@@ -1279,6 +1279,7 @@ func (s *Server) handleGenerateMCPTokenForm(w http.ResponseWriter, r *http.Reque
 		s.renderAuthorProfileWithMCP(w, r, authorID, status, "", "", state)
 		return
 	}
+	s.logger.Info("web: mcp token created", "author_id", author.AuthorID, "token_id", meta.ID)
 	state := &authorMCPState{
 		Name:     meta.Name,
 		Scopes:   append([]string{}, meta.Scopes...),
@@ -1313,6 +1314,7 @@ func (s *Server) handleRevokeMCPTokenForm(w http.ResponseWriter, r *http.Request
 		}
 		return
 	}
+	s.logger.Info("web: mcp token revoked", "author_id", author.AuthorID, "token_id", tokenID)
 	http.Redirect(w, r, "/author/"+url.PathEscape(authorID)+"?mcp_revoked=1", http.StatusSeeOther)
 }
 

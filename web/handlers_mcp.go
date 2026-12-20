@@ -71,6 +71,7 @@ func (s *Server) handleAPIMCPTokenCreate(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	snippet := s.mcpConfigSnippet(plaintext)
+	s.logger.Info("web: mcp token created", "author_id", author.AuthorID, "token_id", meta.ID)
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Pragma", "no-cache")
 	writeJSON(w, http.StatusCreated, map[string]any{
@@ -106,6 +107,7 @@ func (s *Server) handleAPIMCPTokenRevoke(w http.ResponseWriter, r *http.Request,
 		}
 		return
 	}
+	s.logger.Info("web: mcp token revoked", "author_id", author.AuthorID, "token_id", tokenID)
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Pragma", "no-cache")
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "id": tokenID})

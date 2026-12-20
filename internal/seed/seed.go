@@ -433,8 +433,16 @@ func pathExists(path string) (bool, error) {
 // if it does not exist. Existing files are never overwritten.
 func ensureSystemAuthor(dataDir string, now time.Time) (bool, error) {
 	dir := filepath.Join(dataDir, "authors")
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return false, fmt.Errorf("create authors directory: %w", err)
+	}
+	if fi, err := os.Lstat(dir); err != nil {
+		return false, fmt.Errorf("stat authors directory: %w", err)
+	} else if fi.Mode()&os.ModeSymlink != 0 || !fi.IsDir() {
+		return false, errors.New("authors directory is not a safe directory")
+	}
+	if err := os.Chmod(dir, 0o700); err != nil {
+		return false, fmt.Errorf("chmod authors directory: %w", err)
 	}
 	path := authorFilePath(dataDir)
 	if exists, err := pathExists(path); err != nil {
