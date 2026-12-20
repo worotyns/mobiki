@@ -1,0 +1,8 @@
+# Mobiki backup scheduler for Fly.io (supercronic crontab).
+# Jobs run as the non-root mobiki user; output goes to stdout -> `fly logs`.
+# The container clock is UTC; adjust the schedule to your preference (and
+# redeploy the wrapper image).
+#
+# Every hour at minute 17: restic (if RESTIC_REPOSITORY is configured) and/or
+# Git backup (if GIT_REMOTE_URL / an origin remote is configured).
+17 * * * * /usr/local/bin/backup-cron.sh

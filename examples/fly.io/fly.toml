@@ -1,0 +1,72 @@
+# Mobiki on Fly.io — example configuration (#34).
+#
+# Run commands from the repository root so the Docker build context includes
+# scripts/git-backup.sh, scripts/backup-restic.sh and examples/fly.io/**:
+#
+#   fly apps create mobiki-example
+#   fly volumes create mobiki_data --region fra --size 1 -a mobiki-example
+#   fly secrets set ... -a mobiki-example
+#   fly deploy -c examples/fly.io/fly.toml
+#
+# See examples/fly.io/README.md for the full walkthrough.
+# Replace app and primary_region with your own values.
+
+app = "mobiki-example"
+primary_region = "fra"
+
+# Mobiki handles SIGTERM with a graceful HTTP shutdown (up to 10 seconds).
+# supervisord (PID 1 inside the container) forwards/drains child processes.
+kill_signal = "SIGTERM"
+kill_timeout = 30
+
+[build]
+# Build context is the repository root (the working directory of fly deploy).
+dockerfile = "examples/fly.io/Dockerfile"
+# Optional: use a different base image/tag, e.g. a locally published one:
+# [build.args]
+#   BASE_IMAGE = "ghcr.io/worotyns/mobiki:1.0.0"
+
+[env]
+# Set to "off" if you do not want the periodic backup scheduler:
+#   BACKUP_SCHEDULER = "off"
+BACKUP_SCHEDULER = "on"
+
+# Non-secret configuration overrides. MOBIKI_BASE_URL is also needed if you do
+# not edit base_url in examples/fly.io/config.fly.example.json before deploy.
+# Never put tokens, keys or restic passwords in this file — use fly secrets.
+# MOBIKI_BASE_URL = "https://mobiki-example.fly.dev"
+# MOBIKI_SITE_NAME = "Mobiki"
+
+# Non-secret backup options (see examples/fly.io/README.md):
+# GIT_BRANCH = "main"
+# GIT_BACKUP_INCLUDE_DRAFTS = "0"
+# GIT_BACKUP_INCLUDE_ASSETS = "1"
+# MOBIKI_BACKUP_DRAFTS = "1"
+
+[http_service]
+internal_port = 8080
+force_https = true
+# Single instance with an attached volume and an in-container scheduler:
+# keep the Machine running (no scale-to-zero), otherwise locks/sessions reset
+# and scheduled backups do not run. Do not scale above one Machine.
+auto_stop_machines = "off"
+auto_start_machines = true
+min_machines_running = 1
+
+[[http_service.checks]]
+grace_period = "30s"
+interval = "30s"
+method = "GET"
+path = "/healthz"
+protocol = "http"
+timeout = "5s"
+
+[mounts]
+source = "mobiki_data"
+destination = "/data"
+# Fly daily volume snapshots are retained for 7 days (1-60 allowed).
+snapshot_retention = 7
+
+[[vm]]
+size = "shared-cpu-1x"
+memory = "256mb"

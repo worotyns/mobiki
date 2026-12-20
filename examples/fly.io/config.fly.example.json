@@ -1,0 +1,9 @@
+{
+  "site_name": "Mobiki",
+  "base_url": "https://REPLACE_ME.fly.dev",
+  "data_dir": "/data",
+  "listen_addr": ":8080",
+  "session_ttl": "168h",
+  "page_lock_ttl": "15m",
+  "max_asset_bytes": 10485760
+}
