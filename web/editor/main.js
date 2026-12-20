@@ -1,0 +1,700 @@
+// Browser entry point: mounts the Tiptap editor when #editor-app and
+// #editor-config are present, builds the toolbar, and wires autosave,
+// heartbeat, publish and asset upload endpoints.
+
+import { Editor } from '@tiptap/core';
+
+import {
+  ensureBlockIds,
+  newBlockId,
+  parseMarkdown,
+  serializeMarkdown,
+  validateAssetUrl,
+  validateLinkUrl,
+  validateWikiTarget,
+} from './markdown.js';
+import {
+  TOOLBAR_GROUPS,
+  UPLOAD_ACCEPT,
+  describeHttpError,
+  formatLockStatus,
+  formatSavedStatus,
+  formatTags,
+  normalizeConfig,
+  parseTags,
+} from './editor-logic.js';
+import { ApiError, createEditorApi, createSaveQueue } from './client.js';
+import { createEditorExtensions } from './schema.js';
+
+export * from './markdown.js';
+export const version = '0.1.0';
+
+const TOOLBAR_ITEMS_BY_COMMAND = new Map();
+for (const group of TOOLBAR_GROUPS) {
+  for (const item of group.items) TOOLBAR_ITEMS_BY_COMMAND.set(item.command, item);
+}
+
+function findElement(app, id) {
+  if (typeof document === 'undefined') return null;
+  return document.getElementById(id) || (app ? app.querySelector('#' + id) : null);
+}
+
+function makeEmptyDocument() {
+  return {
+    type: 'doc',
+    content: [{ type: 'paragraph', attrs: { blockId: newBlockId() } }],
+  };
+}
+
+function createInitialDocument(content) {
+  if (typeof content !== 'string' || content.trim() === '') {
+    return makeEmptyDocument();
+  }
+  const doc = parseMarkdown(content);
+  ensureBlockIds(doc);
+  if (!Array.isArray(doc.content) || doc.content.length === 0) {
+    return makeEmptyDocument();
+  }
+  return doc;
+}
+
+function errorText(error, fallback = 'Request failed') {
+  if (error instanceof ApiError && error.message) return error.message;
+  if (error && typeof error.message === 'string' && error.message.trim() !== '') {
+    if (error.name === 'TypeError') return 'Network error — could not reach the server';
+    return error.message;
+  }
+  return fallback;
+}
+
+function promptForText(message, initialValue) {
+  if (typeof window === 'undefined' || typeof window.prompt !== 'function') return null;
+  try {
+    return window.prompt(message, initialValue || '');
+  } catch {
+    return null;
+  }
+}
+
+export function mountEditor(app, rawConfig) {
+  if (!app) throw new Error('#editor-app is required');
+  const config = normalizeConfig(rawConfig);
+
+  const toolbarEl = findElement(app, 'editor-toolbar');
+  const contentEl = findElement(app, 'editor-content');
+  const statusEl = findElement(app, 'editor-status');
+  const titleInput = findElement(app, 'page-title');
+  const tagsInput = findElement(app, 'page-tags');
+  const publishButton = findElement(app, 'publish-button');
+  if (!contentEl) throw new Error('#editor-content is required');
+
+  if (titleInput) titleInput.value = config.title;
+  if (tagsInput) tagsInput.value = formatTags(config.tags);
+
+  let editor = null;
+  let queue = null;
+  let blocked = false;
+  let blockedMessage = '';
+  let draftVersion = config.draftVersion;
+  let expectedRevision = config.expectedRevision;
+  let lockExpiresAt = null;
+  let lastSavedText = '';
+  let publishing = false;
+  let heartbeatTimer = null;
+  let heartbeatInFlight = false;
+  let loadError = null;
+
+  function setStatus(text, state) {
+    if (!statusEl) return;
+    statusEl.textContent = text;
+    if (state) statusEl.dataset.state = state;
+    else delete statusEl.dataset.state;
+  }
+
+  function buildSnapshot() {
+    const title = titleInput ? titleInput.value : '';
+    const tags = parseTags(tagsInput ? tagsInput.value : '');
+    const json = editor.getJSON();
+    ensureBlockIds(json);
+    const content = serializeMarkdown(json);
+    return { title, tags, content };
+  }
+
+  function readSnapshotSafe() {
+    try {
+      return { ok: true, snapshot: buildSnapshot() };
+    } catch (error) {
+      return { ok: false, error };
+    }
+  }
+
+  function stopHeartbeat() {
+    if (heartbeatTimer !== null) {
+      const clear = typeof window !== 'undefined' && window.clearInterval
+        ? window.clearInterval.bind(window)
+        : globalThis.clearInterval;
+      clear(heartbeatTimer);
+      heartbeatTimer = null;
+    }
+  }
+
+  function blockEditing(message) {
+    blockedMessage = message || 'Editing locked — reload the page';
+    if (!blocked) {
+      blocked = true;
+      if (queue) queue.suspend();
+      stopHeartbeat();
+      if (editor) editor.setEditable(false);
+      if (titleInput) titleInput.readOnly = true;
+      if (tagsInput) tagsInput.readOnly = true;
+      if (publishButton) publishButton.disabled = true;
+    }
+    setStatus(blockedMessage, 'error');
+  }
+
+  function handleSaveError(error) {
+    const status = error && typeof error.status === 'number' ? error.status : 0;
+    if (status === 401) {
+      blockEditing('Session expired — sign in again');
+      return;
+    }
+    if (status === 410 || status === 423) {
+      blockEditing('Edit lock expired/lost — reload the page');
+      return;
+    }
+    if (status === 409) {
+      blockEditing(errorText(error, 'Draft conflict — reload the page'));
+      return;
+    }
+    if (status === 403) {
+      blockEditing(errorText(error, describeHttpError(403, error && error.body)));
+      return;
+    }
+    setStatus(`Save failed: ${errorText(error, 'request failed')}`, 'error');
+  }
+
+  function handleQueueState(event) {
+    switch (event.state) {
+      case 'saving':
+        setStatus('Saving…', 'saving');
+        break;
+      case 'saved': {
+        const result = event.result && typeof event.result === 'object' ? event.result : {};
+        if (result.expires_at !== undefined) lockExpiresAt = result.expires_at;
+        lastSavedText = formatSavedStatus(result);
+        if (!publishing) setStatus(lastSavedText, 'saved');
+        break;
+      }
+      case 'dirty':
+        if (!publishing) setStatus('Unsaved changes', 'dirty');
+        break;
+      case 'clean':
+        if (!publishing) {
+          if (lastSavedText) setStatus(lastSavedText, 'saved');
+          else setStatus('', 'idle');
+        }
+        break;
+      case 'error':
+        handleSaveError(event.error);
+        break;
+      default:
+        break;
+    }
+  }
+
+  const api = createEditorApi({ config });
+
+  queue = createSaveQueue({
+    debounceMs: config.autosaveDebounceMs,
+    save: async (snapshot) => {
+      const result = await api.saveDraft({
+        title: snapshot.title,
+        tags: snapshot.tags,
+        content: snapshot.content,
+        baseDraftVersion: draftVersion,
+      });
+      if (result && result.draft_version !== undefined && result.draft_version !== null) {
+        const nextVersion = Number(result.draft_version);
+        if (Number.isFinite(nextVersion)) draftVersion = nextVersion;
+      }
+      if (result && result.expires_at !== undefined) lockExpiresAt = result.expires_at;
+      return result;
+    },
+    onStateChange: handleQueueState,
+  });
+
+  let initialDoc;
+  try {
+    initialDoc = createInitialDocument(config.content);
+  } catch (error) {
+    loadError = error;
+    initialDoc = makeEmptyDocument();
+  }
+
+  editor = new Editor({
+    element: contentEl,
+    extensions: createEditorExtensions(),
+    content: initialDoc,
+    editable: !loadError,
+    // Avoid injecting a runtime <style> tag (keeps strict style-src CSP happy);
+    // the server-provided stylesheet styles .ProseMirror and the toolbar.
+    injectCSS: false,
+    editorProps: {
+      attributes: {
+        'aria-label': 'Page content',
+        'aria-multiline': 'true',
+        spellcheck: 'true',
+      },
+    },
+    onUpdate: () => {
+      if (!queue || blocked || publishing) return;
+      const result = readSnapshotSafe();
+      if (!result.ok) {
+        setStatus(`Could not serialize document: ${errorText(result.error, 'unknown error')}`, 'error');
+        return;
+      }
+      queue.notify(result.snapshot);
+    },
+  });
+
+  function updateToolbarState() {
+    if (!toolbarEl || !editor) return;
+    const buttons = toolbarEl.querySelectorAll('.mobiki-toolbar-button');
+    for (const button of buttons) {
+      const item = TOOLBAR_ITEMS_BY_COMMAND.get(button.dataset.command);
+      if (!item) continue;
+      let active = false;
+      if (item.activeKind === 'heading') active = editor.isActive('heading', { level: item.level });
+      else if (item.activeKind === 'mark') active = editor.isActive(item.markName);
+      else if (item.activeKind === 'node') active = editor.isActive(item.nodeName);
+      button.classList.toggle('is-active', active);
+      if (item.activeKind) button.setAttribute('aria-pressed', active ? 'true' : 'false');
+      if (item.command === 'undo') {
+        try {
+          button.disabled = !editor.can().undo();
+        } catch {
+          button.disabled = false;
+        }
+      } else if (item.command === 'redo') {
+        try {
+          button.disabled = !editor.can().redo();
+        } catch {
+          button.disabled = false;
+        }
+      }
+    }
+  }
+
+  function handleMetadataChange() {
+    if (!queue || blocked || publishing) return;
+    const result = readSnapshotSafe();
+    if (!result.ok) {
+      setStatus(`Could not serialize document: ${errorText(result.error, 'unknown error')}`, 'error');
+      return;
+    }
+    queue.notify(result.snapshot);
+  }
+
+  function insertLink() {
+    if (blocked) return;
+    const current = (editor.getAttributes('link') && editor.getAttributes('link').href) || '';
+    const raw = promptForText('Link URL (http://, https://, mailto: or /path)', current);
+    if (raw === null) return;
+    const value = String(raw).trim();
+    if (value === '') {
+      if (editor.isActive('link')) {
+        editor.chain().focus().extendMarkRange('link').unsetLink().run();
+      }
+      return;
+    }
+    if (!validateLinkUrl(value)) {
+      setStatus('Invalid link URL — use http://, https://, mailto: or a /path', 'error');
+      return;
+    }
+    const selectionEmpty = editor.state.selection.empty;
+    if (selectionEmpty) {
+      if (current) {
+        editor.chain().focus().extendMarkRange('link').setLink({ href: value }).run();
+      } else {
+        editor
+          .chain()
+          .focus()
+          .insertContent({
+            type: 'text',
+            text: value,
+            marks: [{ type: 'link', attrs: { href: value } }],
+          })
+          .run();
+      }
+    } else {
+      editor.chain().focus().setLink({ href: value }).run();
+    }
+  }
+
+  function insertWikiLink() {
+    if (blocked) return;
+    const current = (editor.getAttributes('wikiLink') && editor.getAttributes('wikiLink').target) || '';
+    const raw = promptForText('Wiki link target (page path, e.g. getting-started)', current);
+    if (raw === null) return;
+    const target = String(raw).trim();
+    if (target === '') return;
+    if (!validateWikiTarget(target)) {
+      setStatus('Invalid wiki link target — use a lowercase page path such as topics/example', 'error');
+      return;
+    }
+    editor
+      .chain()
+      .focus()
+      .insertContent({
+        type: 'text',
+        text: target,
+        marks: [{ type: 'wikiLink', attrs: { target } }],
+      })
+      .run();
+  }
+
+  function pickFile(accept, onFile) {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = accept;
+    input.hidden = true;
+    input.setAttribute('aria-hidden', 'true');
+    input.addEventListener('change', () => {
+      const file = input.files && input.files[0];
+      input.remove();
+      if (file) onFile(file);
+    });
+    input.addEventListener('cancel', () => input.remove());
+    document.body.appendChild(input);
+    input.click();
+  }
+
+  function insertUploadedAsset(kind, file, data) {
+    const url = data && typeof data.url === 'string' ? data.url : '';
+    if (url === '') throw new Error('Upload response did not include a URL');
+    if (kind === 'image') {
+      if (data.kind && data.kind !== 'image') throw new Error('Uploaded file is not an image');
+      if (!validateAssetUrl(url)) throw new Error('Upload returned an invalid asset URL');
+      editor.chain().focus().insertContent({ type: 'image', attrs: { src: url, alt: file.name } }).run();
+    } else if (kind === 'video') {
+      if (data.kind && data.kind !== 'video') throw new Error('Uploaded file is not a video');
+      if (!validateAssetUrl(url)) throw new Error('Upload returned an invalid asset URL');
+      editor.chain().focus().insertContent({ type: 'video', attrs: { src: url } }).run();
+    } else {
+      if (!validateLinkUrl(url)) throw new Error('Upload returned an invalid asset URL');
+      const text = file.name || url;
+      editor
+        .chain()
+        .focus()
+        .insertContent({
+          type: 'text',
+          text,
+          marks: [{ type: 'link', attrs: { href: url } }],
+        })
+        .run();
+    }
+  }
+
+  function handleUpload(kind) {
+    if (blocked) {
+      setStatus(blockedMessage || 'Editing locked — reload the page', 'error');
+      return;
+    }
+    const accept = UPLOAD_ACCEPT[kind] || '*/*';
+    pickFile(accept, async (file) => {
+      if (blocked) {
+        setStatus(blockedMessage || 'Editing locked — reload the page', 'error');
+        return;
+      }
+      setStatus(`Uploading ${file.name}…`, 'uploading');
+      try {
+        const data = await api.uploadAsset(file);
+        insertUploadedAsset(kind, file, data);
+        setStatus(`Uploaded ${file.name}`, 'saved');
+      } catch (error) {
+        const status = error && typeof error.status === 'number' ? error.status : 0;
+        if (status === 401) {
+          setStatus('Session expired — sign in again', 'error');
+        } else if (status === 413) {
+          setStatus(describeHttpError(413, error && error.body), 'error');
+        } else if (status === 415) {
+          setStatus(describeHttpError(415, error && error.body), 'error');
+        } else {
+          setStatus(errorText(error, 'Upload failed'), 'error');
+        }
+      }
+    });
+  }
+
+  function runCommand(command) {
+    if (!editor) return;
+    switch (command) {
+      case 'undo':
+        editor.chain().focus().undo().run();
+        break;
+      case 'redo':
+        editor.chain().focus().redo().run();
+        break;
+      case 'h1':
+        editor.chain().focus().toggleHeading({ level: 1 }).run();
+        break;
+      case 'h2':
+        editor.chain().focus().toggleHeading({ level: 2 }).run();
+        break;
+      case 'h3':
+        editor.chain().focus().toggleHeading({ level: 3 }).run();
+        break;
+      case 'bold':
+        editor.chain().focus().toggleBold().run();
+        break;
+      case 'italic':
+        editor.chain().focus().toggleItalic().run();
+        break;
+      case 'bullet-list':
+        editor.chain().focus().toggleBulletList().run();
+        break;
+      case 'ordered-list':
+        editor.chain().focus().toggleOrderedList().run();
+        break;
+      case 'blockquote':
+        editor.chain().focus().toggleBlockquote().run();
+        break;
+      case 'code-block':
+        editor.chain().focus().toggleCodeBlock().run();
+        break;
+      case 'divider':
+        editor.chain().focus().setHorizontalRule().run();
+        break;
+      case 'link':
+        insertLink();
+        break;
+      case 'wiki-link':
+        insertWikiLink();
+        break;
+      case 'image':
+        handleUpload('image');
+        break;
+      case 'video':
+        handleUpload('video');
+        break;
+      case 'attachment':
+        handleUpload('attachment');
+        break;
+      default:
+        break;
+    }
+    updateToolbarState();
+  }
+
+  function buildToolbar() {
+    if (!toolbarEl) return;
+    toolbarEl.classList.add('mobiki-toolbar');
+    toolbarEl.setAttribute('role', 'toolbar');
+    toolbarEl.setAttribute('aria-label', 'Editor toolbar');
+    while (toolbarEl.firstChild) toolbarEl.removeChild(toolbarEl.firstChild);
+    for (const group of TOOLBAR_GROUPS) {
+      const groupEl = document.createElement('div');
+      groupEl.className = 'mobiki-toolbar-group';
+      groupEl.setAttribute('role', 'group');
+      groupEl.setAttribute('aria-label', group.name);
+      for (const item of group.items) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'mobiki-toolbar-button';
+        button.dataset.command = item.command;
+        button.setAttribute('aria-label', item.ariaLabel);
+        button.title = item.title;
+        button.textContent = item.label;
+        if (item.activeKind) button.setAttribute('aria-pressed', 'false');
+        button.addEventListener('click', () => runCommand(item.command));
+        groupEl.appendChild(button);
+      }
+      toolbarEl.appendChild(groupEl);
+    }
+  }
+
+  function startHeartbeat() {
+    stopHeartbeat();
+    if (blocked || !config.heartbeatIntervalMs || config.heartbeatIntervalMs <= 0) return;
+    const setIntervalFn =
+      typeof window !== 'undefined' && typeof window.setInterval === 'function'
+        ? window.setInterval.bind(window)
+        : globalThis.setInterval;
+    heartbeatTimer = setIntervalFn(() => {
+      sendHeartbeat();
+    }, config.heartbeatIntervalMs);
+  }
+
+  async function sendHeartbeat() {
+    if (blocked || heartbeatInFlight || publishing) return;
+    heartbeatInFlight = true;
+    try {
+      const data = await api.heartbeat();
+      if (data && data.expires_at !== undefined) lockExpiresAt = data.expires_at;
+      if (!blocked) {
+        setStatus(formatLockStatus(lockExpiresAt, lastSavedText), lastSavedText ? 'saved' : 'locked');
+      }
+    } catch (error) {
+      const status = error && typeof error.status === 'number' ? error.status : 0;
+      if (status === 401) blockEditing('Session expired — sign in again');
+      else if (status === 409 || status === 410 || status === 423) {
+        blockEditing('Edit lock expired/lost — reload the page');
+      } else if (status === 403) {
+        blockEditing(errorText(error, 'Permission denied — you cannot edit this page'));
+      } else if (!blocked) {
+        setStatus(`Heartbeat failed: ${errorText(error, 'network error')}`, 'error');
+      }
+    } finally {
+      heartbeatInFlight = false;
+    }
+  }
+
+  async function handlePublish() {
+    if (publishing) return;
+    if (blocked) {
+      setStatus(blockedMessage || 'Editing locked — reload the page', 'error');
+      return;
+    }
+    publishing = true;
+    let navigated = false;
+    if (publishButton) publishButton.disabled = true;
+    const wasEditable = editor.isEditable;
+    editor.setEditable(false);
+    if (titleInput) titleInput.readOnly = true;
+    if (tagsInput) tagsInput.readOnly = true;
+    try {
+      const snapshotResult = readSnapshotSafe();
+      if (!snapshotResult.ok) throw snapshotResult.error;
+      const snapshot = snapshotResult.snapshot;
+      await queue.flush(snapshot);
+      if (blocked) throw new Error(blockedMessage || 'Editing locked — reload the page');
+      setStatus('Publishing…', 'publishing');
+      const data = await api.publish({
+        title: snapshot.title,
+        tags: snapshot.tags,
+        content: snapshot.content,
+        expectedRevision,
+        draftVersion,
+      });
+      const redirect = data && typeof data.redirect === 'string' ? data.redirect : '';
+      const target = redirect || '/' + (config.path || '');
+      navigated = true;
+      if (typeof window !== 'undefined' && window.location) {
+        window.location.href = target;
+      }
+    } catch (error) {
+      const status = error && typeof error.status === 'number' ? error.status : 0;
+      if (status === 401) blockEditing('Session expired — sign in again');
+      else if (status === 410 || status === 423) {
+        blockEditing('Edit lock expired/lost — reload the page');
+      } else if (status === 403) {
+        blockEditing(errorText(error, describeHttpError(403, error && error.body)));
+      } else {
+        setStatus(errorText(error, 'Publish failed'), 'error');
+      }
+    } finally {
+      publishing = false;
+      if (!navigated) {
+        if (blocked) {
+          editor.setEditable(false);
+          if (publishButton) publishButton.disabled = true;
+        } else {
+          editor.setEditable(wasEditable);
+          if (titleInput) titleInput.readOnly = false;
+          if (tagsInput) tagsInput.readOnly = false;
+          if (publishButton) publishButton.disabled = false;
+        }
+      }
+    }
+  }
+
+  buildToolbar();
+  updateToolbarState();
+  editor.on('selectionUpdate', updateToolbarState);
+  editor.on('transaction', updateToolbarState);
+
+  if (titleInput) titleInput.addEventListener('input', handleMetadataChange);
+  if (tagsInput) tagsInput.addEventListener('input', handleMetadataChange);
+  if (publishButton) publishButton.addEventListener('click', handlePublish);
+
+  const baselineResult = readSnapshotSafe();
+  if (baselineResult.ok) {
+    queue.setBaseline(baselineResult.snapshot);
+  } else {
+    blockEditing(`Could not load page content: ${errorText(baselineResult.error, 'serialization error')}`);
+  }
+
+  if (loadError) {
+    blockEditing(`Could not load page content: ${errorText(loadError, 'parse error')}`);
+  } else if (!blocked) {
+    startHeartbeat();
+    try {
+      editor.commands.focus();
+    } catch {
+      // Focus is best-effort (e.g. when the document is not focusable yet).
+    }
+  }
+
+  function handleBeforeUnload(event) {
+    if (queue && queue.isDirty()) {
+      event.preventDefault();
+      event.returnValue = '';
+      return '';
+    }
+    return undefined;
+  }
+  if (typeof window !== 'undefined') {
+    window.addEventListener('beforeunload', handleBeforeUnload);
+  }
+
+  if (statusEl && !statusEl.dataset.state) statusEl.dataset.state = 'idle';
+
+  return {
+    config,
+    editor,
+    queue,
+    api,
+    isBlocked: () => blocked,
+    getDraftVersion: () => draftVersion,
+    getLockExpiresAt: () => lockExpiresAt,
+    destroy() {
+      stopHeartbeat();
+      if (titleInput) titleInput.removeEventListener('input', handleMetadataChange);
+      if (tagsInput) tagsInput.removeEventListener('input', handleMetadataChange);
+      if (publishButton) publishButton.removeEventListener('click', handlePublish);
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('beforeunload', handleBeforeUnload);
+      }
+      if (editor) editor.destroy();
+    },
+  };
+}
+
+export function autoMount() {
+  if (typeof document === 'undefined') return null;
+  const app = document.getElementById('editor-app');
+  const configEl = document.getElementById('editor-config');
+  if (!app || !configEl) return null;
+  if (app.dataset.mobikiMounted === 'true') return null;
+  app.dataset.mobikiMounted = 'true';
+  try {
+    const raw = JSON.parse(configEl.textContent || '{}');
+    return mountEditor(app, raw);
+  } catch (error) {
+    app.dataset.mobikiMounted = 'false';
+    const statusEl = document.getElementById('editor-status');
+    if (statusEl) {
+      statusEl.textContent = `Could not start editor: ${errorText(error, 'invalid configuration')}`;
+      statusEl.dataset.state = 'error';
+    }
+    return null;
+  }
+}
+
+if (typeof document !== 'undefined') {
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', autoMount, { once: true });
+  } else {
+    autoMount();
+  }
+}

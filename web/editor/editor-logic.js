@@ -1,0 +1,336 @@
+// Pure editor helpers shared by the browser app and Node tests.
+// No DOM or Tiptap dependencies live here.
+
+export const DEFAULT_ENDPOINTS = {
+  draft: '/api/draft',
+  publish: '/api/publish',
+  heartbeat: '/api/heartbeat',
+  assets: '/api/assets',
+};
+
+export const DEFAULT_AUTOSAVE_DEBOUNCE_MS = 1500;
+export const DEFAULT_HEARTBEAT_INTERVAL_MS = 60000;
+
+export const TOOLBAR_GROUPS = [
+  {
+    name: 'history',
+    items: [
+      {
+        command: 'undo',
+        label: 'Undo',
+        ariaLabel: 'Undo',
+        title: 'Undo (Ctrl/Cmd+Z)',
+        activeKind: null,
+      },
+      {
+        command: 'redo',
+        label: 'Redo',
+        ariaLabel: 'Redo',
+        title: 'Redo (Ctrl/Cmd+Shift+Z)',
+        activeKind: null,
+      },
+    ],
+  },
+  {
+    name: 'headings',
+    items: [
+      {
+        command: 'h1',
+        label: 'H1',
+        ariaLabel: 'Heading 1',
+        title: 'Heading 1',
+        activeKind: 'heading',
+        level: 1,
+      },
+      {
+        command: 'h2',
+        label: 'H2',
+        ariaLabel: 'Heading 2',
+        title: 'Heading 2',
+        activeKind: 'heading',
+        level: 2,
+      },
+      {
+        command: 'h3',
+        label: 'H3',
+        ariaLabel: 'Heading 3',
+        title: 'Heading 3',
+        activeKind: 'heading',
+        level: 3,
+      },
+    ],
+  },
+  {
+    name: 'inline',
+    items: [
+      {
+        command: 'bold',
+        label: 'B',
+        ariaLabel: 'Bold',
+        title: 'Bold (Ctrl/Cmd+B)',
+        activeKind: 'mark',
+        markName: 'bold',
+      },
+      {
+        command: 'italic',
+        label: 'I',
+        ariaLabel: 'Italic',
+        title: 'Italic (Ctrl/Cmd+I)',
+        activeKind: 'mark',
+        markName: 'italic',
+      },
+    ],
+  },
+  {
+    name: 'blocks',
+    items: [
+      {
+        command: 'bullet-list',
+        label: '• List',
+        ariaLabel: 'Bullet list',
+        title: 'Bullet list',
+        activeKind: 'node',
+        nodeName: 'bulletList',
+      },
+      {
+        command: 'ordered-list',
+        label: '1. List',
+        ariaLabel: 'Ordered list',
+        title: 'Ordered list',
+        activeKind: 'node',
+        nodeName: 'orderedList',
+      },
+      {
+        command: 'blockquote',
+        label: 'Quote',
+        ariaLabel: 'Blockquote',
+        title: 'Blockquote',
+        activeKind: 'node',
+        nodeName: 'blockquote',
+      },
+      {
+        command: 'code-block',
+        label: 'Code',
+        ariaLabel: 'Code block',
+        title: 'Code block',
+        activeKind: 'node',
+        nodeName: 'codeBlock',
+      },
+      {
+        command: 'divider',
+        label: 'Divider',
+        ariaLabel: 'Horizontal divider',
+        title: 'Horizontal divider',
+        activeKind: null,
+      },
+    ],
+  },
+  {
+    name: 'insert',
+    items: [
+      {
+        command: 'link',
+        label: 'Link',
+        ariaLabel: 'Insert link',
+        title: 'Insert link',
+        activeKind: 'mark',
+        markName: 'link',
+      },
+      {
+        command: 'wiki-link',
+        label: 'Wiki link',
+        ariaLabel: 'Insert wiki link',
+        title: 'Insert wiki link',
+        activeKind: 'mark',
+        markName: 'wikiLink',
+      },
+      {
+        command: 'image',
+        label: 'Image',
+        ariaLabel: 'Upload image',
+        title: 'Upload image',
+        activeKind: null,
+      },
+      {
+        command: 'video',
+        label: 'Video',
+        ariaLabel: 'Upload video',
+        title: 'Upload video',
+        activeKind: null,
+      },
+      {
+        command: 'attachment',
+        label: 'Attachment',
+        ariaLabel: 'Upload attachment',
+        title: 'Upload attachment',
+        activeKind: null,
+      },
+    ],
+  },
+];
+
+export const TOOLBAR_COMMANDS = TOOLBAR_GROUPS.flatMap((group) =>
+  group.items.map((item) => item.command),
+);
+
+export const UPLOAD_ACCEPT = {
+  image: 'image/*',
+  video: 'video/*',
+  attachment:
+    '.pdf,.txt,.md,.csv,.json,.zip,.doc,.docx,.xls,.xlsx,.ppt,.pptx,' +
+    'application/pdf,text/plain,text/markdown,application/json,application/zip',
+};
+
+// Shortcuts are registered by Tiptap extensions (Bold, Italic, UndoRedo);
+// this table documents the contract and is verified by Node tests.
+export const KEYBOARD_SHORTCUTS = {
+  undo: ['Mod-z'],
+  redo: ['Shift-Mod-z', 'Mod-y'],
+  bold: ['Mod-b'],
+  italic: ['Mod-i'],
+};
+
+export function parseTags(raw) {
+  if (Array.isArray(raw)) {
+    return raw.map((tag) => String(tag).trim()).filter(Boolean);
+  }
+  if (typeof raw !== 'string') return [];
+  return raw
+    .split(',')
+    .map((tag) => tag.trim())
+    .filter(Boolean);
+}
+
+export function formatTags(tags) {
+  if (!Array.isArray(tags)) return '';
+  return tags.map((tag) => String(tag)).join(', ');
+}
+
+function positiveNumber(value, fallback) {
+  const number = Number(value);
+  return Number.isFinite(number) && number > 0 ? number : fallback;
+}
+
+function nonNegativeNumber(value, fallback) {
+  const number = Number(value);
+  return Number.isFinite(number) && number >= 0 ? number : fallback;
+}
+
+export function normalizeConfig(raw) {
+  const source = raw && typeof raw === 'object' ? raw : {};
+  const rawEndpoints =
+    source.endpoints && typeof source.endpoints === 'object' ? source.endpoints : {};
+  const endpoints = {};
+  for (const key of Object.keys(DEFAULT_ENDPOINTS)) {
+    endpoints[key] =
+      typeof rawEndpoints[key] === 'string' && rawEndpoints[key] !== ''
+        ? rawEndpoints[key]
+        : DEFAULT_ENDPOINTS[key];
+  }
+  return {
+    pageId: typeof source.pageId === 'string' ? source.pageId : String(source.pageId ?? ''),
+    path: typeof source.path === 'string' ? source.path : String(source.path ?? ''),
+    token: typeof source.token === 'string' ? source.token : String(source.token ?? ''),
+    draftVersion: nonNegativeNumber(source.draftVersion, 0),
+    expectedRevision: nonNegativeNumber(source.expectedRevision, 0),
+    title: typeof source.title === 'string' ? source.title : '',
+    tags: parseTags(source.tags),
+    content: typeof source.content === 'string' ? source.content : '',
+    isNew: Boolean(source.isNew),
+    csrfToken: typeof source.csrfToken === 'string' ? source.csrfToken : String(source.csrfToken ?? ''),
+    autosaveDebounceMs: positiveNumber(
+      source.autosaveDebounceMs,
+      DEFAULT_AUTOSAVE_DEBOUNCE_MS,
+    ),
+    heartbeatIntervalMs: nonNegativeNumber(
+      source.heartbeatIntervalMs,
+      DEFAULT_HEARTBEAT_INTERVAL_MS,
+    ),
+    endpoints,
+  };
+}
+
+export function describeHttpError(status, body) {
+  const data = body && typeof body === 'object' ? body : {};
+  const detail = (() => {
+    if (typeof data.error === 'string' && data.error.trim() !== '') {
+      return data.error.trim();
+    }
+    if (typeof data.code === 'string' && data.code.trim() !== '') {
+      return data.code.trim();
+    }
+    return '';
+  })();
+
+  if (status === 401) return 'Session expired — sign in again';
+  if (status === 410 || status === 423) {
+    return 'Edit lock expired/lost — reload the page';
+  }
+  if (status === 409) {
+    return detail ? `Conflict: ${detail}` : 'Draft conflict — reload the page';
+  }
+  if (status === 403) {
+    return detail ? `Permission denied: ${detail}` : 'Permission denied — you cannot edit this page';
+  }
+  if (status === 413) {
+    return detail ? `File too large: ${detail}` : 'File too large (413)';
+  }
+  if (status === 415) {
+    return detail ? `Unsupported file type: ${detail}` : 'Unsupported file type (415)';
+  }
+  if (status === 400) {
+    return detail ? `Invalid request: ${detail}` : 'Invalid request (400)';
+  }
+  if (status >= 500) {
+    return detail
+      ? `Server error: ${detail}`
+      : `Server error (${status}) — try again`;
+  }
+  if (detail) return `${detail} (HTTP ${status})`;
+  return `Request failed (HTTP ${status})`;
+}
+
+export function isEditBlockedStatus(status) {
+  return status === 401 || status === 403 || status === 409 || status === 410 || status === 423;
+}
+
+export function isSessionExpiredStatus(status) {
+  return status === 401;
+}
+
+export function isLockLostStatus(status) {
+  return status === 409 || status === 410 || status === 423;
+}
+
+export function formatClock(value) {
+  if (value === undefined || value === null || value === '') return '';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  try {
+    return date.toLocaleTimeString([], {
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hour12: false,
+    });
+  } catch {
+    return '';
+  }
+}
+
+export function formatSavedStatus(response) {
+  const data = response && typeof response === 'object' ? response : {};
+  const time = formatClock(data.updated_at);
+  return time ? `Saved ${time}` : 'Saved';
+}
+
+export function formatLockStatus(expiresAt, savedText) {
+  const time = formatClock(expiresAt);
+  const lockText = time ? `Lock active until ${time}` : 'Edit lock active';
+  return savedText ? `${savedText} · ${lockText}` : lockText;
+}
+
+export function snapshotKey(snapshot) {
+  const data = snapshot || {};
+  return JSON.stringify([data.title ?? '', data.tags ?? [], data.content ?? '']);
+}

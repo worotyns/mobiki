@@ -1,0 +1,23 @@
+{
+  "name": "mobiki",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Mobiki wiki editor and frontend assets",
+  "scripts": {
+    "build:editor": "esbuild web/editor/main.js --bundle --format=iife --global-name=MobikiEditor --target=es2020 --minify --footer:js=\"if(typeof window!=='undefined')window.MobikiEditor=MobikiEditor;\" --outfile=web/static/js/editor.bundle.js",
+    "test": "node --test web/editor/*.test.mjs"
+  },
+  "dependencies": {
+    "@tiptap/core": "^3.35.3",
+    "@tiptap/extension-blockquote": "^3.35.3",
+    "@tiptap/extension-image": "^3.35.3",
+    "@tiptap/extension-link": "^3.35.3",
+    "@tiptap/extension-list": "^3.35.3",
+    "@tiptap/pm": "^3.35.3",
+    "@tiptap/starter-kit": "^3.35.3"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2"
+  }
+}

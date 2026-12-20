@@ -1,0 +1,1092 @@
+// Canonical Mobiki Markdown <-> ProseMirror JSON.
+//
+// This module is intentionally free of DOM and Tiptap dependencies so it can be
+// used both from the browser bundle and from plain Node tests. Its parser and
+// serializer mirror internal/markdown (Go) byte for byte for the supported
+// subset:
+//
+//   paragraph, heading (1-3), bulletList, orderedList, blockquote, codeBlock,
+//   horizontalRule, image, video; inline text, bold, italic, link, wikiLink.
+//
+// Every top-level block is preceded by a `<!-- block:<id> -->` marker and has a
+// stable `blockId` attribute in the ProseMirror JSON representation.
+
+const BLOCK_MARKER_RE = /^<!--[ \t\f]*block:([A-Za-z0-9_-]{1,64})[ \t\f]*-->$/;
+const HEADING_RE = /^(#{1,3})[ \t]+([\s\S]*)$/;
+const UNORDERED_RE = /^- ([\s\S]*)$/;
+const ORDERED_RE = /^[0-9]+\. ([\s\S]*)$/;
+const QUOTE_RE = /^> ?([\s\S]*)$/;
+const IMAGE_RE = /^!\[((?:\\[\s\S]|[^\]\\])*)\]\(([^()\s]+)\)$/;
+const FENCE_RE = /^(`{3,})([A-Za-z0-9_+#.-]*)$/;
+
+const BLOCK_ID_RE = /^block-[A-Za-z0-9_-]{1,64}$/;
+const ASSET_URL_RE = /^\/assets\/(asset-[a-z0-9]{6,32})$/;
+const LANGUAGE_RE = /^[A-Za-z0-9_+#.-]{0,32}$/;
+const WIKI_SEGMENT_RE = /^[a-z0-9]+(?:[-_][a-z0-9]+)*$/;
+
+const RESERVED_TOP_SEGMENTS = new Set([
+  'api', 'assets', 'static', 'recent', 'random', 'search', 'author',
+  'login', 'logout', 'register', 'new', 'healthz', 'favicon.ico',
+  'manifest.webmanifest', 'sw.js',
+]);
+const RESERVED_ACTION_SEGMENTS = new Set([
+  'edit', 'history', 'revisions', 'restore',
+]);
+
+const SUPPORTED_BLOCKS = new Set([
+  'paragraph', 'heading', 'bulletList', 'orderedList', 'blockquote',
+  'codeBlock', 'horizontalRule', 'image', 'video',
+]);
+
+// ---------------------------------------------------------------------------
+// URL / identifier validation (mirrors internal/fsutil and internal/markdown)
+// ---------------------------------------------------------------------------
+
+export function isValidBlockId(id) {
+  return typeof id === 'string' && BLOCK_ID_RE.test(id);
+}
+
+export function isValidAssetUrl(src) {
+  return typeof src === 'string' && ASSET_URL_RE.test(src);
+}
+
+export function validateAssetUrl(src) {
+  return isValidAssetUrl(src);
+}
+
+function isValidPercentEncoding(value) {
+  for (let i = 0; i < value.length; i++) {
+    if (value[i] === '%') {
+      if (i + 2 >= value.length || !/^[0-9A-Fa-f]{2}$/.test(value.slice(i + 1, i + 3))) {
+        return false;
+      }
+      i += 2;
+    }
+  }
+  return true;
+}
+
+// Mirrors markdown.ValidateLinkURL in Go: http(s), mailto or an absolute local
+// path starting with a single '/'. Rejects dangerous schemes, protocol-relative
+// URLs, control characters, backslashes, spaces and dot path segments.
+export function validateLinkUrl(raw) {
+  if (typeof raw !== 'string' || raw === '') return false;
+  if (/[\x00-\x1f\x7f]/.test(raw)) return false;
+  if (raw.includes('\\') || raw.includes(' ')) return false;
+
+  if (raw.startsWith('/')) {
+    if (raw.startsWith('//')) return false;
+    if (!isValidPercentEncoding(raw)) return false;
+    const pathEnd = (() => {
+      const q = raw.indexOf('?');
+      const h = raw.indexOf('#');
+      if (q < 0 && h < 0) return raw.length;
+      if (q < 0) return h;
+      if (h < 0) return q;
+      return Math.min(q, h);
+    })();
+    const rawPath = raw.slice(0, pathEnd);
+    let decodedPath;
+    try {
+      decodedPath = decodeURIComponent(rawPath);
+    } catch {
+      return false;
+    }
+    for (const segment of decodedPath.split('/')) {
+      if (segment === '.' || segment === '..') return false;
+    }
+    return true;
+  }
+
+  const schemeMatch = /^([A-Za-z][A-Za-z0-9+.-]*):/.exec(raw);
+  if (!schemeMatch) return false;
+  const scheme = schemeMatch[1].toLowerCase();
+  if (scheme === 'http' || scheme === 'https') {
+    if (!/^https?:\/\//i.test(raw)) return false;
+    try {
+      const parsed = new URL(raw);
+      return (parsed.protocol === 'http:' || parsed.protocol === 'https:') && parsed.hostname !== '';
+    } catch {
+      return false;
+    }
+  }
+  if (scheme === 'mailto') {
+    const rest = raw.slice(schemeMatch[0].length);
+    if (rest === '' || /^[?#]/.test(rest)) return false;
+    return true;
+  }
+  return false;
+}
+
+// Mirrors fsutil.NormalizePagePath. Returns true only for an already normalized
+// valid wiki page path (no leading/trailing slash, lowercase path segments).
+export function validateWikiTarget(target) {
+  if (typeof target !== 'string' || target === '') return false;
+  if (target.trim() !== target) return false;
+  if (target.length > 200) return false;
+  if (target.startsWith('/') || target.endsWith('/')) return false;
+  if (/[\\\x00%]/.test(target)) return false;
+  const segments = target.split('/');
+  for (let i = 0; i < segments.length; i++) {
+    const seg = segments[i];
+    if (seg === '' || seg === '.' || seg === '..') return false;
+    if (seg.length > 64) return false;
+    if (!WIKI_SEGMENT_RE.test(seg)) return false;
+    if (i === 0 && RESERVED_TOP_SEGMENTS.has(seg)) return false;
+    if (RESERVED_ACTION_SEGMENTS.has(seg)) return false;
+  }
+  return true;
+}
+
+// ---------------------------------------------------------------------------
+// Random block IDs
+// ---------------------------------------------------------------------------
+
+function randomHex(byteCount) {
+  const bytes = new Uint8Array(byteCount);
+  const cryptoObj = globalThis.crypto;
+  if (cryptoObj && typeof cryptoObj.getRandomValues === 'function') {
+    cryptoObj.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < bytes.length; i++) {
+      bytes[i] = Math.floor(Math.random() * 256);
+    }
+  }
+  let hex = '';
+  for (const b of bytes) hex += b.toString(16).padStart(2, '0');
+  return hex;
+}
+
+export function newBlockId() {
+  return 'block-' + randomHex(6);
+}
+
+// ---------------------------------------------------------------------------
+// Escaping helpers (identical semantics to internal/markdown)
+// ---------------------------------------------------------------------------
+
+function escapeInlineText(s) {
+  let b = '';
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (c === '\\' || c === '*' || c === '[' || c === ']' || c === '<' || c === '>') {
+      b += '\\';
+    }
+    b += c;
+  }
+  return b;
+}
+
+function escapeHref(s) {
+  let b = '';
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (c === '\\' || c === ')') b += '\\';
+    b += c;
+  }
+  return b;
+}
+
+function escapeAlt(s) {
+  let b = '';
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (c === '\\' || c === '[' || c === ']') b += '\\';
+    b += c;
+  }
+  return b;
+}
+
+function unescapeImmediate(s) {
+  let b = '';
+  for (let i = 0; i < s.length; i++) {
+    if (s[i] === '\\' && i + 1 < s.length) {
+      const cp = s.codePointAt(i + 1);
+      const ch = String.fromCodePoint(cp);
+      b += ch;
+      i += ch.length - 1;
+    } else {
+      b += s[i];
+    }
+  }
+  return b;
+}
+
+const unescapeAlt = unescapeImmediate;
+const unescapeHref = unescapeImmediate;
+
+// ---------------------------------------------------------------------------
+// Inline parser (port of internal/markdown/inline.go)
+// ---------------------------------------------------------------------------
+
+function appendText(out, text, marks) {
+  if (text === '') return;
+  if (out.length > 0) {
+    const last = out[out.length - 1];
+    if (
+      last.kind === 'text' &&
+      last.text !== '' &&
+      last.bold === marks.bold &&
+      last.italic === marks.italic
+    ) {
+      last.text += text;
+      return;
+    }
+  }
+  out.push({ kind: 'text', text, bold: marks.bold, italic: marks.italic });
+}
+
+function charLengthAt(s, index) {
+  const cp = s.codePointAt(index);
+  if (cp === undefined) return 1;
+  return cp > 0xffff ? 2 : 1;
+}
+
+class InlineParser {
+  constructor(source) {
+    this.s = source;
+    this.pos = 0;
+  }
+
+  parseSeq(stop, marks) {
+    const out = [];
+    const s = this.s;
+    while (this.pos < s.length) {
+      if (stop !== '' && s.startsWith(stop, this.pos)) {
+        this.pos += stop.length;
+        return { out, closed: true };
+      }
+      const ch = s[this.pos];
+      if (ch === '\\') {
+        if (this.pos + 1 < s.length) {
+          const cp = s.codePointAt(this.pos + 1);
+          const rune = String.fromCodePoint(cp);
+          appendText(out, rune, marks);
+          this.pos += 1 + rune.length;
+        } else {
+          appendText(out, '\\', marks);
+          this.pos += 1;
+        }
+      } else if (s.startsWith('[[', this.pos)) {
+        const end = s.indexOf(']]', this.pos + 2);
+        if (end >= 0) {
+          const target = s.slice(this.pos + 2, end);
+          if (target !== '' && !/[\n\r]/.test(target)) {
+            out.push({
+              kind: 'wikiLink',
+              target,
+              bold: marks.bold,
+              italic: marks.italic,
+            });
+            this.pos = end + 2;
+            continue;
+          }
+        }
+        appendText(out, '[[', marks);
+        this.pos += 2;
+      } else if (ch === '[') {
+        const linked = this.tryLink(marks);
+        if (linked) {
+          for (const inline of linked.linked) out.push(inline);
+          this.pos += linked.consumed;
+          continue;
+        }
+        appendText(out, '[', marks);
+        this.pos += 1;
+      } else if (s.startsWith('**', this.pos)) {
+        const start = this.pos;
+        this.pos += 2;
+        const inner = this.parseSeq('**', { bold: true, italic: marks.italic });
+        if (inner.closed) {
+          for (const inline of inner.out) out.push(inline);
+          continue;
+        }
+        this.pos = start + 2;
+        appendText(out, '**', marks);
+      } else if (ch === '*') {
+        const start = this.pos;
+        this.pos += 1;
+        const inner = this.parseSeq('*', { bold: marks.bold, italic: true });
+        if (inner.closed) {
+          for (const inline of inner.out) out.push(inline);
+          continue;
+        }
+        this.pos = start + 1;
+        appendText(out, '*', marks);
+      } else {
+        const start = this.pos;
+        while (this.pos < s.length) {
+          const c = s[this.pos];
+          if (c === '\\' || c === '*' || c === '[') break;
+          if (stop !== '' && s.startsWith(stop, this.pos)) break;
+          this.pos += 1;
+        }
+        if (this.pos === start) {
+          appendText(out, s.slice(this.pos, this.pos + 1), marks);
+          this.pos += 1;
+        } else {
+          appendText(out, s.slice(start, this.pos), marks);
+        }
+      }
+    }
+    return { out, closed: stop === '' };
+  }
+
+  tryLink(marks) {
+    const s = this.s;
+    let i = this.pos + 1;
+    let closeLabel = -1;
+    while (i < s.length) {
+      if (s[i] === '\\' && i + 1 < s.length) {
+        i += 1 + charLengthAt(s, i + 1);
+        continue;
+      }
+      if (s[i] === ']') {
+        closeLabel = i;
+        break;
+      }
+      i += 1;
+    }
+    if (closeLabel < 0 || closeLabel + 1 >= s.length || s[closeLabel + 1] !== '(') {
+      return null;
+    }
+    const hrefStart = closeLabel + 2;
+    let j = hrefStart;
+    let closeHref = -1;
+    while (j < s.length) {
+      if (s[j] === '\\' && j + 1 < s.length) {
+        j += 1 + charLengthAt(s, j + 1);
+        continue;
+      }
+      if (s[j] === ')') {
+        closeHref = j;
+        break;
+      }
+      if (s[j] === '\n' || s[j] === '\r') return null;
+      j += 1;
+    }
+    if (closeHref < 0) return null;
+
+    const label = s.slice(this.pos + 1, closeLabel);
+    const rawHref = s.slice(hrefStart, closeHref);
+    const href = unescapeHref(rawHref);
+    const sub = new InlineParser(label);
+    const inner = sub.parseSeq('', marks).out;
+    const linked = [];
+    for (const inline of inner) {
+      const bold = marks.bold || inline.bold;
+      const italic = marks.italic || inline.italic;
+      let text;
+      if (inline.kind === 'wikiLink') text = inline.target;
+      else text = inline.text || '';
+      linked.push({ kind: 'link', text, href, bold, italic });
+    }
+    if (linked.length === 0) {
+      linked.push({ kind: 'link', text: '', href, bold: marks.bold, italic: marks.italic });
+    }
+    return { consumed: closeHref + 1 - this.pos, linked };
+  }
+}
+
+function markList(bold, italic) {
+  const marks = [];
+  if (bold) marks.push({ type: 'bold' });
+  if (italic) marks.push({ type: 'italic' });
+  return marks;
+}
+
+function inlinesToNodes(source) {
+  const parser = new InlineParser(source);
+  const inlines = parser.parseSeq('', { bold: false, italic: false }).out;
+  const nodes = [];
+  for (const inline of inlines) {
+    if (inline.kind === 'text') {
+      if (inline.text === '') continue;
+      const marks = markList(inline.bold, inline.italic);
+      const node = { type: 'text', text: inline.text };
+      if (marks.length > 0) node.marks = marks;
+      nodes.push(node);
+    } else if (inline.kind === 'link') {
+      if (inline.text === '') continue;
+      const marks = markList(inline.bold, inline.italic);
+      marks.push({ type: 'link', attrs: { href: inline.href } });
+      nodes.push({ type: 'text', text: inline.text, marks });
+    } else if (inline.kind === 'wikiLink') {
+      if (inline.target === '') continue;
+      const marks = markList(inline.bold, inline.italic);
+      marks.push({ type: 'wikiLink', attrs: { target: inline.target } });
+      nodes.push({ type: 'text', text: inline.target, marks });
+    }
+  }
+  return nodes;
+}
+
+// ---------------------------------------------------------------------------
+// Block parser (port of internal/markdown/parse.go)
+// ---------------------------------------------------------------------------
+
+function looksLikeBlockStart(line) {
+  if (line === '') return false;
+  if (BLOCK_MARKER_RE.test(line)) return true;
+  if (FENCE_RE.test(line)) return true;
+  if (line === ':::video' || line.startsWith(':::')) return true;
+  if (line === '---') return true;
+  if (
+    HEADING_RE.test(line) ||
+    UNORDERED_RE.test(line) ||
+    ORDERED_RE.test(line) ||
+    QUOTE_RE.test(line) ||
+    IMAGE_RE.test(line)
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function paragraphNode(inlineNodes, attrs) {
+  const node = { type: 'paragraph' };
+  if (attrs) node.attrs = attrs;
+  if (inlineNodes.length > 0) node.content = inlineNodes;
+  return node;
+}
+
+function parseBlock(lines, start) {
+  let i = start;
+  const line = lines[i];
+
+  const fenceMatch = FENCE_RE.exec(line);
+  if (fenceMatch) {
+    const fence = fenceMatch[1];
+    const language = fenceMatch[2];
+    i += 1;
+    const codeLines = [];
+    let closed = false;
+    while (i < lines.length) {
+      if (lines[i] === fence) {
+        closed = true;
+        i += 1;
+        break;
+      }
+      codeLines.push(lines[i]);
+      i += 1;
+    }
+    if (!closed) throw new Error('unterminated code fence');
+    const code = codeLines.join('\n');
+    const block = {
+      type: 'codeBlock',
+      attrs: { language, blockId: '' },
+    };
+    if (code !== '') block.content = [{ type: 'text', text: code }];
+    return { block, next: i };
+  }
+
+  if (line === ':::video') {
+    i += 1;
+    const content = [];
+    let closed = false;
+    while (i < lines.length) {
+      if (lines[i] === ':::') {
+        closed = true;
+        i += 1;
+        break;
+      }
+      content.push(lines[i]);
+      i += 1;
+    }
+    if (!closed) throw new Error('unterminated video directive');
+    let src = '';
+    for (const raw of content) {
+      const candidate = raw.trim();
+      if (candidate === '') continue;
+      if (src !== '') throw new Error('video directive accepts exactly one source line');
+      src = candidate;
+    }
+    if (src === '') throw new Error('video directive is missing a source');
+    return { block: { type: 'video', attrs: { src, blockId: '' } }, next: i };
+  }
+
+  if (line === '---') {
+    return { block: { type: 'horizontalRule', attrs: { blockId: '' } }, next: i + 1 };
+  }
+
+  const headingMatch = HEADING_RE.exec(line);
+  if (headingMatch) {
+    const inlineNodes = inlinesToNodes(headingMatch[2]);
+    const block = {
+      type: 'heading',
+      attrs: { level: headingMatch[1].length, blockId: '' },
+    };
+    if (inlineNodes.length > 0) block.content = inlineNodes;
+    return { block, next: i + 1 };
+  }
+
+  if (QUOTE_RE.test(line)) {
+    const parts = [];
+    while (i < lines.length) {
+      if (BLOCK_MARKER_RE.test(lines[i]) || lines[i] === '') break;
+      const match = QUOTE_RE.exec(lines[i]);
+      if (!match) break;
+      parts.push(match[1]);
+      i += 1;
+    }
+    const inlineNodes = inlinesToNodes(parts.join('\n'));
+    const block = {
+      type: 'blockquote',
+      attrs: { blockId: '' },
+      content: [paragraphNode(inlineNodes)],
+    };
+    return { block, next: i };
+  }
+
+  if (UNORDERED_RE.test(line)) {
+    const items = [];
+    while (i < lines.length) {
+      const match = UNORDERED_RE.exec(lines[i]);
+      if (!match) break;
+      items.push(paragraphNode(inlinesToNodes(match[1])));
+      i += 1;
+    }
+    return {
+      block: {
+        type: 'bulletList',
+        attrs: { blockId: '' },
+        content: items.map((paragraph) => ({ type: 'listItem', content: [paragraph] })),
+      },
+      next: i,
+    };
+  }
+
+  if (ORDERED_RE.test(line)) {
+    const items = [];
+    while (i < lines.length) {
+      const match = ORDERED_RE.exec(lines[i]);
+      if (!match) break;
+      items.push(paragraphNode(inlinesToNodes(match[1])));
+      i += 1;
+    }
+    return {
+      block: {
+        type: 'orderedList',
+        attrs: { blockId: '' },
+        content: items.map((paragraph) => ({ type: 'listItem', content: [paragraph] })),
+      },
+      next: i,
+    };
+  }
+
+  const imageMatch = IMAGE_RE.exec(line);
+  if (imageMatch) {
+    return {
+      block: {
+        type: 'image',
+        attrs: { src: imageMatch[2], alt: unescapeAlt(imageMatch[1]), blockId: '' },
+      },
+      next: i + 1,
+    };
+  }
+
+  // Paragraph: consecutive non-blank lines until a marker or another block start.
+  const parts = [line];
+  i += 1;
+  while (i < lines.length) {
+    if (
+      lines[i].trim() === '' ||
+      BLOCK_MARKER_RE.test(lines[i]) ||
+      looksLikeBlockStart(lines[i])
+    ) {
+      break;
+    }
+    parts.push(lines[i]);
+    i += 1;
+  }
+  const inlineNodes = inlinesToNodes(parts.join('\n'));
+  const block = { type: 'paragraph', attrs: { blockId: '' } };
+  if (inlineNodes.length > 0) block.content = inlineNodes;
+  return { block, next: i };
+}
+
+export function parseMarkdown(src) {
+  if (typeof src !== 'string') {
+    throw new TypeError('parseMarkdown expects a string');
+  }
+  let normalized = src.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+  if (normalized.trim() === '') {
+    return { type: 'doc', content: [] };
+  }
+  const lines = normalized.split('\n');
+  const blocks = [];
+  let i = 0;
+  while (i < lines.length) {
+    if (lines[i].trim() === '') {
+      i += 1;
+      continue;
+    }
+    let id = '';
+    const marker = BLOCK_MARKER_RE.exec(lines[i]);
+    if (marker) {
+      id = marker[1];
+      i += 1;
+      if (
+        i >= lines.length ||
+        lines[i].trim() === '' ||
+        BLOCK_MARKER_RE.test(lines[i])
+      ) {
+        blocks.push(paragraphNode([], { blockId: id }));
+        continue;
+      }
+    }
+    const parsed = parseBlock(lines, i);
+    parsed.block.attrs = { ...parsed.block.attrs, blockId: id };
+    blocks.push(parsed.block);
+    i = parsed.next;
+  }
+  return { type: 'doc', content: blocks };
+}
+
+// ---------------------------------------------------------------------------
+// Serializer (port of internal/markdown/serialize.go)
+// ---------------------------------------------------------------------------
+
+function serializeInlines(nodes) {
+  if (nodes === undefined || nodes === null) return '';
+  if (!Array.isArray(nodes)) throw new Error('inline content must be an array');
+  let out = '';
+  for (const node of nodes) {
+    if (!node || node.type !== 'text') {
+      throw new Error(`unsupported inline node type "${node && node.type}"`);
+    }
+    const text = node.text;
+    if (typeof text !== 'string') {
+      throw new Error('text node is missing text');
+    }
+    if (text === '') continue;
+
+    let bold = false;
+    let italic = false;
+    let linkHref = null;
+    let wikiTarget = null;
+    const marks = node.marks === undefined ? [] : node.marks;
+    if (!Array.isArray(marks)) throw new Error('text marks must be an array');
+    for (const mark of marks) {
+      if (!mark || typeof mark !== 'object') throw new Error('invalid mark');
+      switch (mark.type) {
+        case 'bold':
+          bold = true;
+          break;
+        case 'italic':
+          italic = true;
+          break;
+        case 'link': {
+          const href = mark.attrs && mark.attrs.href;
+          if (typeof href !== 'string') throw new Error('link mark is missing href');
+          linkHref = href;
+          break;
+        }
+        case 'wikiLink': {
+          const target = mark.attrs && mark.attrs.target;
+          if (typeof target !== 'string') throw new Error('wikiLink mark is missing target');
+          wikiTarget = target;
+          break;
+        }
+        default:
+          throw new Error(`unsupported mark type "${mark.type}"`);
+      }
+    }
+    if (linkHref !== null && wikiTarget !== null) {
+      throw new Error('a text node cannot be both a link and a wiki link');
+    }
+
+    let body;
+    if (linkHref !== null) {
+      body = '[' + escapeInlineText(text) + '](' + escapeHref(linkHref) + ')';
+    } else if (wikiTarget !== null) {
+      if (wikiTarget === '' || /[\n\r\[\]]/.test(wikiTarget)) {
+        throw new Error(`invalid wiki link target "${wikiTarget}"`);
+      }
+      body = '[[' + wikiTarget + ']]';
+    } else {
+      body = escapeInlineText(text);
+    }
+
+    if (bold && italic) body = '***' + body + '***';
+    else if (bold) body = '**' + body + '**';
+    else if (italic) body = '*' + body + '*';
+    out += body;
+  }
+  return out;
+}
+
+function serializeBlock(block) {
+  if (!block || typeof block !== 'object') throw new Error('invalid block');
+  const type = block.type;
+  const attrs = block.attrs || {};
+  switch (type) {
+    case 'paragraph': {
+      const body = serializeInlines(block.content);
+      const lines = body.split('\n');
+      for (let i = 0; i < lines.length; i++) {
+        if (looksLikeBlockStart(lines[i]) || BLOCK_MARKER_RE.test(lines[i])) {
+          lines[i] = '\\' + lines[i];
+        }
+      }
+      return lines.join('\n');
+    }
+
+    case 'heading': {
+      const level = attrs.level;
+      if (!Number.isInteger(level) || level < 1 || level > 3) {
+        throw new Error(`unsupported heading level ${level}`);
+      }
+      const body = serializeInlines(block.content);
+      if (/[\n\r]/.test(body)) {
+        throw new Error('heading content cannot contain a newline');
+      }
+      return '#'.repeat(level) + ' ' + body;
+    }
+
+    case 'bulletList':
+    case 'orderedList': {
+      const items = Array.isArray(block.content) ? block.content : [];
+      if (items.length === 0) throw new Error('list must contain at least one item');
+      const lines = [];
+      items.forEach((item, idx) => {
+        if (!item || item.type !== 'listItem') {
+          throw new Error('list must only contain list items');
+        }
+        const children = Array.isArray(item.content) ? item.content : [];
+        if (children.length !== 1 || !children[0] || children[0].type !== 'paragraph') {
+          throw new Error('list item must contain exactly one paragraph');
+        }
+        const body = serializeInlines(children[0].content);
+        if (/[\n\r]/.test(body)) {
+          throw new Error('list item content cannot contain a newline');
+        }
+        if (type === 'bulletList') lines.push('- ' + body);
+        else lines.push(`${idx + 1}. ${body}`);
+      });
+      return lines.join('\n');
+    }
+
+    case 'blockquote': {
+      const children = Array.isArray(block.content) ? block.content : [];
+      if (children.length !== 1 || !children[0] || children[0].type !== 'paragraph') {
+        throw new Error('blockquote must contain exactly one paragraph');
+      }
+      const body = serializeInlines(children[0].content);
+      return body
+        .split('\n')
+        .map((line) => '> ' + line)
+        .join('\n');
+    }
+
+    case 'codeBlock': {
+      const language = attrs.language === undefined || attrs.language === null ? '' : attrs.language;
+      if (typeof language !== 'string' || !LANGUAGE_RE.test(language)) {
+        throw new Error(`invalid code block language "${language}"`);
+      }
+      const children = Array.isArray(block.content) ? block.content : [];
+      let code = '';
+      for (const child of children) {
+        if (!child || child.type !== 'text') {
+          throw new Error('code block may only contain text');
+        }
+        if (Array.isArray(child.marks) && child.marks.length > 0) {
+          throw new Error('code block text cannot have marks');
+        }
+        if (typeof child.text !== 'string') throw new Error('code block text is invalid');
+        code += child.text;
+      }
+      let fenceLen = 3;
+      let run = 0;
+      for (let i = 0; i < code.length; i++) {
+        if (code[i] === '`') {
+          run += 1;
+          if (run + 1 > fenceLen) fenceLen = run + 1;
+        } else {
+          run = 0;
+        }
+      }
+      const fence = '`'.repeat(fenceLen);
+      let out = fence + language + '\n';
+      if (code !== '') out += code + '\n';
+      out += fence;
+      return out;
+    }
+
+    case 'horizontalRule':
+      return '---';
+
+    case 'image': {
+      const alt = attrs.alt === undefined || attrs.alt === null ? '' : attrs.alt;
+      const src = attrs.src === undefined || attrs.src === null ? '' : attrs.src;
+      return '![' + escapeAlt(String(alt)) + '](' + String(src) + ')';
+    }
+
+    case 'video': {
+      const src = attrs.src === undefined || attrs.src === null ? '' : attrs.src;
+      if (typeof src !== 'string' || src === '' || /[\n\r]/.test(src)) {
+        throw new Error('invalid video source');
+      }
+      return ':::video\n' + src + '\n:::';
+    }
+
+    default:
+      throw new Error(`unsupported block type "${type}"`);
+  }
+}
+
+export function ensureBlockIds(doc) {
+  if (!doc || typeof doc !== 'object' || !Array.isArray(doc.content)) {
+    throw new Error('ensureBlockIds expects a document with content');
+  }
+  const reserved = new Set();
+  for (const block of doc.content) {
+    const id = block && block.attrs ? block.attrs.blockId : undefined;
+    if (isValidBlockId(id)) reserved.add(id);
+  }
+  const seen = new Set();
+  for (const block of doc.content) {
+    if (!block || typeof block !== 'object') continue;
+    if (!block.attrs || typeof block.attrs !== 'object') block.attrs = {};
+    const id = block.attrs.blockId;
+    if (isValidBlockId(id) && !seen.has(id)) {
+      seen.add(id);
+      continue;
+    }
+    let next;
+    do {
+      next = newBlockId();
+    } while (reserved.has(next) || seen.has(next));
+    block.attrs.blockId = next;
+    seen.add(next);
+    reserved.add(next);
+  }
+  return doc;
+}
+
+export function serializeMarkdown(doc) {
+  if (!doc || typeof doc !== 'object' || !Array.isArray(doc.content)) {
+    throw new Error('serializeMarkdown expects a document with content');
+  }
+  if (doc.content.length === 0) return '';
+  // Work on a copy so serialization never mutates editor state, but fill in or
+  // repair missing/duplicate IDs so data is never silently dropped.
+  const copy = JSON.parse(JSON.stringify(doc));
+  ensureBlockIds(copy);
+  const parts = [];
+  for (const block of copy.content) {
+    const body = serializeBlock(block);
+    parts.push('<!-- block:' + block.attrs.blockId + ' -->\n' + body);
+  }
+  return parts.join('\n\n') + '\n';
+}
+
+// ---------------------------------------------------------------------------
+// Document validation
+// ---------------------------------------------------------------------------
+
+function validateInlineNodes(nodes, label, allowNewlines, errors) {
+  if (nodes === undefined) return;
+  if (!Array.isArray(nodes)) {
+    errors.push(`${label}: inline content must be an array`);
+    return;
+  }
+  nodes.forEach((node, idx) => {
+    const where = `${label} inline ${idx}`;
+    if (!node || typeof node !== 'object' || node.type !== 'text') {
+      errors.push(`${where}: unsupported inline node type ${JSON.stringify(node && node.type)}`);
+      return;
+    }
+    if (typeof node.text !== 'string' || node.text.length === 0) {
+      errors.push(`${where}: text must be a non-empty string`);
+      return;
+    }
+    if (!allowNewlines && /[\r\n]/.test(node.text)) {
+      errors.push(`${where}: content cannot contain a newline`);
+    }
+    const marks = node.marks === undefined ? [] : node.marks;
+    if (!Array.isArray(marks)) {
+      errors.push(`${where}: marks must be an array`);
+      return;
+    }
+    let hasLink = false;
+    let hasWikiLink = false;
+    for (const mark of marks) {
+      if (!mark || typeof mark !== 'object') {
+        errors.push(`${where}: invalid mark`);
+        continue;
+      }
+      switch (mark.type) {
+        case 'bold':
+        case 'italic':
+          break;
+        case 'link': {
+          hasLink = true;
+          const href = mark.attrs && mark.attrs.href;
+          if (typeof href !== 'string' || !validateLinkUrl(href)) {
+            errors.push(`${where}: unsafe or invalid link ${JSON.stringify(href)}`);
+          }
+          break;
+        }
+        case 'wikiLink': {
+          hasWikiLink = true;
+          const target = mark.attrs && mark.attrs.target;
+          if (typeof target !== 'string' || !validateWikiTarget(target)) {
+            errors.push(`${where}: invalid wiki link target ${JSON.stringify(target)}`);
+          }
+          break;
+        }
+        default:
+          errors.push(`${where}: unsupported mark type ${JSON.stringify(mark.type)}`);
+      }
+    }
+    if (hasLink && hasWikiLink) {
+      errors.push(`${where}: text cannot be both a link and a wiki link`);
+    }
+  });
+}
+
+function validateList(block, label, errors) {
+  const items = block.content;
+  if (!Array.isArray(items) || items.length === 0) {
+    errors.push(`${label}: list must contain at least one item`);
+    return;
+  }
+  items.forEach((item, idx) => {
+    const itemLabel = `${label} item ${idx}`;
+    if (!item || typeof item !== 'object' || item.type !== 'listItem') {
+      errors.push(`${itemLabel}: expected a listItem`);
+      return;
+    }
+    const children = item.content;
+    if (!Array.isArray(children) || children.length !== 1 || !children[0] || children[0].type !== 'paragraph') {
+      errors.push(`${itemLabel}: list item must contain exactly one paragraph`);
+      return;
+    }
+    validateInlineNodes(children[0].content, itemLabel, false, errors);
+  });
+}
+
+function validateBlock(block, label, errors) {
+  const attrs = block.attrs && typeof block.attrs === 'object' ? block.attrs : {};
+  switch (block.type) {
+    case 'paragraph':
+      validateInlineNodes(block.content, label, true, errors);
+      break;
+    case 'heading': {
+      const level = attrs.level;
+      if (!Number.isInteger(level) || level < 1 || level > 3) {
+        errors.push(`${label}: unsupported heading level ${JSON.stringify(level)}`);
+      }
+      validateInlineNodes(block.content, label, false, errors);
+      break;
+    }
+    case 'bulletList':
+    case 'orderedList':
+      validateList(block, label, errors);
+      break;
+    case 'blockquote': {
+      const children = block.content;
+      if (!Array.isArray(children) || children.length !== 1 || !children[0] || children[0].type !== 'paragraph') {
+        errors.push(`${label}: blockquote must contain exactly one paragraph`);
+        break;
+      }
+      validateInlineNodes(children[0].content, label, true, errors);
+      break;
+    }
+    case 'codeBlock': {
+      const language = attrs.language === undefined || attrs.language === null ? '' : attrs.language;
+      if (typeof language !== 'string' || !LANGUAGE_RE.test(language)) {
+        errors.push(`${label}: invalid code block language ${JSON.stringify(language)}`);
+      }
+      if (block.content !== undefined) {
+        if (!Array.isArray(block.content)) {
+          errors.push(`${label}: code block content must be an array`);
+        } else {
+          for (const child of block.content) {
+            if (!child || child.type !== 'text' || typeof child.text !== 'string') {
+              errors.push(`${label}: code block may only contain text`);
+              continue;
+            }
+            if (Array.isArray(child.marks) && child.marks.length > 0) {
+              errors.push(`${label}: code block text cannot have marks`);
+            }
+          }
+        }
+      }
+      break;
+    }
+    case 'horizontalRule':
+      if (Array.isArray(block.content) && block.content.length > 0) {
+        errors.push(`${label}: horizontalRule cannot have content`);
+      }
+      break;
+    case 'image': {
+      if (typeof attrs.src !== 'string' || !isValidAssetUrl(attrs.src)) {
+        errors.push(`${label}: invalid image asset url ${JSON.stringify(attrs.src)}`);
+      }
+      const alt = attrs.alt === undefined || attrs.alt === null ? '' : attrs.alt;
+      if (typeof alt !== 'string' || /[\r\n]/.test(alt)) {
+        errors.push(`${label}: invalid image alt text`);
+      }
+      break;
+    }
+    case 'video': {
+      if (typeof attrs.src !== 'string' || !isValidAssetUrl(attrs.src)) {
+        errors.push(`${label}: invalid video asset url ${JSON.stringify(attrs.src)}`);
+      }
+      break;
+    }
+    default:
+      errors.push(`${label}: unsupported block type ${JSON.stringify(block.type)}`);
+  }
+}
+
+export function collectDocumentErrors(doc) {
+  const errors = [];
+  if (!doc || typeof doc !== 'object' || doc.type !== 'doc') {
+    errors.push('document must be a doc node');
+    return errors;
+  }
+  if (!Array.isArray(doc.content)) {
+    errors.push('document content must be an array');
+    return errors;
+  }
+  const seenIds = new Set();
+  doc.content.forEach((block, index) => {
+    const label = `block ${index}`;
+    if (!block || typeof block !== 'object') {
+      errors.push(`${label}: block must be an object`);
+      return;
+    }
+    const attrs = block.attrs && typeof block.attrs === 'object' ? block.attrs : {};
+    const blockId = attrs.blockId;
+    if (typeof blockId !== 'string' || blockId === '') {
+      errors.push(`${label}: missing block id`);
+    } else {
+      if (!isValidBlockId(blockId)) {
+        errors.push(`${label}: invalid block id ${JSON.stringify(blockId)}`);
+      }
+      if (seenIds.has(blockId)) {
+        errors.push(`duplicate block id ${JSON.stringify(blockId)}`);
+      }
+      seenIds.add(blockId);
+    }
+    if (!SUPPORTED_BLOCKS.has(block.type)) {
+      errors.push(`${label}: unsupported block type ${JSON.stringify(block.type)}`);
+      return;
+    }
+    validateBlock(block, label, errors);
+  });
+  return errors;
+}
+
+export function validateDocument(doc) {
+  return collectDocumentErrors(doc).length === 0;
+}
+
+// Re-exported for the editor toolbar/commands and tests.
+export const markdownInternals = {
+  blockMarker: BLOCK_MARKER_RE,
+  language: LANGUAGE_RE,
+};
